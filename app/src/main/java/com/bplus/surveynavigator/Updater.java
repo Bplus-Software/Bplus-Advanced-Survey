@@ -1,0 +1,106 @@
+package com.bplus.surveynavigator;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import androidx.core.content.FileProvider;
+import java.io.*;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
+
+/** In-app update from GitHub releases, filtered by UpdateRules. One download at a time. */
+public final class Updater {
+    public static final String REPO = "Bplus-Software/Bplus-Survey-Navigator";
+    private static volatile boolean busy = false;
+
+    public interface Callback { void done(boolean ok, String message, UpdateRules.Offer offer); }
+
+    private static byte[] get(String url, int max) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(15000); c.setReadTimeout(30000);
+        c.setRequestProperty("User-Agent", "BplusSurveyNavigator/" + BuildConfig.VERSION_NAME);
+        c.setRequestProperty("Accept", "application/vnd.github+json");
+        c.setInstanceFollowRedirects(true);
+        int code = c.getResponseCode();
+        if (code != 200) throw new IOException("HTTP " + code);
+        try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] b = new byte[16384]; int k, total = 0;
+            while ((k = in.read(b)) > 0) { total += k; if (total > max) throw new IOException("too large"); out.write(b, 0, k); }
+            return out.toByteArray();
+        }
+    }
+
+    public static void check(Activity a, Callback cb) {
+        new Thread(() -> {
+            try {
+                String json = new String(get("https://api.github.com/repos/" + REPO + "/releases?per_page=20", 4_000_000), "UTF-8");
+                UpdateRules.Offer o = UpdateRules.pick(json, BuildConfig.VERSION_NAME);
+                a.runOnUiThread(() -> cb.done(true, o == null ? "latest" : "available", o));
+            } catch (Exception e) {
+                a.runOnUiThread(() -> cb.done(false, reason(e), null));
+            }
+        }).start();
+    }
+
+    private static String reason(Exception e) {
+        String m = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+        if (e instanceof java.net.UnknownHostException || e instanceof java.net.SocketTimeoutException || e instanceof java.net.ConnectException) return "Network problem";
+        return m;
+    }
+
+    public static boolean busy() { return busy; }
+
+    public static void download(Activity a, UpdateRules.Offer o, Callback cb) {
+        if (busy) { cb.done(false, "busy", null); return; }
+        busy = true;
+        new Thread(() -> {
+            File dir = new File(a.getCacheDir(), "updates");
+            try {
+                if (dir.isDirectory()) for (File f : dir.listFiles()) f.delete();
+                dir.mkdirs();
+                String name = UpdateRules.APK_PREFIX + o.version + ".apk";
+                String sums = new String(get(o.sumsUrl, 100_000), "UTF-8");
+                String want = UpdateRules.hashFor(sums, name);
+                if (want == null) throw new IOException("checksum list has no entry for " + name);
+                File apk = new File(dir, name), part = new File(dir, name + ".part");
+                HttpURLConnection c = (HttpURLConnection) new URL(o.apkUrl).openConnection();
+                c.setConnectTimeout(15000); c.setReadTimeout(60000);
+                c.setRequestProperty("User-Agent", "BplusSurveyNavigator/" + BuildConfig.VERSION_NAME);
+                int code = c.getResponseCode();
+                if (code != 200) throw new IOException("HTTP " + code);
+                MessageDigest md = MessageDigest.getInstance("SHA-256");
+                try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(part)) {
+                    byte[] b = new byte[32768]; int k;
+                    while ((k = in.read(b)) > 0) { md.update(b, 0, k); out.write(b, 0, k); }
+                }
+                StringBuilder hex = new StringBuilder();
+                for (byte x : md.digest()) hex.append(String.format("%02x", x));
+                if (!hex.toString().equals(want)) { part.delete(); throw new IOException("checksum mismatch"); }
+                if (!part.renameTo(apk)) throw new IOException("could not save the file");
+                a.runOnUiThread(() -> { busy = false; install(a, apk); cb.done(true, "downloaded", o); });
+            } catch (Exception e) {
+                a.runOnUiThread(() -> { busy = false; cb.done(false, reason(e), null); });
+            }
+        }).start();
+    }
+
+    /** Returns false (and opens the settings switch) when installs from this app are not allowed yet. */
+    public static boolean canInstall(Activity a) {
+        if (Build.VERSION.SDK_INT >= 26 && !a.getPackageManager().canRequestPackageInstalls()) {
+            Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + a.getPackageName()));
+            a.startActivity(i);
+            return false;
+        }
+        return true;
+    }
+
+    private static void install(Activity a, File apk) {
+        Uri u = FileProvider.getUriForFile(a, a.getPackageName() + ".fileprovider", apk);
+        Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/vnd.android.package-archive");
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        a.startActivity(i);
+    }
+}

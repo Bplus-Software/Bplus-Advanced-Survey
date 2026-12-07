@@ -1,0 +1,896 @@
+package com.bplus.surveynavigator;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Dialog;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.graphics.*;
+import android.graphics.drawable.ColorDrawable;
+import android.hardware.*;
+import android.location.*;
+import android.net.Uri;
+import android.os.*;
+import android.provider.OpenableColumns;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.*;
+import android.widget.*;
+import org.osmdroid.config.Configuration;
+import org.osmdroid.tileprovider.MapTileProviderBasic;
+import org.osmdroid.tileprovider.tilesource.*;
+import org.osmdroid.util.BoundingBox;
+import org.osmdroid.util.GeoPoint;
+import org.osmdroid.util.MapTileIndex;
+import org.osmdroid.views.MapView;
+import org.osmdroid.views.Projection;
+import org.osmdroid.views.overlay.Overlay;
+import org.osmdroid.views.overlay.TilesOverlay;
+
+import java.io.*;
+import java.util.*;
+
+public class MainActivity extends Activity implements LocationListener, SensorEventListener {
+    private static final int REQ_LOC = 11, REQ_IMPORT = 12, REQ_SAVE = 13;
+    private String pendingExport, pendingMime;
+    private Store store; private Ui ui;
+    private FrameLayout content; private final View[] panels = new View[3]; private View guidePanel; private int tab = 0;
+    private LinearLayout nav;
+    private boolean guiding = false, guideMap = false;
+    // map
+    private MapView map; private MapOverlay mapOverlay; private TilesOverlay labelOverlay;
+    private View mapNormalTop, mapNormalFabs, selCard, mapGuideTop, mapGuideBottom, emptyCard;
+    private TextView selTitle, selSub, mapDistChip, mapGuideInfo, mapGuideTitle;
+    private LinearLayout styleSeg;
+    private boolean fitted = false;
+    private int selected = -1; private Location loc; private float heading = 0; private boolean hasHeading = false;
+    private LocationManager lm; private SensorManager sm;
+    private boolean arrivedNotified = false;
+    private StakeView stakeView; private TextView stakeDist, stakeNE, stakeAcc, stakeName, stakeMsg;
+    private LinearLayout pointsList; private String pointFilter = ""; private EditText filterBox;
+    private TextView updateStatus;
+    private static final int LIGHT_STATUS = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        store = new Store(this); ui = new Ui(this, store);
+        Configuration.getInstance().setUserAgentValue(getPackageName() + "/" + BuildConfig.VERSION_NAME);
+        File base = new File(getFilesDir(), "osm"); base.mkdirs();
+        Configuration.getInstance().setOsmdroidBasePath(base);
+        Configuration.getInstance().setOsmdroidTileCache(new File(base, "tiles"));
+        lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+        sm = (SensorManager) getSystemService(SENSOR_SERVICE);
+        getWindow().setStatusBarColor(ui.bg); getWindow().setNavigationBarColor(ui.dark ? ui.bg : ui.card);
+        getWindow().getDecorView().setSystemUiVisibility(ui.dark ? 0 : (LIGHT_STATUS | (Build.VERSION.SDK_INT >= 26 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0)));
+        buildUi();
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, REQ_LOC);
+    }
+
+    @Override public void onBackPressed() {
+        if (guiding) { setGuiding(false); return; }
+        if (tab != 0) { showTab(0); return; }
+        super.onBackPressed();
+    }
+
+    // ------------------------------------------------------------ small view helpers
+    private Icon icon(String n, int sizeDp, int color) { Icon i = new Icon(this, n, color); i.setLayoutParams(new LinearLayout.LayoutParams(ui.dp(sizeDp), ui.dp(sizeDp))); return i; }
+    private FrameLayout fab(String ic, boolean accent, int sizeDp, View.OnClickListener l) {
+        FrameLayout f = new FrameLayout(this); f.setBackground(ui.round(accent ? ui.primary : ui.card, sizeDp / 2f)); f.setElevation(ui.dp(3));
+        Icon i = new Icon(this, ic, accent ? Color.WHITE : ui.primary);
+        f.addView(i, new FrameLayout.LayoutParams(ui.dp(sizeDp * 0.5f), ui.dp(sizeDp * 0.5f), Gravity.CENTER));
+        f.setOnClickListener(l); return f;
+    }
+    private interface IntCb { void on(int i); }
+    private LinearLayout segmented(String[] labels, int active, IntCb cb) {
+        LinearLayout s = ui.hbox(); s.setBackground(ui.round(ui.card, 14)); s.setElevation(ui.dp(2)); s.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3));
+        for (int i = 0; i < labels.length; i++) {
+            TextView t = ui.label(labels[i], 13, i == active ? Color.WHITE : ui.sub, true); t.setGravity(Gravity.CENTER);
+            t.setPadding(ui.dp(14), ui.dp(7), ui.dp(14), ui.dp(7));
+            if (i == active) t.setBackground(ui.round(ui.primary, 11));
+            final int k = i; t.setOnClickListener(v -> cb.on(k));
+            s.addView(t);
+        }
+        return s;
+    }
+    private LinearLayout settingRow(String ic, String title, String value, View.OnClickListener l) {
+        LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(13), 0, ui.dp(13));
+        r.addView(icon(ic, 22, ui.primary)); r.addView(ui.label(title, 15, ui.text, false), new LinearLayout.LayoutParams(0, -2, 1f));
+        ((LinearLayout.LayoutParams) r.getChildAt(1).getLayoutParams()).setMargins(ui.dp(14), 0, ui.dp(8), 0);
+        if (value != null) r.addView(ui.label(value, 12, ui.sub, false));
+        Icon ch = icon("prev", 16, ui.sub); ((LinearLayout.LayoutParams) ch.getLayoutParams()).setMargins(ui.dp(6), 0, 0, 0); if (ui.ar) { } else ch.set("next");
+        r.addView(ch);
+        r.setOnClickListener(l); return r;
+    }
+    private View title(String s, View right) {
+        LinearLayout r = ui.hbox(); r.setPadding(ui.dp(16), ui.dp(30), ui.dp(16), ui.dp(8));
+        r.addView(ui.label(s, 20, ui.text, true), new LinearLayout.LayoutParams(0, -2, 1f));
+        if (right != null) r.addView(right);
+        return r;
+    }
+
+    /** Bottom sheet with a title and content. */
+    private Dialog sheet(String titleText, String subText, View body, String okText, Runnable ok) {
+        Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = ui.vbox(); box.setBackground(new TopRound(ui.card, ui.dp(22))); box.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(16));
+        box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        View grip = new View(this); grip.setBackground(ui.round(ui.line, 2));
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(ui.dp(40), ui.dp(4)); gp.gravity = Gravity.CENTER_HORIZONTAL; gp.bottomMargin = ui.dp(12); box.addView(grip, gp);
+        box.addView(ui.label(titleText, 17, ui.text, true));
+        if (subText != null) box.addView(ui.label(subText, 12, ui.sub, false));
+        ScrollView sv = new ScrollView(this); sv.addView(body);
+        box.addView(sv, new LinearLayout.LayoutParams(-1, -2));
+        if (okText != null) {
+            Button b = ui.button(okText, true); b.setOnClickListener(v -> { d.dismiss(); if (ok != null) ok.run(); });
+            box.addView(b, ui.lp(-1, -2, 0, 10, 0, 0));
+        }
+        d.setContentView(box);
+        Window w = d.getWindow(); w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        w.setLayout(-1, -2); w.setGravity(Gravity.BOTTOM); w.setDimAmount(0.45f);
+        d.show();
+        return d;
+    }
+
+    private static final class TopRound extends android.graphics.drawable.Drawable {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); private final float r;
+        TopRound(int color, float r) { p.setColor(color); this.r = r; }
+        @Override public void draw(Canvas c) { Rect b = getBounds(); c.drawRoundRect(new RectF(b.left, b.top, b.right, b.bottom + r), r, r, p); }
+        @Override public void setAlpha(int a) { }
+        @Override public void setColorFilter(ColorFilter f) { }
+        @Override public int getOpacity() { return PixelFormat.OPAQUE; }
+    }
+
+    // ------------------------------------------------------------ coordinate system sheet
+    private static final String[][] CRS_COMMON = {{"UTM:38", "UTM 38N", "الرياض · القصيم · EPSG:32638", "Riyadh · Qassim · EPSG:32638"},
+            {"UTM:37", "UTM 37N", "جدة · مكة · المدينة · KSA-GRF17 / NGN · EPSG:32637", "Jeddah · Makkah · Madinah · KSA-GRF17 / NGN · EPSG:32637"},
+            {"UTM:39", "UTM 39N", "الدمام · الأحساء · EPSG:32639", "Dammam · Al-Ahsa · EPSG:32639"},
+            {"GEO", "WGS84", "خط الطول / العرض", "Longitude / latitude"}};
+    private static final String[][] CRS_ADV = {{"UTM:36", "UTM 36N", "EPSG:32636", "EPSG:32636"}, {"UTM:40", "UTM 40N", "EPSG:32640", "EPSG:32640"}};
+
+    private interface CrsCb { void on(Crs c); }
+
+    private View crsSheetBody(String current, boolean advOpen, Dialog[] holder, CrsCb cb) {
+        LinearLayout body = ui.vbox();
+        for (String[] c : CRS_COMMON) body.addView(crsRow(c, current, holder, cb));
+        TextView adv = ui.label(ui.t("Advanced", "متقدم"), 14, ui.primary, true); adv.setPadding(0, ui.dp(14), 0, ui.dp(6));
+        adv.setCompoundDrawablePadding(ui.dp(6));
+        LinearLayout advBox = ui.vbox(); advBox.setVisibility(advOpen ? View.VISIBLE : View.GONE);
+        for (String[] c : CRS_ADV) advBox.addView(crsRow(c, current, holder, cb));
+        LinearLayout cust = ui.vbox(); cust.setPadding(0, ui.dp(12), 0, ui.dp(12));
+        cust.addView(ui.label(ui.t("Custom system (Transverse Mercator)...", "نظام مخصص (Transverse Mercator)..."), 15, ui.text, true));
+        cust.addView(ui.label(ui.t("Enter central meridian, scale and false origin, for example Aramco zones", "أدخل خط الطول المركزي والمقياس والإزاحة، مثل مناطق أرامكو"), 12, ui.sub, false));
+        cust.setOnClickListener(v -> { if (holder[0] != null) holder[0].dismiss(); customCrs(cb::on); });
+        advBox.addView(cust);
+        adv.setOnClickListener(v -> advBox.setVisibility(advBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+        body.addView(adv); body.addView(advBox);
+        return body;
+    }
+
+    private View crsRow(String[] c, String current, Dialog[] holder, CrsCb cb) {
+        LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(12), 0, ui.dp(12));
+        LinearLayout col = ui.vbox(); col.addView(ui.label(c[1], 15, ui.text, true)); col.addView(ui.label(ui.ar ? c[2] : c[3], 12, ui.sub, false));
+        r.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        boolean on = c[0].equals(current);
+        FrameLayout dot = new FrameLayout(this);
+        android.graphics.drawable.GradientDrawable g = ui.round(Color.TRANSPARENT, 11); g.setStroke(ui.dp(2), ui.primary); dot.setBackground(g);
+        if (on) { View in = new View(this); in.setBackground(ui.round(ui.primary, 6)); dot.addView(in, new FrameLayout.LayoutParams(ui.dp(12), ui.dp(12), Gravity.CENTER)); }
+        r.addView(dot, new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)));
+        r.setOnClickListener(v -> { if (holder[0] != null) holder[0].dismiss(); cb.on(Crs.fromKey(c[0])); });
+        View wrap = r; return wrap;
+    }
+
+    private void crsSheet(String titleText, String current, CrsCb cb) {
+        Dialog[] h = new Dialog[1];
+        boolean adv = true; for (String[] c : CRS_COMMON) if (c[0].equals(current)) adv = false;
+        h[0] = sheet(titleText, ui.t("Used for manual entry, imports and saved files", "يُستخدم للإدخال اليدوي والاستيراد وحفظ الملفات"), crsSheetBody(current, adv, h, cb), null, null);
+    }
+
+    private void chooseCrsFor(Importer.Result r, String name, Set<String> layers) {
+        if (r.geographic) { finishImport(r, name, layers, Crs.geo()); return; }
+        crsSheet(ui.t("Coordinate system of this file", "نظام إحداثيات الملف"), store.crsKey(), c -> finishImport(r, name, layers, c));
+    }
+
+    // ------------------------------------------------------------ build
+    private void buildUi() {
+        LinearLayout root = ui.vbox(); root.setBackgroundColor(ui.bg);
+        root.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        content = new FrameLayout(this);
+        root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
+        nav = ui.hbox(); nav.setBackgroundColor(ui.card); nav.setElevation(ui.dp(6)); nav.setPadding(0, ui.dp(6), 0, ui.dp(6));
+        root.addView(nav, new LinearLayout.LayoutParams(-1, ui.dp(62)));
+        panels[0] = buildMap(); panels[1] = buildPoints(); panels[2] = buildSettings(); guidePanel = buildGuide();
+        for (View p : panels) content.addView(p, new FrameLayout.LayoutParams(-1, -1));
+        content.addView(guidePanel, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(root);
+        applyMode();
+        refreshAll();
+    }
+
+    private void showTab(int t) { tab = t; guiding = false; applyMode(); if (t == 1) refreshPoints(); }
+
+    private void setGuiding(boolean g) { guiding = g; if (g) { guideMap = false; arrivedNotified = false; } applyMode(); if (g) updateGuide(); else refreshMap(); }
+
+    private void applyMode() {
+        String[] names = {ui.t("Map", "الخريطة"), ui.t("Points", "النقاط"), ui.t("Settings", "الإعدادات")};
+        String[] icons = {"map", "list", "set"};
+        nav.removeAllViews();
+        for (int i = 0; i < 3; i++) {
+            final int k = i; boolean on = i == tab && !guiding;
+            LinearLayout it = ui.vbox(); it.setGravity(Gravity.CENTER);
+            Icon ic = icon(icons[i], 23, on ? ui.primary : ui.sub); it.addView(ic);
+            TextView tv = ui.label(names[i], 11, on ? ui.primary : ui.sub, on); tv.setGravity(Gravity.CENTER); it.addView(tv);
+            it.setOnClickListener(x -> showTab(k));
+            nav.addView(it, new LinearLayout.LayoutParams(0, -1, 1f));
+        }
+        nav.setVisibility(guiding ? View.GONE : View.VISIBLE);
+        for (int i = 0; i < 3; i++) panels[i].setVisibility(!guiding && i == tab ? View.VISIBLE : View.GONE);
+        if (guiding && guideMap) panels[0].setVisibility(View.VISIBLE);
+        guidePanel.setVisibility(guiding && !guideMap ? View.VISIBLE : View.GONE);
+        mapNormalTop.setVisibility(guiding ? View.GONE : View.VISIBLE);
+        mapNormalFabs.setVisibility(guiding ? View.GONE : View.VISIBLE);
+        mapGuideTop.setVisibility(guiding ? View.VISIBLE : View.GONE);
+        mapGuideBottom.setVisibility(guiding ? View.VISIBLE : View.GONE);
+        updateSelCard();
+        if (emptyCard != null) emptyCard.setVisibility(!guiding && store.points.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
+    private void refreshAll() { refreshMap(); refreshPoints(); updateGuide(); }
+
+    // ------------------------------------------------------------ map screen
+    private View buildMap() {
+        FrameLayout f = new FrameLayout(this);
+        map = new MapView(this);
+        map.setMultiTouchControls(true);
+        map.setTilesScaleFactor(Math.max(1f, getResources().getDisplayMetrics().density / 2f));
+        map.getController().setZoom(5.0); map.getController().setCenter(new GeoPoint(24.7, 46.7));
+        mapOverlay = new MapOverlay();
+        f.addView(map, new FrameLayout.LayoutParams(-1, -1));
+        // normal top: search pill + layers + style switch
+        LinearLayout top = ui.vbox(); top.setPadding(ui.dp(12), ui.dp(28), ui.dp(12), 0);
+        LinearLayout row = ui.hbox();
+        LinearLayout pill = ui.hbox(); pill.setBackground(ui.round(ui.card, 24)); pill.setElevation(ui.dp(3)); pill.setPadding(ui.dp(14), 0, ui.dp(14), 0);
+        pill.addView(icon("search", 20, ui.sub)); TextView hint = ui.label(ui.t("Find a point", "ابحث عن نقطة"), 14, ui.sub, false); hint.setPadding(ui.dp(8), 0, 0, 0); pill.addView(hint);
+        pill.setOnClickListener(v -> pickPoint());
+        row.addView(pill, new LinearLayout.LayoutParams(0, ui.dp(46), 1f));
+        row.addView(fab("layers", false, 46, v -> styleDialog()), ui.lp(ui.dp(46), ui.dp(46), 8, 0, 0, 0));
+        top.addView(row);
+        styleSeg = new LinearLayout(this); styleSeg.setOrientation(LinearLayout.HORIZONTAL);
+        top.addView(styleSeg, ui.lp(-2, -2, 0, 10, 0, 0));
+        rebuildStyleSeg();
+        f.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP)); mapNormalTop = top;
+        // normal fabs
+        LinearLayout fabs = ui.vbox();
+        fabs.addView(fab("loc", false, 46, v -> locateMe()), ui.lp(ui.dp(46), ui.dp(46), 0, 0, 0, 10));
+        fabs.addView(fab("plus", true, 46, v -> addMenu()), new LinearLayout.LayoutParams(ui.dp(46), ui.dp(46)));
+        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START); fp.setMargins(ui.dp(12), ui.dp(150), ui.dp(12), 0);
+        f.addView(fabs, fp); mapNormalFabs = fabs;
+        // selected card
+        LinearLayout sc = ui.hbox(); sc.setBackground(ui.round(ui.card, 16)); sc.setElevation(ui.dp(4)); sc.setPadding(ui.dp(16), ui.dp(12), ui.dp(12), ui.dp(12));
+        LinearLayout col = ui.vbox(); selTitle = ui.label("", 17, ui.text, true); selSub = ui.label("", 12, ui.sub, false); col.addView(selTitle); col.addView(selSub);
+        sc.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        sc.addView(guideButton());
+        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM); sp.setMargins(ui.dp(10), 0, ui.dp(10), ui.dp(18));
+        f.addView(sc, sp); selCard = sc;
+        // guide-on-map overlays
+        LinearLayout gt = ui.vbox(); gt.setPadding(ui.dp(14), ui.dp(28), ui.dp(14), 0);
+        LinearLayout gr = ui.hbox(); mapGuideTitle = ui.label("", 18, ui.text, true); gr.addView(mapGuideTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+        mapDistChip = ui.label("", 16, ui.primary, true); mapDistChip.setBackground(ui.round(ui.card, 14)); mapDistChip.setElevation(ui.dp(3)); mapDistChip.setPadding(ui.dp(14), ui.dp(6), ui.dp(14), ui.dp(6)); gr.addView(mapDistChip);
+        gt.addView(gr);
+        LinearLayout tg = segmented(new String[]{ui.t("Compass", "بوصلة"), ui.t("Map", "خريطة")}, 1, i -> { if (i == 0) { guideMap = false; applyMode(); updateGuide(); } });
+        gt.addView(tg, ui.lp(-2, -2, 0, 8, 0, 0));
+        f.addView(gt, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP)); mapGuideTop = gt;
+        LinearLayout gb = ui.hbox(); gb.setPadding(ui.dp(12), 0, ui.dp(12), ui.dp(20));
+        mapGuideInfo = ui.label("", 12, ui.sub, false); mapGuideInfo.setBackground(ui.round(ui.card, 14)); mapGuideInfo.setElevation(ui.dp(3)); mapGuideInfo.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
+        gb.addView(mapGuideInfo, new LinearLayout.LayoutParams(0, -2, 1f));
+        Button done = ui.button(ui.t("Done", "تمت"), true); done.setOnClickListener(v -> donePoint());
+        gb.addView(done, ui.lp(-2, ui.dp(48), 10, 0, 0, 0));
+        FrameLayout.LayoutParams gbp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM); f.addView(gb, gbp); mapGuideBottom = gb;
+        // empty state
+        LinearLayout ec = ui.vbox(); ec.setBackground(ui.round(ui.card, 16)); ec.setElevation(ui.dp(4)); ec.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14));
+        ec.addView(ui.label(ui.t("No points yet", "لا توجد نقاط بعد"), 16, ui.text, true));
+        Button ib = ui.button(ui.t("Import CAD / points file", "استيراد ملف كاد / نقاط"), true); ib.setOnClickListener(v -> pickFile());
+        Button mb = ui.button(ui.t("Add point manually", "إدخال نقطة يدويًا"), false); mb.setOnClickListener(v -> addManual());
+        ec.addView(ib, ui.lp(-1, -2, 0, 8, 0, 0)); ec.addView(mb, ui.lp(-1, -2, 0, 6, 0, 0));
+        f.addView(ec, new FrameLayout.LayoutParams(ui.dp(290), -2, Gravity.CENTER)); emptyCard = ec;
+        TextView attr = ui.label("© OpenStreetMap · Esri, Maxar, Earthstar Geographics", 10, Color.DKGRAY, false);
+        attr.setBackgroundColor(0xAAFFFFFF); attr.setPadding(ui.dp(4), 0, ui.dp(4), 0);
+        f.addView(attr, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END));
+        applyStyle();
+        return f;
+    }
+
+
+    private View guideButton() {
+        LinearLayout b = ui.hbox(); b.setBackground(ui.round(ui.primary, 12)); b.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(10));
+        b.addView(icon("nav", 20, Color.WHITE)); TextView t = ui.label(ui.t("Guide", "توجيه"), 15, Color.WHITE, true); t.setPadding(ui.dp(6), 0, 0, 0); b.addView(t);
+        b.setOnClickListener(v -> { if (selected >= 0) setGuiding(true); });
+        return b;
+    }
+
+    private void rebuildStyleSeg() {
+        styleSeg.removeAllViews();
+        String[] keys = {"street", "sat", "hybrid"}; int act = Arrays.asList(keys).indexOf(store.mapStyle()); if (act < 0) act = 0;
+        styleSeg.addView(segmented(new String[]{ui.t("Street", "تخطيط"), ui.t("Satellite", "واقعي"), ui.t("Hybrid", "هجين")}, act, i -> { store.prefs.edit().putString("map", keys[i]).apply(); applyStyle(); rebuildStyleSeg(); }));
+    }
+
+    private void styleDialog() {
+        String[] keys = {"street", "sat", "hybrid"};
+        LinearLayout b = ui.vbox(); Dialog[] h = new Dialog[1];
+        String[] names = {ui.t("Street plan", "تخطيط"), ui.t("Satellite (realistic)", "واقعي (أقمار صناعية)"), ui.t("Hybrid (satellite with labels)", "هجين (أقمار صناعية مع الأسماء)")};
+        for (int i = 0; i < 3; i++) { final int k = i; LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(12), 0, ui.dp(12));
+            TextView t = ui.label(names[i], 15, ui.text, keys[i].equals(store.mapStyle())); r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+            if (keys[i].equals(store.mapStyle())) r.addView(icon("check", 22, ui.primary));
+            r.setOnClickListener(v -> { store.prefs.edit().putString("map", keys[k]).apply(); applyStyle(); rebuildStyleSeg(); h[0].dismiss(); }); b.addView(r); }
+        h[0] = sheet(ui.t("Map style", "نمط الخريطة"), null, b, null, null);
+    }
+
+    private void locateMe() {
+        if (loc != null) { map.getController().animateTo(new GeoPoint(loc.getLatitude(), loc.getLongitude())); map.getController().setZoom(19.0); }
+        else Toast.makeText(this, ui.t("Waiting for GPS", "في انتظار الـGPS"), Toast.LENGTH_SHORT).show();
+    }
+
+    private void pickPoint() {
+        if (store.points.isEmpty()) { Toast.makeText(this, ui.t("No points yet", "لا توجد نقاط بعد"), Toast.LENGTH_SHORT).show(); return; }
+        int n = Math.min(store.points.size(), 300); String[] names = new String[n];
+        for (int i = 0; i < n; i++) names[i] = store.points.get(i).name;
+        new AlertDialog.Builder(this).setTitle(ui.t("Find a point", "ابحث عن نقطة")).setItems(names, (d, w) -> { select(w); focusSelected(); }).show();
+    }
+
+    private void addMenu() {
+        LinearLayout b = ui.vbox(); Dialog[] h = new Dialog[1];
+        String[][] items = {{"imp", ui.t("Import CAD / points file (DXF, CSV, KML)", "استيراد ملف كاد / نقاط (DXF, CSV, KML)"), "i"}, {"pin", ui.t("Add point manually", "إدخال نقطة يدويًا"), "m"}, {"save", ui.t("Save points file (choose system and format)", "حفظ ملف النقاط (اختر النظام والصيغة)"), "s"}};
+        for (String[] it : items) {
+            LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(13), 0, ui.dp(13)); r.addView(icon(it[0], 24, ui.primary));
+            TextView t = ui.label(it[1], 15, ui.text, false); t.setPadding(ui.dp(14), 0, 0, 0); r.addView(t);
+            r.setOnClickListener(v -> { h[0].dismiss(); if (it[2].equals("i")) pickFile(); else if (it[2].equals("m")) addManual(); else exportFlow(); }); b.addView(r);
+        }
+        h[0] = sheet(ui.t("Points", "النقاط"), null, b, null, null);
+    }
+
+    private void refreshMap() {
+        map.getOverlays().remove(mapOverlay); mapOverlay.rebuild(); map.getOverlays().add(mapOverlay);
+        if (!fitted && !mapOverlay.pts.isEmpty()) {
+            fitted = true; final BoundingBox bb = BoundingBox.fromGeoPoints(mapOverlay.pts);
+            map.post(() -> { if (mapOverlay.pts.size() == 1) { map.getController().setZoom(18.0); map.getController().setCenter(mapOverlay.pts.get(0)); } else map.zoomToBoundingBox(bb.increaseByScale(1.3f), false); });
+        }
+        if (emptyCard != null) emptyCard.setVisibility(!guiding && store.points.isEmpty() ? View.VISIBLE : View.GONE);
+        updateSelCard(); map.invalidate();
+    }
+
+    private void updateSelCard() {
+        if (selCard == null) return;
+        if (guiding || selected < 0 || selected >= store.points.size()) { selCard.setVisibility(View.GONE); return; }
+        Store.SPoint p = store.points.get(selected);
+        selTitle.setText(p.name);
+        String s = fmtCoord(p); double[] d = distTo(p);
+        if (d != null) s += "\n" + ui.t("Distance ", "المسافة ") + fmtDist(d[0]) + " · " + ui.t("bearing ", "اتجاه ") + String.format(Locale.US, "%.0f°", d[1]);
+        selSub.setText(s); selCard.setVisibility(View.VISIBLE);
+    }
+
+        private static final String ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/";
+    private static OnlineTileSourceBase esri(String name, String path, int maxZ) {
+        return new OnlineTileSourceBase(name, 0, maxZ, 256, ".jpg", new String[]{ESRI + path + "/MapServer/tile/"}) {
+            @Override public String getTileURLString(long idx) {
+                return getBaseUrl() + MapTileIndex.getZoom(idx) + "/" + MapTileIndex.getY(idx) + "/" + MapTileIndex.getX(idx);
+            }
+        };
+    }
+
+    private void applyStyle() {
+        String s = store.mapStyle();
+        if (labelOverlay != null) { map.getOverlays().remove(labelOverlay); labelOverlay = null; }
+        if (s.equals("street")) map.setTileSource(TileSourceFactory.MAPNIK);
+        else {
+            map.setTileSource(esri("EsriWorldImagery", "World_Imagery", 19));
+            if (s.equals("hybrid")) {
+                MapTileProviderBasic p = new MapTileProviderBasic(getApplicationContext(), esri("EsriLabels", "Reference/World_Boundaries_and_Places", 19));
+                labelOverlay = new TilesOverlay(p, this); labelOverlay.setLoadingBackgroundColor(Color.TRANSPARENT); labelOverlay.setLoadingLineColor(Color.TRANSPARENT);
+                map.getOverlays().add(0, labelOverlay);
+            }
+        }
+        map.invalidate();
+    }
+
+    private String fmtCoord(Store.SPoint p) {
+        Crs c = Crs.fromKey(p.crs);
+        if (c.geographic) return String.format(Locale.US, "lat %.7f  lon %.7f", p.n, p.e);
+        return String.format(Locale.US, "E %.3f  N %.3f  Z %.2f", p.e, p.n, p.z);
+    }
+
+    private String fmtDist(double m) { return m >= 1000 ? String.format(Locale.US, "%.2f ", m / 1000) + ui.t("km", "كم") : String.format(Locale.US, "%.1f ", m) + ui.t("m", "م"); }
+
+    /** {distance, bearing, dE, dN} from current location to point, or null without a fix. */
+    private double[] distTo(Store.SPoint p) {
+        if (loc == null) return null;
+        double[] ll = p.latLon();
+        double[] o = Crs.offsetMeters(loc.getLatitude(), loc.getLongitude(), ll[0], ll[1]);
+        return new double[]{Crs.distance(o[0], o[1]), Crs.bearing(o[0], o[1]), o[0], o[1]};
+    }
+
+    private final class MapOverlay extends Overlay {
+        final List<GeoPoint> pts = new ArrayList<>();
+        final List<List<GeoPoint>> lines = new ArrayList<>();
+        final List<Boolean> closed = new ArrayList<>();
+        final Paint pp = new Paint(Paint.ANTI_ALIAS_FLAG), tp = new Paint(Paint.ANTI_ALIAS_FLAG), lp = new Paint(Paint.ANTI_ALIAS_FLAG), gp = new Paint(Paint.ANTI_ALIAS_FLAG), halo = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Point tmp = new Point(), tmp2 = new Point();
+        MapOverlay() {
+            lp.setStyle(Paint.Style.STROKE); lp.setStrokeWidth(4); lp.setColor(0xFF0B7285);
+            gp.setStyle(Paint.Style.STROKE); gp.setStrokeWidth(6); gp.setColor(0xFFD9480F); gp.setPathEffect(new DashPathEffect(new float[]{24, 14}, 0));
+            tp.setTextSize(30); tp.setColor(Color.BLACK); tp.setFakeBoldText(true);
+            halo.setStyle(Paint.Style.STROKE); halo.setStrokeWidth(7); halo.setColor(Color.WHITE); halo.setTextSize(30); halo.setFakeBoldText(true);
+        }
+        void rebuild() {
+            pts.clear(); lines.clear(); closed.clear();
+            for (Store.SPoint p : store.points) { double[] ll = p.latLon(); pts.add(new GeoPoint(ll[0], ll[1])); }
+            for (Store.SLine l : store.lines) {
+                Crs c = Crs.fromKey(l.crs); List<GeoPoint> g = new ArrayList<>();
+                for (double[] d : l.pts) { double[] ll = c.toLatLon(d[0], d[1]); g.add(new GeoPoint(ll[0], ll[1])); }
+                lines.add(g); closed.add(l.closed);
+            }
+        }
+        @Override public void draw(Canvas c, MapView mv, boolean shadow) {
+            if (shadow) return;
+            Projection pr = mv.getProjection();
+            for (int i = 0; i < lines.size(); i++) {
+                List<GeoPoint> g = lines.get(i); Path path = new Path(); boolean first = true;
+                for (GeoPoint q : g) { pr.toPixels(q, tmp); if (first) { path.moveTo(tmp.x, tmp.y); first = false; } else path.lineTo(tmp.x, tmp.y); }
+                if (closed.get(i)) path.close();
+                c.drawPath(path, lp);
+            }
+            boolean showNames = mv.getZoomLevelDouble() >= 15;
+            if (loc != null) {
+                GeoPoint me = new GeoPoint(loc.getLatitude(), loc.getLongitude());
+                pr.toPixels(me, tmp2);
+                float rad = pr.metersToPixels(Math.max(loc.getAccuracy(), 1f));
+                pp.setStyle(Paint.Style.FILL); pp.setColor(0x331971C2); c.drawCircle(tmp2.x, tmp2.y, Math.min(rad, 400), pp);
+                if (selected >= 0 && selected < pts.size()) {
+                    pr.toPixels(pts.get(selected), tmp);
+                    c.drawLine(tmp2.x, tmp2.y, tmp.x, tmp.y, gp);
+                }
+                pp.setColor(Color.WHITE); c.drawCircle(tmp2.x, tmp2.y, 16, pp);
+                pp.setColor(0xFF1971C2); c.drawCircle(tmp2.x, tmp2.y, 11, pp);
+            }
+            for (int i = 0; i < pts.size(); i++) {
+                pr.toPixels(pts.get(i), tmp);
+                boolean sel = i == selected;
+                pp.setStyle(Paint.Style.FILL); pp.setColor(Color.WHITE); c.drawCircle(tmp.x, tmp.y, sel ? 17 : 13, pp);
+                pp.setColor(sel ? 0xFFD9480F : (store.points.get(i).reached ? 0xFF2F9E44 : 0xFF14532D)); c.drawCircle(tmp.x, tmp.y, sel ? 12 : 9, pp);
+                if (showNames || sel) { String n = store.points.get(i).name; c.drawText(n, tmp.x + 20, tmp.y - 12, halo); c.drawText(n, tmp.x + 20, tmp.y - 12, tp); }
+            }
+        }
+        @Override public boolean onSingleTapConfirmed(MotionEvent e, MapView mv) {
+            Projection pr = mv.getProjection(); int best = -1; double bd = ui.dp(32);
+            for (int i = 0; i < pts.size(); i++) {
+                pr.toPixels(pts.get(i), tmp);
+                double d = Math.hypot(tmp.x - e.getX(), tmp.y - e.getY());
+                if (d < bd) { bd = d; best = i; }
+            }
+            if (best >= 0) { select(best); return true; }
+            return false;
+        }
+    }
+
+    private void select(int i) {
+        selected = i; arrivedNotified = false; updateSelCard(); updateGuide(); if (map != null) map.invalidate();
+    }
+
+    // ------------------------------------------------------------ points tab
+    private View buildPoints() {
+        LinearLayout root = ui.vbox();
+        LinearLayout.LayoutParams none = new LinearLayout.LayoutParams(-1, -2);
+        LinearLayout tr = ui.hbox(); tr.setPadding(ui.dp(16), ui.dp(30), ui.dp(12), ui.dp(8));
+        tr.addView(ui.label(ui.t("Points", "النقاط"), 20, ui.text, true), new LinearLayout.LayoutParams(0, -2, 1f));
+        tr.addView(fab("search", false, 42, v -> { filterBox.setVisibility(filterBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE); }), new LinearLayout.LayoutParams(ui.dp(42), ui.dp(42)));
+        tr.addView(fab("plus", true, 42, v -> addMenu()), ui.lp(ui.dp(42), ui.dp(42), 10, 0, 0, 0));
+        root.addView(tr, none);
+        filterBox = edit(ui.t("Filter by name", "تصفية بالاسم"), false); filterBox.setVisibility(View.GONE);
+        filterBox.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            public void onTextChanged(CharSequence s, int a, int b, int c) { pointFilter = s.toString().trim().toLowerCase(Locale.ROOT); refreshPoints(); }
+            public void afterTextChanged(Editable s) { }
+        });
+        root.addView(filterBox, ui.lp(-1, -2, 16, 0, 16, 4));
+        ScrollView sv = new ScrollView(this); pointsList = ui.vbox(); sv.addView(pointsList);
+        root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        return root;
+    }
+
+    private void refreshPoints() {
+        if (pointsList == null) return;
+        pointsList.removeAllViews();
+        if (store.points.isEmpty()) {
+            LinearLayout e = ui.cardBox(); e.addView(ui.label(ui.t("No points yet. Tap + to import a file or add a point.", "لا توجد نقاط. اضغط + لاستيراد ملف أو إضافة نقطة."), 14, ui.sub, false));
+            pointsList.addView(e); return;
+        }
+        LinearLayout card = ui.cardBox(); pointsList.addView(card);
+        int shown = 0, matches = 0;
+        for (int i = 0; i < store.points.size(); i++) {
+            final int k = i; final Store.SPoint p = store.points.get(i);
+            if (!pointFilter.isEmpty() && !p.name.toLowerCase(Locale.ROOT).contains(pointFilter)) continue;
+            matches++; if (shown >= 500) continue; shown++;
+            LinearLayout row = ui.hbox(); row.setPadding(0, ui.dp(10), 0, ui.dp(10));
+            View dot = new View(this); dot.setBackground(ui.round(p.reached ? 0xFF2F9E44 : (i == selected ? 0xFFD9480F : ui.primary), 6));
+            row.addView(dot, ui.lp(ui.dp(12), ui.dp(12), 0, 0, 12, 0));
+            LinearLayout col = ui.vbox(); col.addView(ui.label(p.name, 15, ui.text, true)); col.addView(ui.label(fmtCoord(p), 12, ui.sub, false));
+            row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+            double[] d = distTo(p); if (d != null) row.addView(ui.label(fmtDist(d[0]), 13, ui.primary, true));
+            row.setOnClickListener(v -> { select(k); showTab(0); focusSelected(); });
+            row.setOnLongClickListener(v -> {
+                new AlertDialog.Builder(this).setTitle(p.name)
+                        .setItems(new String[]{ui.t("Guide me here", "وجّهني إليها"), p.reached ? ui.t("Mark as not reached", "إلغاء علامة الوصول") : ui.t("Mark as reached", "علّمها كمنجزة"), ui.t("Delete", "حذف")}, (dd, w) -> {
+                            if (w == 0) { select(k); setGuiding(true); }
+                            else if (w == 1) { p.reached = !p.reached; store.save(); refreshAll(); }
+                            else { store.points.remove(k); if (selected == k) selected = -1; else if (selected > k) selected--; store.save(); refreshAll(); }
+                        }).show();
+                return true;
+            });
+            if (shown > 1) card.addView(ui.divider());
+            card.addView(row);
+        }
+        if (matches > shown) card.addView(ui.label(ui.t("Showing first 500. All points are on the map.", "عرض أول 500 نقطة. كل النقاط على الخريطة."), 12, ui.sub, false));
+        if (matches == 0) card.addView(ui.label(ui.t("No match", "لا توجد نتائج"), 14, ui.sub, false));
+    }
+
+    private void focusSelected() {
+        if (selected >= 0 && selected < mapOverlay.pts.size()) { map.getController().animateTo(mapOverlay.pts.get(selected)); if (map.getZoomLevelDouble() < 17) map.getController().setZoom(18.0); }
+    }
+
+    private void addManual() {
+        Crs crs = Crs.fromKey(store.crsKey());
+        LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
+        EditText name = edit(ui.t("Name", "الاسم"), false), e = edit(crs.geographic ? "Longitude" : "Easting (E)", true), n = edit(crs.geographic ? "Latitude" : "Northing (N)", true), z = edit(ui.t("Elevation (optional)", "المنسوب (اختياري)"), true);
+        box.addView(ui.label(ui.t("System: ", "النظام: ") + crs.label, 12, ui.sub, false));
+        box.addView(name); box.addView(e); box.addView(n); box.addView(z);
+        new AlertDialog.Builder(this).setTitle(ui.t("Add point", "نقطة جديدة")).setView(box)
+                .setPositiveButton(ui.t("Add", "إضافة"), (d, w) -> {
+                    try {
+                        Store.SPoint p = new Store.SPoint();
+                        p.name = name.getText().toString().trim().isEmpty() ? "P" + (store.points.size() + 1) : name.getText().toString().trim();
+                        p.e = Double.parseDouble(e.getText().toString().trim()); p.n = Double.parseDouble(n.getText().toString().trim());
+                        p.z = z.getText().toString().trim().isEmpty() ? 0 : Double.parseDouble(z.getText().toString().trim());
+                        p.crs = crs.key;
+                        double[] ll = p.latLon();
+                        if (Double.isNaN(ll[0]) || Math.abs(ll[0]) > 90 || Math.abs(ll[1]) > 360) throw new NumberFormatException();
+                        store.points.add(p); store.save(); fitted = false; refreshAll();
+                    } catch (NumberFormatException ex) { Toast.makeText(this, ui.t("Invalid coordinates", "إحداثيات غير صحيحة"), Toast.LENGTH_LONG).show(); }
+                }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
+    }
+
+    private EditText edit(String hint, boolean num) {
+        EditText t = new EditText(this); t.setHint(hint); t.setSingleLine(true);
+        if (num) t.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED);
+        return t;
+    }
+
+    private void exportFlow() {
+        if (store.points.isEmpty()) { Toast.makeText(this, ui.t("No points", "لا توجد نقاط"), Toast.LENGTH_SHORT).show(); return; }
+        final String[] fm = {"CSV (" + ui.t("text, opens in Excel", "نص، يفتح في إكسل") + ")", "DXF (" + ui.t("AutoCAD", "أوتوكاد") + ")"};
+        new AlertDialog.Builder(this).setTitle(ui.t("File format", "صيغة الملف")).setItems(fm, (d, w) -> crsSheet(ui.t("Save coordinates in system", "حفظ الإحداثيات بنظام"), store.crsKey(), c -> writeExport(w == 1, c)))
+                .setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
+    }
+
+    private void writeExport(boolean dxf, Crs crs) {
+        pendingExport = dxf ? Exporter.dxf(store.points, store.lines, crs) : Exporter.csv(store.points, crs);
+        pendingMime = dxf ? "application/dxf" : "text/csv";
+        String tag = crs.key.replace(':', '-').replace('.', '_');
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(pendingMime)
+                .putExtra(Intent.EXTRA_TITLE, "points-" + tag + (dxf ? ".dxf" : ".csv"));
+        startActivityForResult(i, REQ_SAVE);
+    }
+
+    private void finishSave(Uri u) {
+        try (OutputStream o = getContentResolver().openOutputStream(u, "wt")) {
+            o.write(pendingExport.getBytes("UTF-8"));
+            Toast.makeText(this, ui.t("Saved", "تم الحفظ"), Toast.LENGTH_LONG).show();
+        } catch (Exception ex) {
+            Toast.makeText(this, ui.t("Could not save: ", "تعذر الحفظ: ") + ex.getMessage(), Toast.LENGTH_LONG).show();
+        }
+        pendingExport = null;
+    }
+
+
+    private void pickFile() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        startActivityForResult(i, REQ_IMPORT);
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_SAVE && res == RESULT_OK && data != null && data.getData() != null && pendingExport != null) { finishSave(data.getData()); return; }
+        if (req != REQ_IMPORT || res != RESULT_OK || data == null || data.getData() == null) return;
+        final Uri u = data.getData();
+        new Thread(() -> {
+            try {
+                String name = "file";
+                try (Cursor c = getContentResolver().query(u, null, null, null, null)) { if (c != null && c.moveToFirst()) { int ix = c.getColumnIndex(OpenableColumns.DISPLAY_NAME); if (ix >= 0) name = c.getString(ix); } }
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                try (InputStream in = getContentResolver().openInputStream(u)) {
+                    byte[] b = new byte[32768]; int k, tot = 0;
+                    while ((k = in.read(b)) > 0) { tot += k; if (tot > 40_000_000) throw new IOException(ui.t("File is too large", "الملف كبير جدًا")); bo.write(b, 0, k); }
+                }
+                byte[] bytes = bo.toByteArray();
+                String lower = name.toLowerCase(Locale.ROOT);
+                if (Importer.looksLikeDwg(bytes) || lower.endsWith(".dwg")) throw new IOException(ui.t("DWG is not supported. In AutoCAD use SAVEAS and pick DXF (ASCII), or export points to CSV.", "ملفات DWG غير مدعومة. من أوتوكاد احفظ بصيغة DXF (ASCII) أو صدّر النقاط CSV."));
+                if (Importer.looksBinaryDxf(bytes)) throw new IOException(ui.t("Binary DXF is not supported. Save as ASCII DXF.", "DXF الثنائي غير مدعوم. احفظه بصيغة ASCII."));
+                String text = new String(bytes, "UTF-8");
+                Importer.Result r;
+                if (lower.endsWith(".dxf")) r = Importer.parseDxf(text);
+                else if (lower.endsWith(".kml")) r = Importer.parseKml(text);
+                else r = Importer.parseCsv(text);
+                if (r.points.isEmpty() && r.lines.isEmpty()) throw new IOException(ui.t("No points found in this file", "لم يتم العثور على نقاط في الملف"));
+                final Importer.Result rr = r; final String nm = name;
+                runOnUiThread(() -> chooseLayers(rr, nm));
+            } catch (Exception ex) {
+                runOnUiThread(() -> new AlertDialog.Builder(this).setMessage(ex.getMessage()).setPositiveButton("OK", null).show());
+            }
+        }).start();
+    }
+
+    private void chooseLayers(Importer.Result r, String name) {
+        Map<String, int[]> layers = new TreeMap<>();
+        for (Importer.Pt p : r.points) layers.computeIfAbsent(p.layer, k -> new int[2])[0]++;
+        for (Importer.Line l : r.lines) layers.computeIfAbsent(l.layer, k -> new int[2])[1]++;
+        if (layers.size() <= 1) { chooseCrsFor(r, name, null); return; }
+        final String[] keys = layers.keySet().toArray(new String[0]); final boolean[] on = new boolean[keys.length]; Arrays.fill(on, true);
+        String[] items = new String[keys.length];
+        for (int i = 0; i < keys.length; i++) { int[] c = layers.get(keys[i]); items[i] = (keys[i].isEmpty() ? "-" : keys[i]) + "  (" + c[0] + " " + ui.t("pts", "نقطة") + ", " + c[1] + " " + ui.t("lines", "خط") + ")"; }
+        new AlertDialog.Builder(this).setTitle(ui.t("Layers to import", "الطبقات المراد استيرادها"))
+                .setMultiChoiceItems(items, on, (d, i, c) -> on[i] = c)
+                .setPositiveButton(ui.t("Next", "التالي"), (d, w) -> { Set<String> sel = new HashSet<>(); for (int i = 0; i < keys.length; i++) if (on[i]) sel.add(keys[i]); chooseCrsFor(r, name, sel); })
+                .setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
+    }
+
+
+    private void customCrs(CrsCb cb) {
+        LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
+        EditText l0 = edit(ui.t("Central meridian (deg)", "خط الطول المركزي (درجة)"), true), k0 = edit(ui.t("Scale factor (e.g. 0.9996)", "معامل المقياس (مثل 0.9996)"), true),
+                fe = edit(ui.t("False easting (m)", "الإزاحة الشرقية (م)"), true), fn = edit(ui.t("False northing (m)", "الإزاحة الشمالية (م)"), true);
+        k0.setText("0.9996"); fe.setText("500000"); fn.setText("0");
+        box.addView(ui.label(ui.t("Transverse Mercator on WGS84. Use for systems such as Aramco zones when you know their parameters.", "مسقط ميركاتور المستعرض على WGS84. استخدمه لأنظمة مثل أرامكو إذا كنت تعرف معاملاتها."), 12, ui.sub, false));
+        box.addView(l0); box.addView(k0); box.addView(fe); box.addView(fn);
+        new AlertDialog.Builder(this).setTitle(ui.t("Custom system", "نظام مخصص")).setView(box)
+                .setPositiveButton("OK", (d, w) -> {
+                    try { cb.on(Crs.custom(Double.parseDouble(l0.getText().toString()), Double.parseDouble(k0.getText().toString()), Double.parseDouble(fe.getText().toString()), Double.parseDouble(fn.getText().toString()))); }
+                    catch (Exception ex) { Toast.makeText(this, ui.t("Invalid values", "قيم غير صحيحة"), Toast.LENGTH_LONG).show(); }
+                }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
+    }
+
+    private void finishImport(Importer.Result r, String name, Set<String> layers, Crs crs) {
+        int np = 0, nl = 0, bad = 0;
+        for (Importer.Pt p : r.points) {
+            if (layers != null && !layers.contains(p.layer)) continue;
+            Store.SPoint s = new Store.SPoint(); s.name = p.name; s.e = p.e; s.n = p.n; s.z = p.z; s.crs = crs.key;
+            double[] ll = s.latLon();
+            if (Double.isNaN(ll[0]) || Double.isNaN(ll[1]) || Math.abs(ll[0]) > 90) { bad++; continue; }
+            store.points.add(s); np++;
+        }
+        for (Importer.Line l : r.lines) {
+            if (layers != null && !layers.contains(l.layer)) continue;
+            Store.SLine s = new Store.SLine(); s.crs = crs.key; s.layer = l.layer; s.closed = l.closed; s.pts = l.pts;
+            double[] ll = crs.toLatLon(l.pts.get(0)[0], l.pts.get(0)[1]);
+            if (Double.isNaN(ll[0]) || Math.abs(ll[0]) > 90) { bad++; continue; }
+            store.lines.add(s); nl++;
+        }
+        store.save(); fitted = false; refreshAll();
+        String msg = name + ": " + np + ui.t(" points, ", " نقطة، ") + nl + ui.t(" lines imported", " خط تم استيرادها");
+        if (bad > 0 || r.skipped > 0) msg += "\n" + ui.t("Skipped: ", "تم تخطي: ") + (bad + r.skipped);
+        if (np > 0) {
+            double[] ll = store.points.get(store.points.size() - 1).latLon();
+            msg += "\n" + String.format(Locale.US, ui.t("Check: last point is at %.5f, %.5f. Wrong place? Re-import with another system.", "تحقق: آخر نقطة عند %.5f, %.5f. إن كان المكان خطأ أعد الاستيراد بنظام آخر."), ll[0], ll[1]);
+        }
+        new AlertDialog.Builder(this).setMessage(msg).setPositiveButton("OK", null).show();
+    }
+
+    // ------------------------------------------------------------ guide (compass page)
+    private View buildGuide() {
+        LinearLayout root = ui.vbox(); root.setBackgroundColor(ui.bg);
+        ScrollView sv = new ScrollView(this); LinearLayout col = ui.vbox(); col.setGravity(Gravity.CENTER_HORIZONTAL); sv.addView(col);
+        LinearLayout top = ui.hbox(); top.setPadding(ui.dp(14), ui.dp(28), ui.dp(14), 0);
+        FrameLayout back = fab("x", false, 40, v -> setGuiding(false));
+        top.addView(back, new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)));
+        stakeName = ui.label("", 17, ui.text, true); stakeName.setPadding(ui.dp(12), 0, 0, 0);
+        top.addView(stakeName, new LinearLayout.LayoutParams(0, -2, 1f));
+        col.addView(top, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout tg = segmented(new String[]{ui.t("Compass", "بوصلة"), ui.t("Map", "خريطة")}, 0, i -> { if (i == 1) { guideMap = true; applyMode(); updateGuide(); map.invalidate(); focusSelected(); } });
+        col.addView(tg, ui.lp(-2, -2, 0, 12, 0, 0));
+        stakeView = new StakeView(this); stakeView.setColors(ui.primary, ui.sub);
+        col.addView(stakeView, new LinearLayout.LayoutParams(ui.dp(230), ui.dp(230)));
+        stakeDist = ui.label("", 46, ui.primary, true); stakeDist.setGravity(Gravity.CENTER); stakeDist.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        col.addView(stakeDist, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout card = ui.cardBox(); stakeNE = ui.label("", 15, ui.text, false); stakeAcc = ui.label("", 13, ui.sub, false);
+        card.addView(stakeNE); card.addView(stakeAcc); col.addView(card);
+        stakeMsg = ui.label("", 15, ui.sub, false); stakeMsg.setGravity(Gravity.CENTER); stakeMsg.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); stakeMsg.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(4));
+        col.addView(stakeMsg, new LinearLayout.LayoutParams(-1, -2));
+        root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        LinearLayout bar = ui.hbox(); bar.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(16)); bar.setBackgroundColor(ui.card);
+        bar.addView(fab(ui.ar ? "next" : "prev", false, 48, v -> step(-1)), new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
+        Button done = ui.button(ui.t("Point done", "تمت النقطة"), true); done.setOnClickListener(v -> donePoint());
+        bar.addView(done, ui.lp(0, ui.dp(48), 10, 0, 10, 0)); ((LinearLayout.LayoutParams) done.getLayoutParams()).weight = 1;
+        bar.addView(fab(ui.ar ? "prev" : "next", false, 48, v -> step(1)), new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
+        root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        return root;
+    }
+
+    private void step(int d) {
+        if (store.points.isEmpty()) return;
+        int n = store.points.size();
+        select(selected < 0 ? 0 : ((selected + d) % n + n) % n);
+        if (guideMap) focusSelected();
+    }
+
+    private void donePoint() {
+        if (selected < 0 || selected >= store.points.size()) return;
+        store.points.get(selected).reached = true; store.save();
+        int n = store.points.size(), next = -1;
+        for (int k = 1; k <= n; k++) { int j = (selected + k) % n; if (!store.points.get(j).reached) { next = j; break; } }
+        if (next < 0) { Toast.makeText(this, ui.t("All points done", "تمت كل النقاط"), Toast.LENGTH_LONG).show(); refreshAll(); return; }
+        select(next); refreshPoints(); if (guideMap) focusSelected();
+    }
+
+    private void updateGuide() {
+        if (stakeView == null) return;
+        boolean has = selected >= 0 && selected < store.points.size();
+        if (!has) {
+            stakeName.setText(ui.t("No point selected", "لم يتم اختيار نقطة"));
+            stakeDist.setText("--"); stakeNE.setText(""); stakeAcc.setText("");
+            stakeMsg.setText(ui.t("Pick a point on the map or in the list.", "اختر نقطة من الخريطة أو القائمة."));
+            stakeView.set(heading, 0, false, false);
+            if (mapGuideTitle != null) { mapGuideTitle.setText(""); mapDistChip.setText("--"); mapGuideInfo.setText(""); }
+            return;
+        }
+        Store.SPoint p = store.points.get(selected);
+        String title = p.name + "  ·  " + (selected + 1) + "/" + store.points.size();
+        stakeName.setText(title); mapGuideTitle.setText(p.name);
+        if (loc == null) {
+            stakeDist.setText("--"); stakeNE.setText(fmtCoord(p));
+            String off = lm != null && lm.isProviderEnabled(LocationManager.GPS_PROVIDER) ? ui.t("GPS: waiting for a fix", "GPS: في انتظار الإشارة") : ui.t("GPS is off. Turn on location.", "الـGPS مغلق. شغّل الموقع.");
+            stakeAcc.setText(off); stakeMsg.setText(""); stakeView.set(heading, 0, false, false);
+            mapDistChip.setText("--"); mapGuideInfo.setText(off); return;
+        }
+        double[] d = distTo(p);
+        boolean arrived = d[0] <= store.tolerance();
+        stakeDist.setText(fmtDist(d[0])); mapDistChip.setText(fmtDist(d[0]));
+        String ns = d[3] >= 0 ? ui.t("North", "شمالًا") : ui.t("South", "جنوبًا"), ew = d[2] >= 0 ? ui.t("East", "شرقًا") : ui.t("West", "غربًا");
+        String u = ui.t("m", "م");
+        stakeNE.setText(String.format(Locale.US, "%s %.1f %s\n%s %.1f %s\n%s %.0f°", ns, Math.abs(d[3]), u, ew, Math.abs(d[2]), u, ui.t("Bearing", "الاتجاه"), d[1]));
+        mapGuideInfo.setText(String.format(Locale.US, "%s %.0f°\n%s %.1f %s · %s %.1f %s", ui.t("Bearing", "الاتجاه"), d[1], ns, Math.abs(d[3]), u, ew, Math.abs(d[2]), u));
+        stakeAcc.setText(String.format(Locale.US, ui.t("GPS accuracy ± %.1f m", "دقة الـGPS ± %.1f م"), loc.getAccuracy()));
+        stakeMsg.setText(arrived ? ui.t("You have arrived", "وصلت") : (loc.getAccuracy() > 8 ? ui.t("GPS accuracy is low. Wait in the open for a better fix.", "دقة الـGPS ضعيفة. انتظر في مكان مكشوف.") : ""));
+        stakeMsg.setTextColor(arrived ? 0xFF2F9E44 : ui.sub);
+        stakeView.set(hasHeading ? heading : 0, (float) d[1], true, arrived);
+        if (arrived && !arrivedNotified) {
+            arrivedNotified = true; p.reached = true; store.save();
+            Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE); if (v != null) v.vibrate(400);
+            Toast.makeText(this, ui.t("Arrived at ", "وصلت إلى ") + p.name, Toast.LENGTH_LONG).show();
+        } else if (!arrived && d[0] > store.tolerance() * 3) arrivedNotified = false;
+    }
+
+    // ------------------------------------------------------------ settings
+    private String langName() { String l = store.lang(); return l.equals("en") ? "English" : l.equals("ar") ? "العربية" : ui.t("System", "النظام"); }
+    private String themeName() { String l = store.theme(); return l.equals("light") ? ui.t("Light", "فاتح") : l.equals("dark") ? ui.t("Dark", "داكن") : ui.t("System", "النظام"); }
+    private String crsLabel() { Crs c = Crs.fromKey(store.crsKey()); return c.label; }
+
+    private View buildSettings() {
+        LinearLayout root = ui.vbox(); ScrollView sv = new ScrollView(this); LinearLayout col = ui.vbox(); sv.addView(col);
+        root.addView(title(ui.t("Settings", "الإعدادات"), null), new LinearLayout.LayoutParams(-1, -2));
+        root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        LinearLayout c = ui.cardBox(); col.addView(c);
+        c.addView(settingRow("lang", ui.t("Language", "اللغة"), langName(), v -> optionSheet(ui.t("Language", "اللغة"), new String[]{"system", "en", "ar"}, new String[]{ui.t("System", "النظام"), "English", "العربية"}, store.lang(), x -> { store.prefs.edit().putString("lang", x).apply(); recreate(); })));
+        c.addView(ui.divider());
+        c.addView(settingRow("moon", ui.t("Theme", "المظهر"), themeName(), v -> optionSheet(ui.t("Theme", "المظهر"), new String[]{"system", "light", "dark"}, new String[]{ui.t("System", "النظام"), ui.t("Light", "فاتح"), ui.t("Dark", "داكن")}, store.theme(), x -> { store.prefs.edit().putString("theme", x).apply(); recreate(); })));
+        c.addView(ui.divider());
+        c.addView(settingRow("globe", ui.t("Coordinate system", "نظام الإحداثيات"), crsLabel(), v -> crsSheet(ui.t("Coordinate system", "نظام الإحداثيات"), store.crsKey(), cc -> { store.prefs.edit().putString("crs", cc.key).apply(); recreate(); })));
+        c.addView(ui.divider());
+        c.addView(settingRow("ruler", ui.t("Arrival distance", "مسافة الوصول"), trimTol(store.tolerance()) + " " + ui.t("m", "م"), v -> optionSheet(ui.t("Arrival distance", "مسافة الوصول"), new String[]{"0.5", "1", "2", "5"}, new String[]{"0.5 m", "1 m", "2 m", "5 m"}, trimTol(store.tolerance()), x -> { store.prefs.edit().putFloat("tol", Float.parseFloat(x)).apply(); recreate(); })));
+        LinearLayout c2 = ui.cardBox(); col.addView(c2);
+        c2.addView(settingRow("upd", ui.t("Check for updates", "التحقق من التحديثات"), null, v -> checkUpdates()));
+        updateStatus = ui.label("", 12, ui.sub, false); c2.addView(updateStatus);
+        c2.addView(ui.divider());
+        c2.addView(settingRow("info", ui.t("About", "حول"), null, v -> aboutDialog()));
+        LinearLayout c3 = ui.cardBox(); col.addView(c3);
+        LinearLayout advBox = ui.vbox(); advBox.setVisibility(View.GONE);
+        TextView adv = ui.label(ui.t("Advanced", "متقدم"), 14, ui.primary, true); adv.setPadding(0, ui.dp(8), 0, ui.dp(8));
+        adv.setOnClickListener(v -> advBox.setVisibility(advBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+        c3.addView(adv); c3.addView(advBox);
+        advBox.addView(settingRow("ruler", ui.t("Custom system (Transverse Mercator)", "نظام مخصص (Transverse Mercator)"), null, v -> customCrs(cc -> { store.prefs.edit().putString("crs", cc.key).apply(); recreate(); })));
+        advBox.addView(settingRow("trash", ui.t("Delete all data", "حذف كل البيانات"), null, v -> new AlertDialog.Builder(this).setMessage(ui.t("Delete all points and lines?", "حذف كل النقاط والخطوط؟"))
+                .setPositiveButton(ui.t("Delete", "حذف"), (d, w) -> { store.points.clear(); store.lines.clear(); selected = -1; store.save(); fitted = false; refreshAll(); })
+                .setNegativeButton(ui.t("Cancel", "إلغاء"), null).show()));
+        return root;
+    }
+
+    private String trimTol(float f) { return f == (int) f ? String.valueOf((int) f) : String.valueOf(f); }
+
+    private interface StrCb { void on(String v); }
+
+    private void optionSheet(String titleText, String[] vals, String[] names, String cur, StrCb cb) {
+        LinearLayout b = ui.vbox(); Dialog[] h = new Dialog[1];
+        for (int i = 0; i < vals.length; i++) {
+            final int k = i; LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(13), 0, ui.dp(13));
+            boolean on = vals[i].equals(cur);
+            r.addView(ui.label(names[i], 15, ui.text, on), new LinearLayout.LayoutParams(0, -2, 1f));
+            if (on) r.addView(icon("check", 22, ui.primary));
+            r.setOnClickListener(v -> { h[0].dismiss(); if (!vals[k].equals(cur)) cb.on(vals[k]); });
+            b.addView(r);
+        }
+        h[0] = sheet(titleText, null, b, null, null);
+    }
+
+    private void aboutDialog() {
+        LinearLayout c = ui.vbox(); c.setPadding(ui.dp(20), ui.dp(12), ui.dp(20), 0);
+        c.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        c.addView(ui.label("B+ Survey Navigator  " + BuildConfig.VERSION_NAME, 16, ui.text, true));
+        c.addView(ui.label(ui.t("Bplus Software · Basem Helmy", "Bplus Software · باسم حلمي"), 13, ui.sub, false));
+        String[][] links = {{ui.t("Email", "البريد"), "mailto:basem.sadoun@gmail.com"}, {"Facebook", "https://www.facebook.com/share/1Dc1WUNHUF/"}, {"YouTube", "https://youtube.com/@basem.sadoun"}, {"GitHub", "https://github.com/Bplus-Software"}};
+        LinearLayout row = ui.hbox();
+        for (String[] l : links) {
+            Button b = ui.button(l[0], false); b.setTextSize(12); b.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6));
+            b.setOnClickListener(v -> { try { startActivity(new Intent(l[1].startsWith("mailto") ? Intent.ACTION_SENDTO : Intent.ACTION_VIEW, Uri.parse(l[1]))); } catch (Exception ex) { Toast.makeText(this, ui.t("No app to open this", "لا يوجد تطبيق لفتحه"), Toast.LENGTH_SHORT).show(); } });
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1f); p.setMargins(ui.dp(2), ui.dp(8), ui.dp(2), 0); row.addView(b, p);
+        }
+        c.addView(row);
+        TextView dua = ui.label("الرجاء الدعاء لوالدي (حلمي سعدون) بالرحمة والمغفرة.", 14, ui.text, false); dua.setPadding(0, ui.dp(10), 0, 0); c.addView(dua);
+        c.addView(ui.label(ui.t("Maps: © OpenStreetMap contributors; imagery © Esri, Maxar, Earthstar Geographics.", "الخرائط: © مساهمو OpenStreetMap؛ الصور © Esri, Maxar, Earthstar Geographics."), 11, ui.sub, false));
+        c.addView(ui.label(ui.t("KSA-GRF17 / NGN are treated as WGS84 UTM (differences are below GPS accuracy). Datum shifts to local systems are not applied.", "نظام KSA-GRF17 / NGN يُعامل كـ WGS84 UTM (الفرق أقل من دقة الـGPS). لا يتم تطبيق تحويلات المراجع المحلية."), 11, ui.sub, false));
+        new AlertDialog.Builder(this).setView(c).setPositiveButton("OK", null).show();
+    }
+
+    private void checkUpdates() {
+        updateStatus.setText(ui.t("Checking...", "جارٍ التحقق..."));
+        Updater.check(this, (ok, msg, offer) -> {
+            if (!ok) { updateStatus.setText(ui.t("Could not check: ", "تعذر التحقق: ") + (msg.equals("Network problem") ? ui.t("network problem", "مشكلة في الشبكة") : msg)); return; }
+            if (offer == null) { updateStatus.setText(ui.t("You have the latest version.", "لديك أحدث إصدار.")); return; }
+            updateStatus.setText(ui.t("Version ", "الإصدار ") + offer.version + ui.t(" is available", " متاح"));
+            new AlertDialog.Builder(this).setTitle(ui.t("Update available", "تحديث متاح")).setMessage(ui.t("Download and install version ", "تنزيل وتثبيت الإصدار ") + offer.version + "?")
+                    .setPositiveButton(ui.t("Download", "تنزيل"), (d, w) -> {
+                        if (!Updater.canInstall(this)) { Toast.makeText(this, ui.t("Allow B+ Survey Navigator to install apps, then tap Check for updates again", "اسمح للتطبيق بتثبيت التطبيقات ثم اضغط التحقق من التحديثات مرة أخرى"), Toast.LENGTH_LONG).show(); return; }
+                        if (Updater.busy()) return;
+                        updateStatus.setText(ui.t("Downloading...", "جارٍ التنزيل..."));
+                        Updater.download(this, offer, (ok2, m2, o2) -> updateStatus.setText(ok2 ? ui.t("Downloaded. Confirm the install.", "تم التنزيل. أكّد التثبيت.") : ui.t("Update failed: ", "فشل التحديث: ") + m2));
+                    }).setNegativeButton(ui.t("Later", "لاحقًا"), null).show();
+        });
+    }
+
+    // ---------------------------------------------------------------- location + sensors
+    private void startLocation() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return;
+        try {
+            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, this);
+            else Toast.makeText(this, ui.t("Turn on location (GPS)", "شغّل الموقع (GPS)"), Toast.LENGTH_LONG).show();
+            Location last = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+            if (last != null && System.currentTimeMillis() - last.getTime() < 60000) loc = last;
+        } catch (SecurityException ignored) { }
+        Sensor rv = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+        if (rv != null) sm.registerListener(this, rv, SensorManager.SENSOR_DELAY_UI);
+    }
+
+    @Override public void onRequestPermissionsResult(int rc, String[] p, int[] r) {
+        if (rc == REQ_LOC) { if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) startLocation(); else Toast.makeText(this, ui.t("Location permission is needed for guidance", "إذن الموقع مطلوب للتوجيه"), Toast.LENGTH_LONG).show(); }
+    }
+
+    @Override protected void onResume() { super.onResume(); map.onResume(); startLocation(); }
+    @Override protected void onPause() { super.onPause(); map.onPause(); try { lm.removeUpdates(this); } catch (Exception ignored) { } sm.unregisterListener(this); }
+
+    @Override public void onLocationChanged(Location l) { loc = l; updateGuide(); updateSelCard(); if (map != null) map.invalidate(); }
+    @Override public void onProviderEnabled(String p) { startLocation(); }
+    @Override public void onProviderDisabled(String p) { }
+    @Override public void onStatusChanged(String p, int s, Bundle b) { }
+
+    private final float[] rot = new float[9], ori = new float[3];
+    @Override public void onSensorChanged(SensorEvent e) {
+        SensorManager.getRotationMatrixFromVector(rot, e.values);
+        SensorManager.getOrientation(rot, ori);
+        float az = (float) Math.toDegrees(ori[0]);
+        if (loc != null) { GeomagneticField g = new GeomagneticField((float) loc.getLatitude(), (float) loc.getLongitude(), (float) loc.getAltitude(), System.currentTimeMillis()); az += g.getDeclination(); }
+        az = (az + 360) % 360;
+        if (!hasHeading) { heading = az; hasHeading = true; }
+        else { float d = ((az - heading + 540) % 360) - 180; heading = (heading + d * 0.2f + 360) % 360; }
+        if (guiding) updateGuide();
+    }
+    @Override public void onAccuracyChanged(Sensor s, int a) { }
+}

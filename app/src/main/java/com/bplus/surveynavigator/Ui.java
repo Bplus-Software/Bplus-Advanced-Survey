@@ -1,0 +1,74 @@
+package com.bplus.surveynavigator;
+
+import android.content.Context;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.*;
+import java.util.Locale;
+
+/** Language, theme and small view helpers. Every screen is in one language only. */
+public final class Ui {
+    public final Context ctx;
+    public final boolean ar, dark;
+    public final int bg, card, text, sub, primary, line, onPrimary, chip;
+    private final float d;
+
+    public Ui(Context c, Store s) {
+        ctx = c; d = c.getResources().getDisplayMetrics().density;
+        String l = s.lang();
+        ar = l.equals("ar") || (l.equals("system") && Locale.getDefault().getLanguage().equals("ar"));
+        String t = s.theme();
+        boolean sysDark = (c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        dark = t.equals("dark") || (t.equals("system") && sysDark);
+        bg = dark ? 0xFF12171C : 0xFFF2F4F7;
+        card = dark ? 0xFF1B232B : 0xFFFFFFFF;
+        text = dark ? 0xFFE8EEF3 : 0xFF1B2733;
+        sub = dark ? 0xFF93A1AD : 0xFF778899;
+        primary = 0xFF4C88C8;
+        onPrimary = Color.WHITE; chip = dark ? 0xFF26313B : 0xFFE8EDF3;
+        line = dark ? 0xFF2A343D : 0xFFE3E8EE;
+    }
+
+    public String t(String en, String arabic) { return ar ? arabic : en; }
+    public int dp(float v) { return Math.round(v * d); }
+
+    public GradientDrawable round(int color, float radiusDp) {
+        GradientDrawable g = new GradientDrawable(); g.setColor(color); g.setCornerRadius(dp(radiusDp)); return g;
+    }
+
+    public TextView label(String s, float sp, int color, boolean bold) {
+        TextView v = new TextView(ctx); v.setText(s); v.setTextSize(sp); v.setTextColor(color);
+        if (bold) v.setTypeface(Typeface.DEFAULT_BOLD);
+        v.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        v.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        return v;
+    }
+
+    public LinearLayout vbox() { LinearLayout l = new LinearLayout(ctx); l.setOrientation(LinearLayout.VERTICAL); return l; }
+    public LinearLayout hbox() { LinearLayout l = new LinearLayout(ctx); l.setOrientation(LinearLayout.HORIZONTAL); l.setGravity(Gravity.CENTER_VERTICAL); return l; }
+
+    public LinearLayout cardBox() {
+        LinearLayout l = vbox(); l.setBackground(round(card, 14)); l.setPadding(dp(14), dp(10), dp(14), dp(10));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.setMargins(dp(12), dp(6), dp(12), dp(6)); l.setLayoutParams(p);
+        return l;
+    }
+
+    public Button button(String s, boolean filled) {
+        Button b = new Button(ctx); b.setText(s); b.setAllCaps(false); b.setTextSize(15); b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTextColor(filled ? onPrimary : primary);
+        GradientDrawable g = round(filled ? primary : card, 12);
+        if (!filled) g.setStroke(dp(2), primary);
+        b.setBackground(g); b.setPadding(dp(14), dp(10), dp(14), dp(10)); b.setStateListAnimator(null);
+        return b;
+    }
+
+    public LinearLayout.LayoutParams lp(int w, int h, int l, int t, int r, int b) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h); p.setMargins(dp(l), dp(t), dp(r), dp(b)); return p;
+    }
+
+    public View divider() { View v = new View(ctx); v.setBackgroundColor(line); v.setLayoutParams(new LinearLayout.LayoutParams(-1, 1)); return v; }
+}

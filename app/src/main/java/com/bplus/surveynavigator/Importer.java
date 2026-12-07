@@ -1,0 +1,199 @@
+package com.bplus.surveynavigator;
+
+import java.util.*;
+
+/** Parsers for CSV/TXT, KML and DXF. Pure Java so they can be unit tested. */
+public final class Importer {
+    public static final class Pt {
+        public String name; public double e, n, z; public String layer = "";
+        public Pt(String name, double e, double n, double z) { this.name = name; this.e = e; this.n = n; this.z = z; }
+    }
+    public static final class Line {
+        public String layer; public List<double[]> pts = new ArrayList<>(); public boolean closed;
+    }
+    public static final class Result {
+        public List<Pt> points = new ArrayList<>();
+        public List<Line> lines = new ArrayList<>();
+        public boolean geographic;   // KML: values are lon/lat
+        public int skipped;
+    }
+
+    private static boolean isNum(String s) {
+        try { Double.parseDouble(s.trim()); return true; } catch (Exception e) { return false; }
+    }
+
+    public static Result parseCsv(String text) {
+        Result r = new Result();
+        int idx = 0;
+        for (String raw : text.split("\\r?\\n")) {
+            String line = raw.trim();
+            if (line.isEmpty() || line.startsWith("#")) continue;
+            if (line.charAt(0) == '\uFEFF') line = line.substring(1);
+            String[] c;
+            if (line.contains(",")) c = line.split(",");
+            else if (line.contains(";")) c = line.split(";");
+            else if (line.contains("\t")) c = line.split("\t");
+            else c = line.split("\\s+");
+            for (int i = 0; i < c.length; i++) c[i] = c[i].trim().replace("\"", "");
+            try {
+                if (c.length >= 4 && isNum(c[1]) && isNum(c[2])) {
+                    r.points.add(new Pt(c[0], Double.parseDouble(c[1]), Double.parseDouble(c[2]), isNum(c[3]) ? Double.parseDouble(c[3]) : 0));
+                } else if (c.length == 3 && isNum(c[1]) && isNum(c[2])) {
+                    r.points.add(new Pt(c[0], Double.parseDouble(c[1]), Double.parseDouble(c[2]), 0));
+                } else if (c.length == 2 && isNum(c[0]) && isNum(c[1])) {
+                    r.points.add(new Pt("P" + (r.points.size() + 1), Double.parseDouble(c[0]), Double.parseDouble(c[1]), 0));
+                } else if (c.length >= 3 && isNum(c[0]) && isNum(c[1]) && isNum(c[2])) {
+                    r.points.add(new Pt("P" + (r.points.size() + 1), Double.parseDouble(c[0]), Double.parseDouble(c[1]), Double.parseDouble(c[2])));
+                } else if (!r.points.isEmpty()) r.skipped++;   // header lines before data are not counted
+            } catch (NumberFormatException ex) { r.skipped++; }
+        }
+        return r;
+    }
+
+    public static Result parseKml(String text) {
+        Result r = new Result(); r.geographic = true;
+        int pos = 0, idx = 0;
+        while (true) {
+            int pm = text.indexOf("<Placemark", pos);
+            if (pm < 0) break;
+            int end = text.indexOf("</Placemark>", pm);
+            if (end < 0) break;
+            String block = text.substring(pm, end);
+            pos = end + 12;
+            String name = tag(block, "name");
+            String coords = tag(block, "coordinates");
+            if (coords == null) continue;
+            boolean isLine = block.contains("<LineString") || block.contains("<LinearRing") || block.contains("<Polygon");
+            String[] toks = coords.trim().split("\\s+");
+            if (isLine) {
+                Line l = new Line(); l.layer = "KML"; l.closed = block.contains("<LinearRing") || block.contains("<Polygon");
+                for (String t : toks) {
+                    String[] p = t.split(",");
+                    if (p.length >= 2 && isNum(p[0]) && isNum(p[1])) l.pts.add(new double[]{Double.parseDouble(p[0]), Double.parseDouble(p[1])});
+                }
+                if (l.pts.size() >= 2) r.lines.add(l);
+            } else {
+                String[] p = toks[0].split(",");
+                if (p.length >= 2 && isNum(p[0]) && isNum(p[1])) {
+                    idx++;
+                    r.points.add(new Pt(name == null || name.isEmpty() ? "P" + idx : name.trim(),
+                            Double.parseDouble(p[0]), Double.parseDouble(p[1]), p.length > 2 && isNum(p[2]) ? Double.parseDouble(p[2]) : 0));
+                }
+            }
+        }
+        return r;
+    }
+
+    private static String tag(String s, String t) {
+        int a = s.indexOf("<" + t + ">");
+        if (a < 0) return null;
+        int b = s.indexOf("</" + t + ">", a);
+        if (b < 0) return null;
+        String v = s.substring(a + t.length() + 2, b).trim();
+        if (v.startsWith("<![CDATA[")) v = v.substring(9, v.length() - (v.endsWith("]]>") ? 3 : 0));
+        return v;
+    }
+
+    /** ASCII DXF: POINT, LINE, LWPOLYLINE, POLYLINE/VERTEX and TEXT (to name nearby points). */
+    public static Result parseDxf(String text) {
+        Result r = new Result();
+        String[] ln = text.split("\\r?\\n");
+        if (ln.length < 4) return r;
+        List<String[]> pairs = new ArrayList<>();
+        for (int i = 0; i + 1 < ln.length; i += 2) pairs.add(new String[]{ln[i].trim(), ln[i + 1].trim()});
+        boolean inEntities = false;
+        String type = null, layer = "0";
+        Map<String, Double> g = new HashMap<>();
+        List<double[]> lw = new ArrayList<>();
+        String textStr = null; int flags = 0;
+        Line poly = null;
+        List<Object[]> texts = new ArrayList<>(); // {x,y,str}
+        List<Pt> pts = new ArrayList<>();
+        for (int i = 0; i <= pairs.size(); i++) {
+            String code = i < pairs.size() ? pairs.get(i)[0] : "0";
+            String val = i < pairs.size() ? pairs.get(i)[1] : "EOF";
+            if (code.equals("0")) {
+                // flush previous entity
+                if (inEntities && type != null) {
+                    switch (type) {
+                        case "POINT":
+                            if (g.containsKey("10") && g.containsKey("20")) {
+                                Pt p = new Pt("", g.get("10"), g.get("20"), g.getOrDefault("30", 0.0)); p.layer = layer; pts.add(p);
+                            }
+                            break;
+                        case "LINE":
+                            if (g.containsKey("10") && g.containsKey("11")) {
+                                Line l = new Line(); l.layer = layer;
+                                l.pts.add(new double[]{g.get("10"), g.get("20")}); l.pts.add(new double[]{g.get("11"), g.get("21")});
+                                r.lines.add(l);
+                            }
+                            break;
+                        case "LWPOLYLINE":
+                            if (lw.size() >= 2) { Line l = new Line(); l.layer = layer; l.pts.addAll(lw); l.closed = (flags & 1) == 1; r.lines.add(l); }
+                            break;
+                        case "VERTEX":
+                            if (poly != null && g.containsKey("10")) poly.pts.add(new double[]{g.get("10"), g.get("20")});
+                            break;
+                        case "SEQEND":
+                            if (poly != null && poly.pts.size() >= 2) r.lines.add(poly);
+                            poly = null;
+                            break;
+                        case "TEXT": case "MTEXT":
+                            if (textStr != null && g.containsKey("10")) texts.add(new Object[]{g.get("10"), g.get("20"), textStr});
+                            break;
+                        default: break;
+                    }
+                }
+                if (val.equals("SECTION")) { type = null; }
+                else if (val.equals("ENDSEC")) { inEntities = false; type = null; }
+                else {
+                    type = val;
+                    if (type.equals("POLYLINE")) { poly = new Line(); poly.layer = "0"; }
+                }
+                g.clear(); lw = type != null && type.equals("LWPOLYLINE") ? new ArrayList<>() : lw; textStr = null; flags = 0;
+                if (type != null && type.equals("LWPOLYLINE")) { lw = new ArrayList<>(); }
+                if (type != null && type.equals("POLYLINE")) layer = "0";
+                else if (!"VERTEX".equals(type) && !"SEQEND".equals(type)) layer = "0";
+                continue;
+            }
+            if (code.equals("2") && val.equals("ENTITIES")) { inEntities = true; continue; }
+            if (!inEntities || type == null) continue;
+            switch (code) {
+                case "8": layer = val; if (poly != null && "POLYLINE".equals(type)) poly.layer = val; break;
+                case "1": textStr = val; break;
+                case "70": try { flags = Integer.parseInt(val); if (poly != null && "POLYLINE".equals(type)) poly.closed = (flags & 1) == 1; } catch (Exception ignored) {} break;
+                case "10": case "11": case "20": case "21": case "30": case "31":
+                    try {
+                        double d = Double.parseDouble(val);
+                        if ("LWPOLYLINE".equals(type)) {
+                            if (code.equals("10")) lw.add(new double[]{d, 0});
+                            else if (code.equals("20") && !lw.isEmpty()) lw.get(lw.size() - 1)[1] = d;
+                        } else g.put(code, d);
+                    } catch (NumberFormatException ex) { r.skipped++; }
+                    break;
+                default: break;
+            }
+        }
+        int idx = 0;
+        for (Pt p : pts) {
+            String best = null; double bd = 3.0;
+            for (Object[] t : texts) {
+                double d = Math.hypot(p.e - (Double) t[0], p.n - (Double) t[1]);
+                if (d < bd) { bd = d; best = ((String) t[2]).replaceAll("\\\\P|\\\\[A-Za-z0-9.]+;", " ").trim(); }
+            }
+            idx++;
+            p.name = best != null && !best.isEmpty() ? best : "P" + idx;
+            r.points.add(p);
+        }
+        return r;
+    }
+
+    public static boolean looksBinaryDxf(byte[] head) {
+        String s = new String(head, 0, Math.min(head.length, 22), java.nio.charset.StandardCharsets.ISO_8859_1);
+        return s.startsWith("AutoCAD Binary DXF");
+    }
+
+    public static boolean looksLikeDwg(byte[] head) {
+        return head.length > 6 && head[0] == 'A' && head[1] == 'C' && head[2] == '1';
+    }
+}
