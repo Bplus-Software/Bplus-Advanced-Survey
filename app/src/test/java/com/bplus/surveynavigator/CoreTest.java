@@ -101,33 +101,39 @@ public class CoreTest {
         return "{\"tag_name\":\"" + tag + "\",\"prerelease\":" + pre + ",\"draft\":false,\"body\":\"n\",\"assets\":" + a + "}";
     }
     @Test public void updateFilterMixedFeed() {
-        String feed = "[" + rel("v1.0.9-test", true, "bplus-survey-navigator-1.0.9-test.apk", "SHA256SUMS-1.0.9-test.txt") + ","
-                + rel("v2.0.0", false, "other-app-2.0.0.apk", "SHA256SUMS-2.0.0.txt") + ","
-                + rel("v1.1.0", true, "bplus-survey-navigator-1.1.0.apk") + ","
-                + rel("v1.0.2", true, "bplus-survey-navigator-1.0.2.apk", "SHA256SUMS-1.0.2.txt") + ","
-                + rel("v1.0.1", true, "bplus-survey-navigator-1.0.1.apk", "SHA256SUMS-1.0.1.txt") + ","
-                + rel("v1.0.0", true, "bplus-survey-navigator-1.0.0.apk", "SHA256SUMS-1.0.0.txt") + "]";
+        String feed = "[" + rel("advanced-v1.0.9-test", true, "bplus-advanced-survey-1.0.9-test.apk", "SHA256SUMS-1.0.9-test.txt") + ","
+                + rel("advanced-v2.0.0", false, "other-app-2.0.0.apk", "SHA256SUMS-2.0.0.txt") + ","
+                + rel("advanced-v1.1.0", true, "bplus-advanced-survey-1.1.0.apk") + ","
+                + rel("advanced-v1.0.2", true, "bplus-advanced-survey-1.0.2.apk", "SHA256SUMS-1.0.2.txt") + ","
+                + rel("advanced-v1.0.1", true, "bplus-advanced-survey-1.0.1.apk", "SHA256SUMS-1.0.1.txt") + ","
+                + rel("advanced-v1.0.0", true, "bplus-advanced-survey-1.0.0.apk", "SHA256SUMS-1.0.0.txt") + "]";
         UpdateRules.Offer o = UpdateRules.pick(feed, "1.0.0");
         assertNotNull(o); assertEquals("1.0.2", o.version);
-        assertTrue(o.apkUrl.endsWith("bplus-survey-navigator-1.0.2.apk"));
+        assertTrue(o.apkUrl.endsWith("bplus-advanced-survey-1.0.2.apk"));
         assertNull(UpdateRules.pick(feed, "1.0.2"));
         assertNull(UpdateRules.pick("garbage", "1.0.0")); assertNull(UpdateRules.pick("[]", "1.0.0"));
     }
+    @Test public void oldAppReleasesAreIgnored() {
+        String feed = "[" + rel("v1.0.9", true, "bplus-survey-navigator-1.0.9.apk", "SHA256SUMS-1.0.9.txt") + ","
+                + rel("v1.0.9", true, "bplus-advanced-survey-1.0.9.apk", "SHA256SUMS-1.0.9.txt") + ","
+                + rel("advanced-v1.0.1", true, "bplus-survey-navigator-1.0.1.apk", "SHA256SUMS-1.0.1.txt") + "]";
+        assertNull(UpdateRules.pick(feed, "1.0.0"));
+    }
     @Test public void updateWindowOf20() {
         StringBuilder sb = new StringBuilder("[");
-        for (int i = 0; i < 12; i++) sb.append(rel("v9.0." + i + "-test", true, "bplus-survey-navigator-9.0." + i + "-test.apk")).append(",");
-        sb.append(rel("v1.0.1", true, "bplus-survey-navigator-1.0.1.apk", "SHA256SUMS-1.0.1.txt")).append("]");
+        for (int i = 0; i < 12; i++) sb.append(rel("advanced-v9.0." + i + "-test", true, "bplus-advanced-survey-9.0." + i + "-test.apk")).append(",");
+        sb.append(rel("advanced-v1.0.1", true, "bplus-advanced-survey-1.0.1.apk", "SHA256SUMS-1.0.1.txt")).append("]");
         assertEquals("1.0.1", UpdateRules.pick(sb.toString(), "1.0.0").version);
     }
     @Test public void tagsAndVersions() {
-        assertTrue(UpdateRules.plainTag("v1.0.27")); assertTrue(UpdateRules.plainTag("1.0.9"));
-        assertFalse(UpdateRules.plainTag("v1.0.28-test")); assertFalse(UpdateRules.plainTag("")); assertFalse(UpdateRules.plainTag(null)); assertFalse(UpdateRules.plainTag("../x"));
+        assertTrue(UpdateRules.plainTag("advanced-v1.0.27")); assertFalse(UpdateRules.plainTag("v1.0.9")); assertFalse(UpdateRules.plainTag("1.0.9")); assertEquals("1.0.0", UpdateRules.strip("advanced-v1.0.0"));
+        assertFalse(UpdateRules.plainTag("advanced-v1.0.28-test")); assertFalse(UpdateRules.plainTag("")); assertFalse(UpdateRules.plainTag(null)); assertFalse(UpdateRules.plainTag("../x"));
         assertTrue(UpdateRules.compare("1.0.10", "1.0.9") > 0); assertEquals(0, UpdateRules.compare("1.0", "1.0.0"));
     }
     @Test public void checksumParsing() {
         String h = "a".repeat(64);
-        String sums = h + "  bplus-survey-navigator-1.0.1.apk\n" + "b".repeat(64) + " *other.apk\n";
-        assertEquals(h, UpdateRules.hashFor(sums, "bplus-survey-navigator-1.0.1.apk"));
+        String sums = h + "  bplus-advanced-survey-1.0.1.apk\n" + "b".repeat(64) + " *other.apk\n";
+        assertEquals(h, UpdateRules.hashFor(sums, "bplus-advanced-survey-1.0.1.apk"));
         assertEquals("b".repeat(64), UpdateRules.hashFor(sums, "other.apk"));
         assertNull(UpdateRules.hashFor(sums, "missing.apk")); assertNull(UpdateRules.hashFor("short  x.apk", "x.apk"));
     }

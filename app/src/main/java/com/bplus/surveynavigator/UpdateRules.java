@@ -7,8 +7,9 @@ import java.util.regex.Pattern;
 
 /** Decides which GitHub release the app may offer. Only plain version tags with the exact APK name are eligible. */
 public final class UpdateRules {
-    public static final String APK_PREFIX = "bplus-survey-navigator-";
-    private static final Pattern TAG = Pattern.compile("^[vV]?\\d+(\\.\\d+){1,3}$");
+    public static final String TAG_PREFIX = "advanced-v";
+    public static final String APK_PREFIX = "bplus-advanced-survey-";
+    private static final Pattern TAG = Pattern.compile("^advanced-v\\d+(\\.\\d+){1,3}$");
 
     public static final class Offer {
         public final String version, apkUrl, sumsUrl, notes;
@@ -17,7 +18,7 @@ public final class UpdateRules {
 
     public static boolean plainTag(String tag) { return tag != null && TAG.matcher(tag).matches(); }
 
-    public static String strip(String tag) { return tag.startsWith("v") || tag.startsWith("V") ? tag.substring(1) : tag; }
+    public static String strip(String tag) { return tag.startsWith(TAG_PREFIX) ? tag.substring(TAG_PREFIX.length()) : tag; }
 
     public static int compare(String a, String b) {
         String[] x = a.split("\\."), y = b.split("\\.");

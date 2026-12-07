@@ -7,14 +7,122 @@
     <uses-permission android:name="android.permission.VIBRATE"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
-    <application android:supportsRtl="true" android:label="B+ Survey Navigator" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
+    <application android:supportsRtl="true" android:label="B+ Advanced Survey" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="true" android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
-        <activity android:name=".MainActivity" android:exported="true"
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop"
             android:screenOrientation="portrait" android:configChanges="orientation|screenSize|keyboardHidden|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:mimeType="image/vnd.dwg"/>
+                <data android:mimeType="application/acad"/>
+                <data android:mimeType="application/x-acad"/>
+                <data android:mimeType="application/autocad_dwg"/>
+                <data android:mimeType="application/dwg"/>
+                <data android:mimeType="application/x-dwg"/>
+                <data android:mimeType="image/x-dwg"/>
+                <data android:mimeType="drawing/dwg"/>
+                <data android:mimeType="image/vnd.dxf"/>
+                <data android:mimeType="application/dxf"/>
+                <data android:mimeType="application/x-dxf"/>
+                <data android:mimeType="image/x-dxf"/>
+                <data android:mimeType="drawing/x-dxf"/>
+                <data android:mimeType="text/plain"/>
+                <data android:mimeType="text/csv"/>
+                <data android:mimeType="text/comma-separated-values"/>
+                <data android:mimeType="application/vnd.google-earth.kml+xml"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/vnd.dwg"/>
+                <data android:mimeType="application/acad"/>
+                <data android:mimeType="application/x-acad"/>
+                <data android:mimeType="application/autocad_dwg"/>
+                <data android:mimeType="application/dwg"/>
+                <data android:mimeType="application/x-dwg"/>
+                <data android:mimeType="image/x-dwg"/>
+                <data android:mimeType="drawing/dwg"/>
+                <data android:mimeType="image/vnd.dxf"/>
+                <data android:mimeType="application/dxf"/>
+                <data android:mimeType="application/x-dxf"/>
+                <data android:mimeType="image/x-dxf"/>
+                <data android:mimeType="drawing/x-dxf"/>
+                <data android:mimeType="text/plain"/>
+                <data android:mimeType="text/csv"/>
+                <data android:mimeType="text/comma-separated-values"/>
+                <data android:mimeType="application/vnd.google-earth.kml+xml"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>
+                <data android:host="*"/>
+                <data android:mimeType="*/*"/>
+                <data android:pathPattern=".*\\.dwg"/>
+                <data android:pathPattern=".*\\..*\\.dwg"/>
+                <data android:pathPattern=".*\\.DWG"/>
+                <data android:pathPattern=".*\\..*\\.DWG"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>
+                <data android:host="*"/>
+                <data android:mimeType="*/*"/>
+                <data android:pathPattern=".*\\.dxf"/>
+                <data android:pathPattern=".*\\..*\\.dxf"/>
+                <data android:pathPattern=".*\\.DXF"/>
+                <data android:pathPattern=".*\\..*\\.DXF"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>
+                <data android:host="*"/>
+                <data android:mimeType="*/*"/>
+                <data android:pathPattern=".*\\.txt"/>
+                <data android:pathPattern=".*\\..*\\.txt"/>
+                <data android:pathPattern=".*\\.TXT"/>
+                <data android:pathPattern=".*\\..*\\.TXT"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>
+                <data android:host="*"/>
+                <data android:mimeType="*/*"/>
+                <data android:pathPattern=".*\\.csv"/>
+                <data android:pathPattern=".*\\..*\\.csv"/>
+                <data android:pathPattern=".*\\.CSV"/>
+                <data android:pathPattern=".*\\..*\\.CSV"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>
+                <data android:host="*"/>
+                <data android:mimeType="*/*"/>
+                <data android:pathPattern=".*\\.kml"/>
+                <data android:pathPattern=".*\\..*\\.kml"/>
+                <data android:pathPattern=".*\\.KML"/>
+                <data android:pathPattern=".*\\..*\\.KML"/>
             </intent-filter>
         </activity>
         <provider android:name="androidx.core.content.FileProvider"

@@ -196,25 +196,45 @@ public final class Importer {
                 default: break;
             }
         }
-        int idx = 0; boolean[] used = new boolean[texts.size()];
-        for (Pt p : pts) {
-            String best = null; double bd = 3.0; int bi = -1;
-            for (int ti = 0; ti < texts.size(); ti++) {
-                Object[] t = texts.get(ti);
-                double d = Math.hypot(p.e - (Double) t[0], p.n - (Double) t[1]);
-                if (d < bd) { bd = d; bi = ti; best = clean((String) t[2]); }
-            }
-            if (bi >= 0) used[bi] = true;
-            idx++;
-            p.name = best != null && !best.isEmpty() ? best : "P" + idx;
-            r.points.add(p);
-        }
-        for (int ti = 0; ti < texts.size(); ti++) {
-            if (used[ti]) continue;
-            Object[] t = texts.get(ti); String c = clean((String) t[2]); if (c.isEmpty()) continue;
+        int idx = 0;
+        for (Pt p : pts) { idx++; p.name = "P" + idx; r.points.add(p); }
+        for (Object[] t : texts) {
+            String c = clean((String) t[2]); if (c.isEmpty()) continue;
             Txt x = new Txt(); x.e = (Double) t[0]; x.n = (Double) t[1]; x.text = c; x.layer = (String) t[3]; x.h = (Double) t[4]; r.texts.add(x);
         }
+        matchNames(r, nameRadius(r));
         return r;
+    }
+
+    /** Names points from nearby texts. Each text names at most one point and each point takes at most one text. Same layer first, then any layer; nearest wins; farther than radius never matches. Matched texts leave r.texts. Returns the number of named points. */
+    public static int matchNames(Result r, double radius) {
+        java.util.List<double[]> pairs = new java.util.ArrayList<>(); // {layerRank, dist, pi, ti}
+        for (int pi = 0; pi < r.points.size(); pi++) for (int ti = 0; ti < r.texts.size(); ti++) {
+            Pt p = r.points.get(pi); Txt t = r.texts.get(ti);
+            double d = Math.hypot(p.e - t.e, p.n - t.n);
+            if (d <= radius) pairs.add(new double[]{(p.layer != null && p.layer.equals(t.layer)) ? 0 : 1, d, pi, ti});
+        }
+        pairs.sort((a, b) -> a[0] != b[0] ? Double.compare(a[0], b[0]) : Double.compare(a[1], b[1]));
+        boolean[] pu = new boolean[r.points.size()], tu = new boolean[r.texts.size()]; int named = 0;
+        for (double[] q : pairs) { int pi = (int) q[2], ti = (int) q[3]; if (pu[pi] || tu[ti]) continue; pu[pi] = tu[ti] = true; r.points.get(pi).name = r.texts.get(ti).text; named++; }
+        java.util.List<Txt> rest = new java.util.ArrayList<>();
+        for (int ti = 0; ti < r.texts.size(); ti++) if (!tu[ti]) rest.add(r.texts.get(ti));
+        r.texts = rest;
+        return named;
+    }
+
+    /** 1 m (file unit) for projected files; about 1 m in degrees when the numbers look like longitude/latitude. */
+    public static double nameRadius(Result r) {
+        double mx = 0; for (Pt p : r.points) mx = Math.max(mx, Math.max(Math.abs(p.e), Math.abs(p.n)));
+        return (!r.points.isEmpty() && mx <= 360) ? 0.00002 : 1.0;
+    }
+
+    /** Multiplies all coordinates (and heights, text sizes) by f. Used for the feet to metres choice. */
+    public static void scale(Result r, double f) {
+        if (f == 1.0) return;
+        for (Pt p : r.points) { p.e *= f; p.n *= f; p.z *= f; }
+        for (Line l : r.lines) for (double[] d : l.pts) { d[0] *= f; d[1] *= f; }
+        for (Txt t : r.texts) { t.e *= f; t.n *= f; t.h *= f; }
     }
 
     private static String clean(String s) { return s.replaceAll("\\\\P|\\\\[A-Za-z0-9.]+;", " ").trim(); }

@@ -48,4 +48,32 @@ public final class Exporter {
         sb.append("0\nENDSEC\n0\nEOF\n");
         return sb.toString();
     }
+
+    private static String tx(String s) { return s == null ? "" : s.replace('\t', ' ').replace('\n', ' ').replace('\r', ' '); }
+
+    /** Text spec for the native DWG writer (see native/dwg/dwgwrite.c). pointsOnly writes only the points (no name texts, lines or texts). */
+    public static String dwgSpec(List<Store.SPoint> pts, List<Store.SLine> lines, List<Store.SText> texts, Crs target, boolean pointsOnly) {
+        boolean g = target.geographic;
+        double h = g ? 0.00002 : 1.0, off = g ? 0.00001 : 0.5;
+        StringBuilder sb = new StringBuilder();
+        for (Store.SPoint p : pts) {
+            double[] ll = p.latLon(); double[] en = target.fromLatLon(ll[0], ll[1]);
+            sb.append("P\t").append(tx(p.layer == null || p.layer.isEmpty() ? "POINTS" : p.layer)).append('\t').append(num(en[0], g)).append('\t').append(num(en[1], g)).append('\t').append(String.format(Locale.US, "%.3f", p.z)).append('\n');
+            if (!pointsOnly) sb.append("T\tNAMES\t").append(num(en[0] + off, g)).append('\t').append(num(en[1] + off, g)).append('\t').append(String.format(Locale.US, g ? "%.6f" : "%.2f", h)).append('\t').append(tx(p.name)).append('\n');
+        }
+        if (pointsOnly) return sb.toString();
+        for (Store.SLine l : lines) {
+            Crs c = Crs.fromKey(l.crs);
+            if (l.pts.size() < 2) continue;
+            sb.append("W\t").append(tx(l.layer == null || l.layer.isEmpty() ? "LINES" : l.layer)).append('\t').append(l.closed ? 1 : 0).append('\t').append(l.pts.size());
+            for (double[] d : l.pts) { double[] ll = c.toLatLon(d[0], d[1]); double[] en = target.fromLatLon(ll[0], ll[1]); sb.append('\t').append(num(en[0], g)).append('\t').append(num(en[1], g)); }
+            sb.append('\n');
+        }
+        for (Store.SText t : texts) {
+            double[] ll = t.latLon(); double[] en = target.fromLatLon(ll[0], ll[1]);
+            sb.append("T\t").append(tx(t.layer == null || t.layer.isEmpty() ? "TEXT" : t.layer)).append('\t').append(num(en[0], g)).append('\t').append(num(en[1], g)).append('\t')
+              .append(String.format(Locale.US, g ? "%.6f" : "%.2f", t.h > 0 ? t.h : h)).append('\t').append(tx(t.text)).append('\n');
+        }
+        return sb.toString();
+    }
 }
