@@ -1,0 +1,78 @@
+// Survey Navigator - GPLv3-or-later. See LICENSE.
+package com.bplus.surveynavigator;
+
+import static org.junit.Assert.*;
+import android.content.Context;
+import java.io.*;
+import java.util.List;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 33)
+public class StoreTest {
+    private static final String OLD = "{\"points\":[{\"name\":\"A\",\"e\":553000,\"n\":2734000,\"z\":5,\"crs\":\"UTM:39\",\"reached\":true},{\"name\":\"B\",\"e\":553100,\"n\":2734100,\"z\":6,\"crs\":\"UTM:39\"}],\"lines\":[{\"crs\":\"UTM:39\",\"layer\":\"L\",\"closed\":false,\"p\":[[553000,2734000],[553100,2734100]]}]}";
+
+    private void writeOld(Context c) throws Exception {
+        try (FileOutputStream o = new FileOutputStream(new File(c.getFilesDir(), "project.json"))) { o.write(OLD.getBytes("UTF-8")); }
+        c.getSharedPreferences("sn", 0).edit().putString("crs", "UTM:39").putString("lang", "en").commit();
+    }
+
+    @Test public void upgradeFrom103KeepsPointsAndCrs() throws Exception {
+        Context c = RuntimeEnvironment.getApplication(); writeOld(c);
+        Store s = new Store(c);
+        assertEquals(2, s.points.size()); assertEquals(1, s.lines.size());
+        assertTrue(s.points.get(0).reached);
+        assertEquals("UTM:39", s.crsKey()); assertEquals("Project 1", s.projectName());
+        assertEquals(1, s.projects().size());
+        assertTrue(new File(c.getFilesDir(), "project.json.migrated").exists());
+        assertFalse(new File(c.getFilesDir(), "project.json").exists());
+        // second start does not duplicate
+        Store s2 = new Store(c); assertEquals(1, s2.projects().size()); assertEquals(2, s2.points.size());
+    }
+
+    @Test public void upgradeThenOpenActivity() throws Exception {
+        Context c = RuntimeEnvironment.getApplication(); writeOld(c);
+        MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
+        java.lang.reflect.Field f = MainActivity.class.getDeclaredField("store"); f.setAccessible(true);
+        assertEquals(2, ((Store) f.get(a)).points.size());
+    }
+
+    @Test public void freshInstallHasOneEmptyProject() {
+        Context c = RuntimeEnvironment.getApplication();
+        c.getSharedPreferences("sn", 0).edit().putString("lang", "ar").commit();
+        Store s = new Store(c);
+        assertEquals(1, s.projects().size()); assertEquals("مشروع 1", s.projectName()); assertEquals(0, s.points.size());
+    }
+
+    @Test public void createSwitchRenameDuplicateDelete() {
+        Context c = RuntimeEnvironment.getApplication();
+        Store s = new Store(c);
+        Store.SPoint p = new Store.SPoint(); p.name = "X"; p.e = 1; p.n = 2; p.crs = "UTM:38"; s.points.add(p); s.save();
+        String first = s.currentId();
+        String second = s.create("Jeddah", "UTM:37");
+        assertEquals(0, s.points.size()); assertEquals("UTM:37", s.crsKey()); assertEquals("Jeddah", s.projectName());
+        assertEquals(2, s.projects().size());
+        s.switchTo(first); assertEquals(1, s.points.size()); assertEquals("UTM:38", s.crsKey());
+        s.rename(second, "Jeddah 2"); s.rename(first, "Riyadh");
+        String dup = s.duplicate(first, "Riyadh (copy)");
+        assertNotNull(dup); assertEquals(3, s.projects().size());
+        // persisted across a new Store
+        Store r = new Store(c); assertEquals(first, r.currentId()); assertEquals("Riyadh", r.projectName()); assertEquals(1, r.points.size());
+        r.switchTo(dup); assertEquals(1, r.points.size()); assertEquals("X", r.points.get(0).name);
+        // CRS is per project
+        r.setCrs("UTM:39"); r.switchTo(first); assertEquals("UTM:38", r.crsKey()); r.switchTo(dup); assertEquals("UTM:39", r.crsKey());
+        // delete the open one: another opens
+        r.delete(dup); assertEquals(2, r.projects().size()); assertNotEquals(dup, r.currentId());
+        // delete all: a fresh empty one appears
+        for (Store.Proj q : r.projects()) r.delete(q.id);
+        assertEquals(1, r.projects().size()); assertEquals(0, r.points.size());
+        // edits in one project do not leak into another
+        r.create("A", "UTM:38"); Store.SPoint q = new Store.SPoint(); q.name = "Q"; q.crs = "UTM:38"; r.points.add(q); r.save();
+        String a = r.currentId(); r.create("B", "UTM:38"); assertEquals(0, r.points.size()); r.switchTo(a); assertEquals(1, r.points.size());
+    }
+}

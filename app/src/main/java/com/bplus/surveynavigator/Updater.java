@@ -1,3 +1,4 @@
+// Survey Navigator - GPLv3-or-later. See LICENSE.
 package com.bplus.surveynavigator;
 
 import android.app.Activity;

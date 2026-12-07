@@ -1,3 +1,4 @@
+// Survey Navigator - GPLv3-or-later. See LICENSE.
 package com.bplus.surveynavigator;
 
 import android.Manifest;
@@ -6,6 +7,7 @@ import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
+import android.content.UriPermission;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.*;
@@ -36,23 +38,25 @@ import java.util.*;
 
 public class MainActivity extends Activity implements LocationListener, SensorEventListener {
     private static final int REQ_LOC = 11, REQ_IMPORT = 12, REQ_SAVE = 13;
-    private String pendingExport, pendingMime;
-    private Store store; private Ui ui;
+    private String pendingExport, pendingMime, pendingSrcUri, pendingSrcName;
+    Store store; Ui ui;
     private FrameLayout content; private final View[] panels = new View[3]; private View guidePanel; private int tab = 0;
     private LinearLayout nav;
     private boolean guiding = false, guideMap = false;
     // map
-    private MapView map; private MapOverlay mapOverlay; private TilesOverlay labelOverlay;
+    MapView map; private MapOverlay mapOverlay; private TilesOverlay labelOverlay;
     private View mapNormalTop, mapNormalFabs, selCard, mapGuideTop, mapGuideBottom, emptyCard;
     private TextView selTitle, selSub, mapDistChip, mapGuideInfo, mapGuideTitle;
     private LinearLayout styleSeg;
     private boolean fitted = false;
-    private int selected = -1; private Location loc; private float heading = 0; private boolean hasHeading = false;
+    int selected = -1; private Location loc; private float heading = 0; private boolean hasHeading = false;
     private LocationManager lm; private SensorManager sm;
     private boolean arrivedNotified = false;
     private StakeView stakeView; private TextView stakeDist, stakeNE, stakeAcc, stakeName, stakeMsg;
     private LinearLayout pointsList; private String pointFilter = ""; private EditText filterBox;
     private TextView updateStatus;
+    CadUi cad;
+    private final List<TextView> chipLabels = new ArrayList<>();
     private static final int LIGHT_STATUS = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
 
     @Override protected void onCreate(Bundle b) {
@@ -74,12 +78,26 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     @Override public void onBackPressed() {
         if (guiding) { setGuiding(false); return; }
         if (tab != 0) { showTab(0); return; }
+        if (cad != null && cad.mode != CadUi.SELECT) { cad.setMode(CadUi.SELECT); return; }
+        if (cad != null && cad.selKind != 0) { cad.clearSel(); return; }
+        if (store.dirty) { leaveGuard(() -> finish()); return; }
         super.onBackPressed();
     }
 
+    /** If there are unsaved edits, asks Save / Don't save / Back, then runs next. */
+    void leaveGuard(Runnable next) {
+        if (!store.dirty) { next.run(); return; }
+        cad.choice(ui.t("Save changes?", "حفظ التعديلات؟"),
+                ui.t("You have changes in the project \u201c", "عندك تعديلات في المشروع \u00ab") + store.projectName() + ui.t("\u201d. If you save, they stay in the project every time you open it.", "\u00bb. لو حفظت تبقى في المشروع كل ما تفتحه."),
+                new String[]{ui.t("Save", "حفظ"), ui.t("Don't save", "عدم الحفظ"), ui.t("Back to map", "رجوع للخريطة")}, new int[]{0, 1, 2},
+                new Runnable[]{() -> { store.save(); updateChips(); next.run(); }, () -> { store.discard(); cad.clearSel(); afterEdit(); next.run(); }, null}, false);
+    }
+
+    void afterEdit() { refreshAll(); updateChips(); if (cad != null) cad.updateUndo(); }
+    void deselectPoint() { selected = -1; updateSelCard(); if (map != null) map.invalidate(); }
     // ------------------------------------------------------------ small view helpers
-    private Icon icon(String n, int sizeDp, int color) { Icon i = new Icon(this, n, color); i.setLayoutParams(new LinearLayout.LayoutParams(ui.dp(sizeDp), ui.dp(sizeDp))); return i; }
-    private FrameLayout fab(String ic, boolean accent, int sizeDp, View.OnClickListener l) {
+    Icon icon(String n, int sizeDp, int color) { Icon i = new Icon(this, n, color); i.setLayoutParams(new LinearLayout.LayoutParams(ui.dp(sizeDp), ui.dp(sizeDp))); return i; }
+    FrameLayout fab(String ic, boolean accent, int sizeDp, View.OnClickListener l) {
         FrameLayout f = new FrameLayout(this); f.setBackground(ui.round(accent ? ui.primary : ui.card, sizeDp / 2f)); f.setElevation(ui.dp(3));
         Icon i = new Icon(this, ic, accent ? Color.WHITE : ui.primary);
         f.addView(i, new FrameLayout.LayoutParams(ui.dp(sizeDp * 0.5f), ui.dp(sizeDp * 0.5f), Gravity.CENTER));
@@ -89,7 +107,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private LinearLayout segmented(String[] labels, int active, IntCb cb) {
         LinearLayout s = ui.hbox(); s.setBackground(ui.round(ui.card, 14)); s.setElevation(ui.dp(2)); s.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3));
         for (int i = 0; i < labels.length; i++) {
-            TextView t = ui.label(labels[i], 13, i == active ? Color.WHITE : ui.sub, true); t.setGravity(Gravity.CENTER);
+            TextView t = ui.label(labels[i], 13, i == active ? Color.WHITE : ui.sub, true); t.setGravity(Gravity.CENTER); t.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
             t.setPadding(ui.dp(14), ui.dp(7), ui.dp(14), ui.dp(7));
             if (i == active) t.setBackground(ui.round(ui.primary, 11));
             final int k = i; t.setOnClickListener(v -> cb.on(k));
@@ -100,9 +118,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private LinearLayout settingRow(String ic, String title, String value, View.OnClickListener l) {
         LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(13), 0, ui.dp(13));
         r.addView(icon(ic, 22, ui.primary)); r.addView(ui.label(title, 15, ui.text, false), new LinearLayout.LayoutParams(0, -2, 1f));
-        ((LinearLayout.LayoutParams) r.getChildAt(1).getLayoutParams()).setMargins(ui.dp(14), 0, ui.dp(8), 0);
+        ((LinearLayout.LayoutParams) r.getChildAt(1).getLayoutParams()).setMarginStart(ui.dp(14)); ((LinearLayout.LayoutParams) r.getChildAt(1).getLayoutParams()).setMarginEnd(ui.dp(8));
         if (value != null) r.addView(ui.label(value, 12, ui.sub, false));
-        Icon ch = icon("prev", 16, ui.sub); ((LinearLayout.LayoutParams) ch.getLayoutParams()).setMargins(ui.dp(6), 0, 0, 0); if (ui.ar) { } else ch.set("next");
+        Icon ch = icon("prev", 16, ui.sub); ((LinearLayout.LayoutParams) ch.getLayoutParams()).setMarginStart(ui.dp(6)); if (ui.ar) { } else ch.set("next");
         r.addView(ch);
         r.setOnClickListener(l); return r;
     }
@@ -114,7 +132,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     /** Bottom sheet with a title and content. */
-    private Dialog sheet(String titleText, String subText, View body, String okText, Runnable ok) {
+    Dialog sheet(String titleText, String subText, View body, String okText, Runnable ok) {
         Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box = ui.vbox(); box.setBackground(new TopRound(ui.card, ui.dp(22))); box.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(16));
@@ -223,7 +241,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             final int k = i; boolean on = i == tab && !guiding;
             LinearLayout it = ui.vbox(); it.setGravity(Gravity.CENTER);
             Icon ic = icon(icons[i], 23, on ? ui.primary : ui.sub); it.addView(ic);
-            TextView tv = ui.label(names[i], 11, on ? ui.primary : ui.sub, on); tv.setGravity(Gravity.CENTER); it.addView(tv);
+            TextView tv = ui.label(names[i], 11, on ? ui.primary : ui.sub, on); tv.setGravity(Gravity.CENTER); tv.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); it.addView(tv, new LinearLayout.LayoutParams(-1, -2));
             it.setOnClickListener(x -> showTab(k));
             nav.addView(it, new LinearLayout.LayoutParams(0, -1, 1f));
         }
@@ -235,6 +253,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         mapNormalFabs.setVisibility(guiding ? View.GONE : View.VISIBLE);
         mapGuideTop.setVisibility(guiding ? View.VISIBLE : View.GONE);
         mapGuideBottom.setVisibility(guiding ? View.VISIBLE : View.GONE);
+        if (cad != null) cad.setVisible(!guiding);
         updateSelCard();
         if (emptyCard != null) emptyCard.setVisibility(!guiding && store.points.isEmpty() ? View.VISIBLE : View.GONE);
     }
@@ -253,11 +272,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         // normal top: search pill + layers + style switch
         LinearLayout top = ui.vbox(); top.setPadding(ui.dp(12), ui.dp(28), ui.dp(12), 0);
         LinearLayout row = ui.hbox();
-        LinearLayout pill = ui.hbox(); pill.setBackground(ui.round(ui.card, 24)); pill.setElevation(ui.dp(3)); pill.setPadding(ui.dp(14), 0, ui.dp(14), 0);
-        pill.addView(icon("search", 20, ui.sub)); TextView hint = ui.label(ui.t("Find a point", "ابحث عن نقطة"), 14, ui.sub, false); hint.setPadding(ui.dp(8), 0, 0, 0); pill.addView(hint);
-        pill.setOnClickListener(v -> pickPoint());
-        row.addView(pill, new LinearLayout.LayoutParams(0, ui.dp(46), 1f));
+        row.addView(projectChip(true), new LinearLayout.LayoutParams(0, ui.dp(46), 1f));
+        row.addView(fab("search", false, 46, v -> pickPoint()), ui.lp(ui.dp(46), ui.dp(46), 8, 0, 0, 0));
         row.addView(fab("layers", false, 46, v -> styleDialog()), ui.lp(ui.dp(46), ui.dp(46), 8, 0, 0, 0));
+        row.addView(fab("cad", false, 46, v -> cad.layersSheet()), ui.lp(ui.dp(46), ui.dp(46), 8, 0, 0, 0));
         top.addView(row);
         styleSeg = new LinearLayout(this); styleSeg.setOrientation(LinearLayout.HORIZONTAL);
         top.addView(styleSeg, ui.lp(-2, -2, 0, 10, 0, 0));
@@ -274,11 +292,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         LinearLayout col = ui.vbox(); selTitle = ui.label("", 17, ui.text, true); selSub = ui.label("", 12, ui.sub, false); col.addView(selTitle); col.addView(selSub);
         sc.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
         sc.addView(guideButton());
-        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM); sp.setMargins(ui.dp(10), 0, ui.dp(10), ui.dp(18));
+        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM); sp.setMargins(ui.dp(10), 0, ui.dp(10), ui.dp(78));
         f.addView(sc, sp); selCard = sc;
         // guide-on-map overlays
         LinearLayout gt = ui.vbox(); gt.setPadding(ui.dp(14), ui.dp(28), ui.dp(14), 0);
-        LinearLayout gr = ui.hbox(); mapGuideTitle = ui.label("", 18, ui.text, true); gr.addView(mapGuideTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout gr = ui.hbox(); mapGuideTitle = ui.label("", 16, ui.text, true); mapGuideTitle.setBackground(ui.round(ui.card, 14)); mapGuideTitle.setElevation(ui.dp(3)); mapGuideTitle.setPadding(ui.dp(14), ui.dp(6), ui.dp(14), ui.dp(6)); gr.addView(mapGuideTitle, new LinearLayout.LayoutParams(-2, -2)); gr.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
         mapDistChip = ui.label("", 16, ui.primary, true); mapDistChip.setBackground(ui.round(ui.card, 14)); mapDistChip.setElevation(ui.dp(3)); mapDistChip.setPadding(ui.dp(14), ui.dp(6), ui.dp(14), ui.dp(6)); gr.addView(mapDistChip);
         gt.addView(gr);
         LinearLayout tg = segmented(new String[]{ui.t("Compass", "بوصلة"), ui.t("Map", "خريطة")}, 1, i -> { if (i == 0) { guideMap = false; applyMode(); updateGuide(); } });
@@ -299,7 +317,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         f.addView(ec, new FrameLayout.LayoutParams(ui.dp(290), -2, Gravity.CENTER)); emptyCard = ec;
         TextView attr = ui.label("© OpenStreetMap · Esri, Maxar, Earthstar Geographics", 10, Color.DKGRAY, false);
         attr.setBackgroundColor(0xAAFFFFFF); attr.setPadding(ui.dp(4), 0, ui.dp(4), 0);
-        f.addView(attr, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END));
+        FrameLayout.LayoutParams ap = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END); ap.setMargins(0, 0, 0, ui.dp(72));
+        f.addView(attr, ap);
+        cad = new CadUi(this); cad.attach(f);
         applyStyle();
         return f;
     }
@@ -307,7 +327,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     private View guideButton() {
         LinearLayout b = ui.hbox(); b.setBackground(ui.round(ui.primary, 12)); b.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(10));
-        b.addView(icon("nav", 20, Color.WHITE)); TextView t = ui.label(ui.t("Guide", "توجيه"), 15, Color.WHITE, true); t.setPadding(ui.dp(6), 0, 0, 0); b.addView(t);
+        b.addView(icon("nav", 20, Color.WHITE)); TextView t = ui.label(ui.t("Guide", "توجيه"), 15, Color.WHITE, true); t.setPaddingRelative(ui.dp(6), 0, 0, 0); b.addView(t);
         b.setOnClickListener(v -> { if (selected >= 0) setGuiding(true); });
         return b;
     }
@@ -343,11 +363,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     private void addMenu() {
         LinearLayout b = ui.vbox(); Dialog[] h = new Dialog[1];
-        String[][] items = {{"imp", ui.t("Import CAD / points file (DXF, CSV, KML)", "استيراد ملف كاد / نقاط (DXF, CSV, KML)"), "i"}, {"pin", ui.t("Add point manually", "إدخال نقطة يدويًا"), "m"}, {"save", ui.t("Save points file (choose system and format)", "حفظ ملف النقاط (اختر النظام والصيغة)"), "s"}};
+        String[][] items = {{"imp", ui.t("Import CAD / points file (DXF, CSV, KML)", "استيراد ملف كاد / نقاط (DXF, CSV, KML)"), "i"}, {"pin", ui.t("Add point manually", "إدخال نقطة يدويًا"), "m"}, {"text", ui.t("Add text at map center", "إضافة نص في وسط الخريطة"), "t"}, {"save", ui.t("Save points file (choose system and format)", "حفظ ملف النقاط (اختر النظام والصيغة)"), "s"}};
         for (String[] it : items) {
             LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(13), 0, ui.dp(13)); r.addView(icon(it[0], 24, ui.primary));
-            TextView t = ui.label(it[1], 15, ui.text, false); t.setPadding(ui.dp(14), 0, 0, 0); r.addView(t);
-            r.setOnClickListener(v -> { h[0].dismiss(); if (it[2].equals("i")) pickFile(); else if (it[2].equals("m")) addManual(); else exportFlow(); }); b.addView(r);
+            TextView t = ui.label(it[1], 15, ui.text, false); t.setPaddingRelative(ui.dp(14), 0, 0, 0); r.addView(t);
+            r.setOnClickListener(v -> { h[0].dismiss(); if (it[2].equals("i")) pickFile(); else if (it[2].equals("m")) addManual(); else if (it[2].equals("t")) cad.addText(); else exportFlow(); }); b.addView(r);
         }
         h[0] = sheet(ui.t("Points", "النقاط"), null, b, null, null);
     }
@@ -359,15 +379,16 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             map.post(() -> { if (mapOverlay.pts.size() == 1) { map.getController().setZoom(18.0); map.getController().setCenter(mapOverlay.pts.get(0)); } else map.zoomToBoundingBox(bb.increaseByScale(1.3f), false); });
         }
         if (emptyCard != null) emptyCard.setVisibility(!guiding && store.points.isEmpty() ? View.VISIBLE : View.GONE);
+        if (cad != null) cad.reorder();
         updateSelCard(); map.invalidate();
     }
 
     private void updateSelCard() {
         if (selCard == null) return;
-        if (guiding || selected < 0 || selected >= store.points.size()) { selCard.setVisibility(View.GONE); return; }
+        if (guiding || (cad != null && (cad.drawing() || cad.selKind != 0)) || selected < 0 || selected >= store.points.size()) { selCard.setVisibility(View.GONE); return; }
         Store.SPoint p = store.points.get(selected);
         selTitle.setText(p.name);
-        String s = fmtCoord(p); double[] d = distTo(p);
+        String s = fmtCoord(p).replaceAll("\\s+Z .*$", ""); double[] d = distTo(p);
         if (d != null) s += "\n" + ui.t("Distance ", "المسافة ") + fmtDist(d[0]) + " · " + ui.t("bearing ", "اتجاه ") + String.format(Locale.US, "%.0f°", d[1]);
         selSub.setText(s); selCard.setVisibility(View.VISIBLE);
     }
@@ -402,7 +423,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         return String.format(Locale.US, "E %.3f  N %.3f  Z %.2f", p.e, p.n, p.z);
     }
 
-    private String fmtDist(double m) { return m >= 1000 ? String.format(Locale.US, "%.2f ", m / 1000) + ui.t("km", "كم") : String.format(Locale.US, "%.1f ", m) + ui.t("m", "م"); }
+    String fmtDist(double m) { return m >= 1000 ? String.format(Locale.US, "%.2f ", m / 1000) + ui.t("km", "كم") : String.format(Locale.US, "%.1f ", m) + ui.t("m", "م"); }
 
     /** {distance, bearing, dE, dN} from current location to point, or null without a fix. */
     private double[] distTo(Store.SPoint p) {
@@ -437,6 +458,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             if (shadow) return;
             Projection pr = mv.getProjection();
             for (int i = 0; i < lines.size(); i++) {
+                if (store.hidden.contains(store.lines.get(i).layer == null ? "" : store.lines.get(i).layer)) continue;
+                lp.setColor(CadUi.layerColor(store.lines.get(i).layer));
                 List<GeoPoint> g = lines.get(i); Path path = new Path(); boolean first = true;
                 for (GeoPoint q : g) { pr.toPixels(q, tmp); if (first) { path.moveTo(tmp.x, tmp.y); first = false; } else path.lineTo(tmp.x, tmp.y); }
                 if (closed.get(i)) path.close();
@@ -456,6 +479,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 pp.setColor(0xFF1971C2); c.drawCircle(tmp2.x, tmp2.y, 11, pp);
             }
             for (int i = 0; i < pts.size(); i++) {
+                if (store.hidden.contains(ptLayer(store.points.get(i)))) continue;
                 pr.toPixels(pts.get(i), tmp);
                 boolean sel = i == selected;
                 pp.setStyle(Paint.Style.FILL); pp.setColor(Color.WHITE); c.drawCircle(tmp.x, tmp.y, sel ? 17 : 13, pp);
@@ -464,27 +488,137 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             }
         }
         @Override public boolean onSingleTapConfirmed(MotionEvent e, MapView mv) {
+            if (cad != null && cad.drawing() && cad.mode != CadUi.VERTEX) return false;
             Projection pr = mv.getProjection(); int best = -1; double bd = ui.dp(32);
             for (int i = 0; i < pts.size(); i++) {
+                if (store.hidden.contains(ptLayer(store.points.get(i)))) continue;
                 pr.toPixels(pts.get(i), tmp);
                 double d = Math.hypot(tmp.x - e.getX(), tmp.y - e.getY());
                 if (d < bd) { bd = d; best = i; }
             }
             if (best >= 0) { select(best); return true; }
-            return false;
+            return cad != null && cad.pick(e);
         }
     }
 
+    private static String ptLayer(Store.SPoint p) { return p.layer == null || p.layer.isEmpty() ? "POINTS" : p.layer; }
+
     private void select(int i) {
+        if (cad != null) cad.clearSel();
         selected = i; arrivedNotified = false; updateSelCard(); updateGuide(); if (map != null) map.invalidate();
     }
+
+
+    // ------------------------------------------------------------ projects
+    private String safeName(String n) { String t = n.replaceAll("[\\\\/:*?\"<>|\\s]+", "_"); return t.isEmpty() ? "points" : t; }
+
+    private View projectChip(boolean shadow) {
+        LinearLayout c = ui.hbox(); c.setBackground(ui.round(ui.card, 22)); if (shadow) c.setElevation(ui.dp(3)); c.setPadding(ui.dp(14), 0, ui.dp(12), 0);
+        c.addView(icon("folder", 18, ui.primary));
+        TextView t = ui.label(store.projectName(), 14, ui.text, true); t.setMaxLines(1); t.setEllipsize(android.text.TextUtils.TruncateAt.END); t.setHorizontallyScrolling(false);
+        t.setPaddingRelative(ui.dp(8), 0, ui.dp(6), 0); chipLabels.add(t);
+        c.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+        c.addView(icon("chev", 16, ui.sub));
+        c.setOnClickListener(v -> projectsSheet());
+        return c;
+    }
+
+    private void updateChips() { for (TextView t : chipLabels) t.setText(store.projectName() + (store.dirty ? " \u25CF" : "")); }
+
+    private String when(long ms) {
+        if (ms <= 0) return "";
+        Calendar a = Calendar.getInstance(), b = Calendar.getInstance(); b.setTimeInMillis(ms);
+        int dd = a.get(Calendar.DAY_OF_YEAR) - b.get(Calendar.DAY_OF_YEAR) + 365 * (a.get(Calendar.YEAR) - b.get(Calendar.YEAR));
+        if (dd == 0) return ui.t("today", "اليوم");
+        if (dd == 1) return ui.t("yesterday", "أمس");
+        return java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, ui.ar ? new Locale("ar") : Locale.getDefault()).format(new Date(ms));
+    }
+
+    private String crsShort(String key) { Crs c = Crs.fromKey(key); return c.geographic ? "WGS84" : c.label.split(" - ")[0].trim(); }
+
+    private void afterProjectChange() {
+        if (cad != null) { cad.setMode(CadUi.SELECT); cad.clearSel(); cad.updateUndo(); }
+        selected = -1; fitted = false; arrivedNotified = false; pointFilter = ""; if (filterBox != null) filterBox.setText("");
+        updateChips(); refreshAll();
+        content.removeView(panels[2]); panels[2] = buildSettings(); content.addView(panels[2], 2, new FrameLayout.LayoutParams(-1, -1));
+        applyMode();
+    }
+
+    private void projectsSheet() {
+        Dialog[] h = new Dialog[1]; LinearLayout b = ui.vbox();
+        for (Store.Proj p : store.projects()) {
+            boolean on = p.id.equals(store.currentId());
+            LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(12), 0, ui.dp(12));
+            FrameLayout dot = new FrameLayout(this); android.graphics.drawable.GradientDrawable g = ui.round(Color.TRANSPARENT, 11); g.setStroke(ui.dp(2), ui.primary); dot.setBackground(g);
+            if (on) { View in = new View(this); in.setBackground(ui.round(ui.primary, 6)); dot.addView(in, new FrameLayout.LayoutParams(ui.dp(12), ui.dp(12), Gravity.CENTER)); }
+            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)); dl.setMarginEnd(ui.dp(12)); r.addView(dot, dl);
+            LinearLayout col = ui.vbox(); col.addView(ui.label(p.name, 15, ui.text, true));
+            int cnt = on ? store.points.size() : p.count;
+            col.addView(ui.label(cnt + " " + ui.t("points", "نقطة") + " · " + crsShort(p.crs) + " · " + when(p.modified), 12, ui.sub, false));
+            r.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+            FrameLayout more = new FrameLayout(this); more.addView(icon("more", 22, ui.sub), new FrameLayout.LayoutParams(ui.dp(22), ui.dp(22), Gravity.CENTER));
+            more.setOnClickListener(v -> { h[0].dismiss(); projectMenu(p); });
+            r.addView(more, new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)));
+            r.setOnClickListener(v -> { h[0].dismiss(); if (!on) leaveGuard(() -> { store.switchTo(p.id); afterProjectChange(); }); });
+            b.addView(r); b.addView(ui.divider());
+        }
+        Button nb = ui.button(ui.t("New project", "مشروع جديد"), true); nb.setOnClickListener(v -> { h[0].dismiss(); newProjectSheet("", store.crsKey()); });
+        b.addView(nb, ui.lp(-1, -2, 0, 12, 0, 0));
+        h[0] = sheet(ui.t("Projects", "المشاريع"), ui.t("Each project has its own points and coordinate system", "لكل مشروع نقاطه ونظام إحداثياته"), b, null, null);
+    }
+
+    private void projectMenu(Store.Proj p) {
+        Dialog[] h = new Dialog[1]; LinearLayout b = ui.vbox();
+        String[][] items = {{"check", ui.t("Open project", "فتح المشروع"), "o"}, {"set", ui.t("Rename", "إعادة تسمية"), "r"}, {"list", ui.t("Duplicate", "نسخ المشروع"), "d"}, {"save", ui.t("Export points", "تصدير النقاط"), "e"}, {"trash", ui.t("Delete project", "حذف المشروع"), "x"}};
+        for (String[] it : items) {
+            boolean red = it[2].equals("x"); int col = red ? 0xFFD94141 : ui.primary;
+            LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(13), 0, ui.dp(13)); r.addView(icon(it[0], 22, col));
+            TextView t = ui.label(it[1], 15, red ? col : ui.text, false); t.setPaddingRelative(ui.dp(14), 0, 0, 0); r.addView(t);
+            r.setOnClickListener(v -> { h[0].dismiss(); projectAction(it[2], p); });
+            b.addView(r);
+        }
+        h[0] = sheet(p.name, (p.id.equals(store.currentId()) ? store.points.size() : p.count) + " " + ui.t("points", "نقطة") + " · " + crsShort(p.crs), b, null, null);
+    }
+
+    private void projectAction(String a, Store.Proj p) {
+        if (a.equals("o")) { if (!p.id.equals(store.currentId())) leaveGuard(() -> { store.switchTo(p.id); afterProjectChange(); }); }
+        else if (a.equals("r")) {
+            EditText n = edit(ui.t("Project name", "اسم المشروع"), false); n.setText(p.name); LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0); box.addView(n);
+            new AlertDialog.Builder(this).setTitle(ui.t("Rename", "إعادة تسمية")).setView(box).setPositiveButton("OK", (d, w) -> { store.rename(p.id, n.getText().toString()); updateChips(); }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
+        } else if (a.equals("d")) { Runnable dup = () -> { store.duplicate(p.id, p.name + (ui.ar ? " (نسخة)" : " (copy)")); Toast.makeText(this, ui.t("Duplicated", "تم النسخ"), Toast.LENGTH_SHORT).show(); }; if (p.id.equals(store.currentId())) leaveGuard(dup); else dup.run(); }
+        else if (a.equals("e")) { if (!p.id.equals(store.currentId())) leaveGuard(() -> { store.switchTo(p.id); afterProjectChange(); exportFlow(); }); else exportFlow(); }
+        else if (a.equals("x")) new AlertDialog.Builder(this).setTitle(p.name).setMessage(ui.t("Delete this project and all its points? This cannot be undone.", "حذف هذا المشروع وكل نقاطه؟ لا يمكن التراجع."))
+                .setPositiveButton(ui.t("Delete", "حذف"), (d, w) -> { boolean was = p.id.equals(store.currentId()); store.delete(p.id); if (was) afterProjectChange(); })
+                .setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
+    }
+
+    private void newProjectSheet(String name0, String crs0) {
+        final String[] crs = {crs0}; Dialog[] h = new Dialog[1];
+        LinearLayout b = ui.vbox();
+        EditText n = edit(ui.t("Project name", "اسم المشروع"), false); n.setText(name0);
+        b.addView(ui.label(ui.t("Project name", "اسم المشروع"), 12, ui.sub, false)); b.addView(n);
+        b.addView(ui.label(ui.t("Coordinate system", "نظام الإحداثيات"), 12, ui.sub, false), ui.lp(-2, -2, 0, 10, 0, 0));
+        LinearLayout row = ui.hbox(); row.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12)); row.setBackground(ui.round(ui.chip, 12));
+        row.addView(ui.label(Crs.fromKey(crs[0]).label, 14, ui.text, true), new LinearLayout.LayoutParams(0, -2, 1f)); row.addView(icon(ui.ar ? "prev" : "next", 18, ui.sub));
+        row.setOnClickListener(v -> { String nm = n.getText().toString(); h[0].dismiss(); crsSheet(ui.t("Coordinate system", "نظام الإحداثيات"), crs[0], c -> newProjectSheet(nm, c.key)); });
+        b.addView(row, ui.lp(-1, -2, 0, 4, 0, 0));
+        LinearLayout btns = ui.hbox();
+        Button c1 = ui.button(ui.t("Create and import file", "إنشاء واستيراد ملف"), false), c2 = ui.button(ui.t("Create", "إنشاء"), true);
+        c1.setOnClickListener(v -> { h[0].dismiss(); leaveGuard(() -> { store.create(n.getText().toString(), crs[0]); afterProjectChange(); pickFile(); }); });
+        c2.setOnClickListener(v -> { h[0].dismiss(); leaveGuard(() -> { store.create(n.getText().toString(), crs[0]); afterProjectChange(); }); });
+        btns.addView(c1, ui.lp(0, -2, 0, 0, 5, 0)); btns.addView(c2, ui.lp(0, -2, 5, 0, 0, 0));
+        ((LinearLayout.LayoutParams) c1.getLayoutParams()).weight = 1; ((LinearLayout.LayoutParams) c2.getLayoutParams()).weight = 1;
+        b.addView(btns, ui.lp(-1, -2, 0, 16, 0, 0));
+        h[0] = sheet(ui.t("New project", "مشروع جديد"), null, b, null, null);
+    }
+
 
     // ------------------------------------------------------------ points tab
     private View buildPoints() {
         LinearLayout root = ui.vbox();
         LinearLayout.LayoutParams none = new LinearLayout.LayoutParams(-1, -2);
-        LinearLayout tr = ui.hbox(); tr.setPadding(ui.dp(16), ui.dp(30), ui.dp(12), ui.dp(8));
-        tr.addView(ui.label(ui.t("Points", "النقاط"), 20, ui.text, true), new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout tr = ui.hbox(); tr.setPadding(ui.dp(14), ui.dp(28), ui.dp(14), ui.dp(8));
+        tr.addView(projectChip(false), new LinearLayout.LayoutParams(0, ui.dp(42), 1f));
         tr.addView(fab("search", false, 42, v -> { filterBox.setVisibility(filterBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE); }), new LinearLayout.LayoutParams(ui.dp(42), ui.dp(42)));
         tr.addView(fab("plus", true, 42, v -> addMenu()), ui.lp(ui.dp(42), ui.dp(42), 10, 0, 0, 0));
         root.addView(tr, none);
@@ -515,7 +649,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             matches++; if (shown >= 500) continue; shown++;
             LinearLayout row = ui.hbox(); row.setPadding(0, ui.dp(10), 0, ui.dp(10));
             View dot = new View(this); dot.setBackground(ui.round(p.reached ? 0xFF2F9E44 : (i == selected ? 0xFFD9480F : ui.primary), 6));
-            row.addView(dot, ui.lp(ui.dp(12), ui.dp(12), 0, 0, 12, 0));
+            { LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ui.dp(12), ui.dp(12)); dl.setMarginEnd(ui.dp(14)); row.addView(dot, dl); }
             LinearLayout col = ui.vbox(); col.addView(ui.label(p.name, 15, ui.text, true)); col.addView(ui.label(fmtCoord(p), 12, ui.sub, false));
             row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
             double[] d = distTo(p); if (d != null) row.addView(ui.label(fmtDist(d[0]), 13, ui.primary, true));
@@ -524,8 +658,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 new AlertDialog.Builder(this).setTitle(p.name)
                         .setItems(new String[]{ui.t("Guide me here", "وجّهني إليها"), p.reached ? ui.t("Mark as not reached", "إلغاء علامة الوصول") : ui.t("Mark as reached", "علّمها كمنجزة"), ui.t("Delete", "حذف")}, (dd, w) -> {
                             if (w == 0) { select(k); setGuiding(true); }
-                            else if (w == 1) { p.reached = !p.reached; store.save(); refreshAll(); }
-                            else { store.points.remove(k); if (selected == k) selected = -1; else if (selected > k) selected--; store.save(); refreshAll(); }
+                            else if (w == 1) { p.reached = !p.reached; store.saveView(); refreshAll(); }
+                            else { store.pushUndo(); store.points.remove(k); if (selected == k) selected = -1; else if (selected > k) selected--; store.edited(); afterEdit(); }
                         }).show();
                 return true;
             });
@@ -556,12 +690,12 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                         p.crs = crs.key;
                         double[] ll = p.latLon();
                         if (Double.isNaN(ll[0]) || Math.abs(ll[0]) > 90 || Math.abs(ll[1]) > 360) throw new NumberFormatException();
-                        store.points.add(p); store.save(); fitted = false; refreshAll();
+                        store.pushUndo(); store.points.add(p); store.edited(); fitted = false; afterEdit();
                     } catch (NumberFormatException ex) { Toast.makeText(this, ui.t("Invalid coordinates", "إحداثيات غير صحيحة"), Toast.LENGTH_LONG).show(); }
                 }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
     }
 
-    private EditText edit(String hint, boolean num) {
+    EditText edit(String hint, boolean num) {
         EditText t = new EditText(this); t.setHint(hint); t.setSingleLine(true);
         if (num) t.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED);
         return t;
@@ -575,12 +709,66 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     private void writeExport(boolean dxf, Crs crs) {
-        pendingExport = dxf ? Exporter.dxf(store.points, store.lines, crs) : Exporter.csv(store.points, crs);
+        pendingExport = dxf ? Exporter.dxf(store.points, store.lines, store.texts, crs) : Exporter.csv(store.points, crs);
         pendingMime = dxf ? "application/dxf" : "text/csv";
-        String tag = crs.key.replace(':', '-').replace('.', '_');
-        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(pendingMime)
-                .putExtra(Intent.EXTRA_TITLE, "points-" + tag + (dxf ? ".dxf" : ".csv"));
+        pendingName = safeName(store.projectName()) + "-" + crs.key.replace(':', '-').replace('.', '_') + (dxf ? ".dxf" : ".csv");
+        if (dxf && canReplace()) exportSheet(); else newFileDialog();
+    }
+
+    private String pendingName;
+
+    private void newFileDialog() {
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(pendingMime).putExtra(Intent.EXTRA_TITLE, pendingName);
         startActivityForResult(i, REQ_SAVE);
+    }
+
+    /** True when the system gave us write access to the DXF this project was imported from. */
+    boolean canReplace() {
+        if (store.srcUri == null || store.srcUri.isEmpty()) return false;
+        try { for (UriPermission p : getContentResolver().getPersistedUriPermissions()) if (p.getUri().toString().equals(store.srcUri) && p.isWritePermission()) return true; } catch (Exception ignored) { }
+        return false;
+    }
+
+    void exportSheet() {
+        final boolean[] replace = {false}; final Dialog[] h = new Dialog[1]; final LinearLayout b = ui.vbox();
+        Runnable[] draw = new Runnable[1];
+        draw[0] = () -> {
+            b.removeAllViews();
+            LinearLayout fr = ui.hbox(); fr.addView(icon("folder", 18, ui.sub));
+            TextView ft = ui.label(ui.t("Original file: ", "الملف الأصلي: ") + store.srcName, 13, ui.sub, false); ft.setPaddingRelative(ui.dp(8), 0, 0, 0); ft.setTextDirection(View.TEXT_DIRECTION_LOCALE); fr.addView(ft); b.addView(fr, ui.lp(-1, -2, 0, 4, 0, 10));
+            String[][] o = {{"save", ui.t("Replace original file", "استبدال الملف الأصلي"), ui.t("Same name, same place", "نفس الاسم ونفس المكان")}, {"plus", ui.t("Save as new file", "حفظ كملف جديد"), ui.t("You pick name and place", "تختار الاسم والمكان")}};
+            for (int i = 0; i < 2; i++) {
+                final int k = i; boolean on = (i == 0) == replace[0];
+                LinearLayout r = ui.hbox(); r.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
+                android.graphics.drawable.GradientDrawable g = ui.round(on ? (ui.primary & 0x00FFFFFF | 0x22000000) : Color.TRANSPARENT, 16); g.setStroke(ui.dp(2), on ? ui.primary : ui.line); r.setBackground(g);
+                r.addView(icon(o[i][0], 26, ui.primary));
+                LinearLayout c = ui.vbox(); c.setPaddingRelative(ui.dp(12), 0, 0, 0); c.addView(ui.label(o[i][1], 15, ui.text, true)); c.addView(ui.label(o[i][2], 12, ui.sub, false)); r.addView(c, new LinearLayout.LayoutParams(0, -2, 1f));
+                FrameLayout dot = new FrameLayout(this); android.graphics.drawable.GradientDrawable dg = ui.round(Color.TRANSPARENT, 10); dg.setStroke(ui.dp(2), ui.primary); dot.setBackground(dg);
+                if (on) { View in = new View(this); in.setBackground(ui.round(ui.primary, 5)); dot.addView(in, new FrameLayout.LayoutParams(ui.dp(10), ui.dp(10), Gravity.CENTER)); }
+                r.addView(dot, new LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)));
+                r.setOnClickListener(v -> { replace[0] = k == 0; draw[0].run(); }); b.addView(r, ui.lp(-1, -2, 0, 0, 0, 8));
+            }
+            b.addView(ui.label(ui.t("If the original is read-only (for example a file received in WhatsApp) the system refuses and you can save a new file instead.", "لو الملف الأصلي للقراءة فقط (مثل ملف جاي من واتساب) النظام يرفض وتقدر تحفظ ملف جديد."), 12, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 10));
+            Button ex = ui.button(ui.t("Export", "تصدير"), true); ex.setOnClickListener(v -> { h[0].dismiss(); if (replace[0]) confirmReplace(); else newFileDialog(); });
+            b.addView(ex, new LinearLayout.LayoutParams(-1, ui.dp(50)));
+        };
+        draw[0].run();
+        h[0] = sheet(ui.t("Export DXF", "تصدير DXF"), null, b, null, null);
+    }
+
+    void confirmReplace() {
+        cad.choice(ui.t("Replace file?", "استبدال الملف؟"),
+                ui.t("This overwrites ", "سيتم الكتابة فوق ") + store.srcName + ui.t(". Only points, lines, shapes and texts are written. Anything else in the original (blocks, hatches, dimensions) is not kept. It cannot be undone.", ". يُكتب فقط النقاط والخطوط والأشكال والنصوص. أي شيء آخر في الأصل (بلوكات، تظليل، أبعاد) لا يُحفظ. لا يمكن التراجع."),
+                new String[]{ui.t("Save as new", "حفظ كجديد"), ui.t("Replace", "استبدال")}, new int[]{1, 3}, new Runnable[]{this::newFileDialog, this::doReplace}, true);
+    }
+
+    private void doReplace() {
+        try (OutputStream o = getContentResolver().openOutputStream(Uri.parse(store.srcUri), "wt")) {
+            o.write(pendingExport.getBytes("UTF-8")); Toast.makeText(this, ui.t("Original file replaced", "تم استبدال الملف الأصلي"), Toast.LENGTH_LONG).show(); pendingExport = null;
+        } catch (Exception ex) {
+            cad.choice(ui.t("Could not replace", "تعذر الاستبدال"), ui.t("The system did not allow writing to the original file. Save a new file instead?", "النظام لم يسمح بالكتابة على الملف الأصلي. تحفظ ملف جديد بدلًا منه؟"),
+                    new String[]{ui.t("Cancel", "إلغاء"), ui.t("Save as new", "حفظ كجديد")}, new int[]{1, 0}, new Runnable[]{null, this::newFileDialog}, true);
+        }
     }
 
     private void finishSave(Uri u) {
@@ -595,7 +783,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
 
     private void pickFile() {
-        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         startActivityForResult(i, REQ_IMPORT);
     }
 
@@ -604,6 +793,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (req == REQ_SAVE && res == RESULT_OK && data != null && data.getData() != null && pendingExport != null) { finishSave(data.getData()); return; }
         if (req != REQ_IMPORT || res != RESULT_OK || data == null || data.getData() == null) return;
         final Uri u = data.getData();
+        pendingSrcUri = null;
+        try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION); pendingSrcUri = u.toString(); }
+        catch (Exception e1) { try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); pendingSrcUri = u.toString(); } catch (Exception e2) { } }
         new Thread(() -> {
             try {
                 String name = "file";
@@ -623,7 +815,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 else if (lower.endsWith(".kml")) r = Importer.parseKml(text);
                 else r = Importer.parseCsv(text);
                 if (r.points.isEmpty() && r.lines.isEmpty()) throw new IOException(ui.t("No points found in this file", "لم يتم العثور على نقاط في الملف"));
-                final Importer.Result rr = r; final String nm = name;
+                final Importer.Result rr = r; final String nm = name; pendingSrcName = lower.endsWith(".dxf") ? name : null;
                 runOnUiThread(() -> chooseLayers(rr, nm));
             } catch (Exception ex) {
                 runOnUiThread(() -> new AlertDialog.Builder(this).setMessage(ex.getMessage()).setPositiveButton("OK", null).show());
@@ -661,10 +853,19 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     private void finishImport(Importer.Result r, String name, Set<String> layers, Crs crs) {
-        int np = 0, nl = 0, bad = 0;
+        int np = 0, nl = 0, bad = 0, nt = 0;
+        store.pushUndo();
+        if (pendingSrcName != null && pendingSrcUri != null) { store.srcUri = pendingSrcUri; store.srcName = pendingSrcName; }
+        else if (pendingSrcName == null && !store.srcUri.isEmpty() && false) { }
+        for (Importer.Txt x : r.texts) {
+            if (layers != null && !layers.contains(x.layer)) continue;
+            Store.SText t = new Store.SText(); t.crs = crs.key; t.e = x.e; t.n = x.n; t.h = x.h; t.text = x.text; t.layer = x.layer == null || x.layer.isEmpty() ? "TEXT" : x.layer;
+            double[] ll = t.latLon(); if (Double.isNaN(ll[0]) || Math.abs(ll[0]) > 90) { bad++; continue; }
+            store.texts.add(t); nt++;
+        }
         for (Importer.Pt p : r.points) {
             if (layers != null && !layers.contains(p.layer)) continue;
-            Store.SPoint s = new Store.SPoint(); s.name = p.name; s.e = p.e; s.n = p.n; s.z = p.z; s.crs = crs.key;
+            Store.SPoint s = new Store.SPoint(); s.name = p.name; s.e = p.e; s.n = p.n; s.z = p.z; s.crs = crs.key; s.layer = p.layer == null || p.layer.equals("0") ? "" : p.layer;
             double[] ll = s.latLon();
             if (Double.isNaN(ll[0]) || Double.isNaN(ll[1]) || Math.abs(ll[0]) > 90) { bad++; continue; }
             store.points.add(s); np++;
@@ -676,8 +877,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             if (Double.isNaN(ll[0]) || Math.abs(ll[0]) > 90) { bad++; continue; }
             store.lines.add(s); nl++;
         }
-        store.save(); fitted = false; refreshAll();
-        String msg = name + ": " + np + ui.t(" points, ", " نقطة، ") + nl + ui.t(" lines imported", " خط تم استيرادها");
+        store.edited(); fitted = false; afterEdit();
+        String msg = name + ": " + np + ui.t(" points, ", " نقطة، ") + nl + ui.t(" lines, ", " خط، ") + nt + ui.t(" texts imported", " نص تم استيرادها");
         if (bad > 0 || r.skipped > 0) msg += "\n" + ui.t("Skipped: ", "تم تخطي: ") + (bad + r.skipped);
         if (np > 0) {
             double[] ll = store.points.get(store.points.size() - 1).latLon();
@@ -693,7 +894,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         LinearLayout top = ui.hbox(); top.setPadding(ui.dp(14), ui.dp(28), ui.dp(14), 0);
         FrameLayout back = fab("x", false, 40, v -> setGuiding(false));
         top.addView(back, new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)));
-        stakeName = ui.label("", 17, ui.text, true); stakeName.setPadding(ui.dp(12), 0, 0, 0);
+        stakeName = ui.label("", 17, ui.text, true); stakeName.setPaddingRelative(ui.dp(12), 0, 0, 0);
         top.addView(stakeName, new LinearLayout.LayoutParams(0, -2, 1f));
         col.addView(top, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout tg = segmented(new String[]{ui.t("Compass", "بوصلة"), ui.t("Map", "خريطة")}, 0, i -> { if (i == 1) { guideMap = true; applyMode(); updateGuide(); map.invalidate(); focusSelected(); } });
@@ -725,7 +926,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     private void donePoint() {
         if (selected < 0 || selected >= store.points.size()) return;
-        store.points.get(selected).reached = true; store.save();
+        store.points.get(selected).reached = true; store.saveView();
         int n = store.points.size(), next = -1;
         for (int k = 1; k <= n; k++) { int j = (selected + k) % n; if (!store.points.get(j).reached) { next = j; break; } }
         if (next < 0) { Toast.makeText(this, ui.t("All points done", "تمت كل النقاط"), Toast.LENGTH_LONG).show(); refreshAll(); return; }
@@ -764,7 +965,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         stakeMsg.setTextColor(arrived ? 0xFF2F9E44 : ui.sub);
         stakeView.set(hasHeading ? heading : 0, (float) d[1], true, arrived);
         if (arrived && !arrivedNotified) {
-            arrivedNotified = true; p.reached = true; store.save();
+            arrivedNotified = true; p.reached = true; store.saveView();
             Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE); if (v != null) v.vibrate(400);
             Toast.makeText(this, ui.t("Arrived at ", "وصلت إلى ") + p.name, Toast.LENGTH_LONG).show();
         } else if (!arrived && d[0] > store.tolerance() * 3) arrivedNotified = false;
@@ -784,7 +985,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         c.addView(ui.divider());
         c.addView(settingRow("moon", ui.t("Theme", "المظهر"), themeName(), v -> optionSheet(ui.t("Theme", "المظهر"), new String[]{"system", "light", "dark"}, new String[]{ui.t("System", "النظام"), ui.t("Light", "فاتح"), ui.t("Dark", "داكن")}, store.theme(), x -> { store.prefs.edit().putString("theme", x).apply(); recreate(); })));
         c.addView(ui.divider());
-        c.addView(settingRow("globe", ui.t("Coordinate system", "نظام الإحداثيات"), crsLabel(), v -> crsSheet(ui.t("Coordinate system", "نظام الإحداثيات"), store.crsKey(), cc -> { store.prefs.edit().putString("crs", cc.key).apply(); recreate(); })));
+        c.addView(settingRow("globe", ui.t("Coordinate system", "نظام الإحداثيات"), crsLabel(), v -> crsSheet(ui.t("Coordinate system", "نظام الإحداثيات"), store.crsKey(), cc -> { store.setCrs(cc.key); recreate(); })));
         c.addView(ui.divider());
         c.addView(settingRow("ruler", ui.t("Arrival distance", "مسافة الوصول"), trimTol(store.tolerance()) + " " + ui.t("m", "م"), v -> optionSheet(ui.t("Arrival distance", "مسافة الوصول"), new String[]{"0.5", "1", "2", "5"}, new String[]{"0.5 m", "1 m", "2 m", "5 m"}, trimTol(store.tolerance()), x -> { store.prefs.edit().putFloat("tol", Float.parseFloat(x)).apply(); recreate(); })));
         LinearLayout c2 = ui.cardBox(); col.addView(c2);
@@ -797,9 +998,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         TextView adv = ui.label(ui.t("Advanced", "متقدم"), 14, ui.primary, true); adv.setPadding(0, ui.dp(8), 0, ui.dp(8));
         adv.setOnClickListener(v -> advBox.setVisibility(advBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
         c3.addView(adv); c3.addView(advBox);
-        advBox.addView(settingRow("ruler", ui.t("Custom system (Transverse Mercator)", "نظام مخصص (Transverse Mercator)"), null, v -> customCrs(cc -> { store.prefs.edit().putString("crs", cc.key).apply(); recreate(); })));
-        advBox.addView(settingRow("trash", ui.t("Delete all data", "حذف كل البيانات"), null, v -> new AlertDialog.Builder(this).setMessage(ui.t("Delete all points and lines?", "حذف كل النقاط والخطوط؟"))
-                .setPositiveButton(ui.t("Delete", "حذف"), (d, w) -> { store.points.clear(); store.lines.clear(); selected = -1; store.save(); fitted = false; refreshAll(); })
+        advBox.addView(settingRow("ruler", ui.t("Custom system (Transverse Mercator)", "نظام مخصص (Transverse Mercator)"), null, v -> customCrs(cc -> { store.setCrs(cc.key); recreate(); })));
+        advBox.addView(settingRow("trash", ui.t("Delete all points in this project", "حذف كل نقاط هذا المشروع"), null, v -> new AlertDialog.Builder(this).setMessage(ui.t("Delete all points and lines in this project?", "حذف كل النقاط والخطوط في هذا المشروع؟"))
+                .setPositiveButton(ui.t("Delete", "حذف"), (d, w) -> { store.pushUndo(); store.points.clear(); store.lines.clear(); store.texts.clear(); selected = -1; store.edited(); fitted = false; afterEdit(); })
                 .setNegativeButton(ui.t("Cancel", "إلغاء"), null).show()));
         return root;
     }
@@ -836,6 +1037,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         c.addView(row);
         TextView dua = ui.label("الرجاء الدعاء لوالدي (حلمي سعدون) بالرحمة والمغفرة.", 14, ui.text, false); dua.setPadding(0, ui.dp(10), 0, 0); c.addView(dua);
         c.addView(ui.label(ui.t("Maps: © OpenStreetMap contributors; imagery © Esri, Maxar, Earthstar Geographics.", "الخرائط: © مساهمو OpenStreetMap؛ الصور © Esri, Maxar, Earthstar Geographics."), 11, ui.sub, false));
+        c.addView(ui.label(ui.t("Open source: GNU GPL v3 or later. Source: github.com/Bplus-Software/Bplus-Survey-Navigator", "برنامج مفتوح المصدر: رخصة GNU GPL الإصدار 3 أو أحدث. الشيفرة: github.com/Bplus-Software/Bplus-Survey-Navigator"), 11, ui.sub, false));
         c.addView(ui.label(ui.t("KSA-GRF17 / NGN are treated as WGS84 UTM (differences are below GPS accuracy). Datum shifts to local systems are not applied.", "نظام KSA-GRF17 / NGN يُعامل كـ WGS84 UTM (الفرق أقل من دقة الـGPS). لا يتم تطبيق تحويلات المراجع المحلية."), 11, ui.sub, false));
         new AlertDialog.Builder(this).setView(c).setPositiveButton("OK", null).show();
     }

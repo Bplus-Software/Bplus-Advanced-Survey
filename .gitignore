@@ -1,6 +1,16 @@
+# build output and local machine files
 build/
 .gradle/
 local.properties
+*.apk
+*.aab
+# signing material and secrets must never be committed
 *.jks
 *.keystore
-*.apk
+*.p12
+keystore.properties
+signing.properties
+.env
+# real survey data
+*.dxf
+*.dwg

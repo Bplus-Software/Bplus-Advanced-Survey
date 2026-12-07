@@ -1,3 +1,4 @@
+// Survey Navigator - GPLv3-or-later. See LICENSE.
 package com.bplus.surveynavigator;
 
 import java.util.*;
@@ -11,7 +12,11 @@ public final class Importer {
     public static final class Line {
         public String layer; public List<double[]> pts = new ArrayList<>(); public boolean closed;
     }
+    public static final class Txt {
+        public String text, layer; public double e, n, h;
+    }
     public static final class Result {
+        public List<Txt> texts = new ArrayList<>();
         public List<Pt> points = new ArrayList<>();
         public List<Line> lines = new ArrayList<>();
         public boolean geographic;   // KML: values are lon/lat
@@ -139,7 +144,23 @@ public final class Importer {
                             poly = null;
                             break;
                         case "TEXT": case "MTEXT":
-                            if (textStr != null && g.containsKey("10")) texts.add(new Object[]{g.get("10"), g.get("20"), textStr});
+                            if (textStr != null && g.containsKey("10")) texts.add(new Object[]{g.get("10"), g.get("20"), textStr, layer, g.getOrDefault("40", 0.0)});
+                            break;
+                        case "CIRCLE":
+                            if (g.containsKey("10") && g.containsKey("20") && g.containsKey("40") && g.get("40") > 0) {
+                                Line l = new Line(); l.layer = layer; l.closed = true;
+                                for (int k = 0; k < 64; k++) { double a = 2 * Math.PI * k / 64; l.pts.add(new double[]{g.get("10") + g.get("40") * Math.cos(a), g.get("20") + g.get("40") * Math.sin(a)}); }
+                                r.lines.add(l);
+                            }
+                            break;
+                        case "ARC":
+                            if (g.containsKey("10") && g.containsKey("20") && g.containsKey("40") && g.get("40") > 0 && g.containsKey("50") && g.containsKey("51")) {
+                                double a0 = g.get("50"), a1 = g.get("51"); if (a1 <= a0) a1 += 360;
+                                int n = Math.max(4, (int) Math.ceil((a1 - a0) / 5.0));
+                                Line l = new Line(); l.layer = layer;
+                                for (int k = 0; k <= n; k++) { double a = Math.toRadians(a0 + (a1 - a0) * k / n); l.pts.add(new double[]{g.get("10") + g.get("40") * Math.cos(a), g.get("20") + g.get("40") * Math.sin(a)}); }
+                                r.lines.add(l);
+                            }
                             break;
                         default: break;
                     }
@@ -162,11 +183,12 @@ public final class Importer {
                 case "8": layer = val; if (poly != null && "POLYLINE".equals(type)) poly.layer = val; break;
                 case "1": textStr = val; break;
                 case "70": try { flags = Integer.parseInt(val); if (poly != null && "POLYLINE".equals(type)) poly.closed = (flags & 1) == 1; } catch (Exception ignored) {} break;
-                case "10": case "11": case "20": case "21": case "30": case "31":
+                case "10": case "11": case "20": case "21": case "30": case "31": case "40": case "50": case "51":
                     try {
                         double d = Double.parseDouble(val);
                         if ("LWPOLYLINE".equals(type)) {
-                            if (code.equals("10")) lw.add(new double[]{d, 0});
+                            if (code.equals("40") || code.equals("50") || code.equals("51")) { }
+                            else if (code.equals("10")) lw.add(new double[]{d, 0});
                             else if (code.equals("20") && !lw.isEmpty()) lw.get(lw.size() - 1)[1] = d;
                         } else g.put(code, d);
                     } catch (NumberFormatException ex) { r.skipped++; }
@@ -174,19 +196,28 @@ public final class Importer {
                 default: break;
             }
         }
-        int idx = 0;
+        int idx = 0; boolean[] used = new boolean[texts.size()];
         for (Pt p : pts) {
-            String best = null; double bd = 3.0;
-            for (Object[] t : texts) {
+            String best = null; double bd = 3.0; int bi = -1;
+            for (int ti = 0; ti < texts.size(); ti++) {
+                Object[] t = texts.get(ti);
                 double d = Math.hypot(p.e - (Double) t[0], p.n - (Double) t[1]);
-                if (d < bd) { bd = d; best = ((String) t[2]).replaceAll("\\\\P|\\\\[A-Za-z0-9.]+;", " ").trim(); }
+                if (d < bd) { bd = d; bi = ti; best = clean((String) t[2]); }
             }
+            if (bi >= 0) used[bi] = true;
             idx++;
             p.name = best != null && !best.isEmpty() ? best : "P" + idx;
             r.points.add(p);
         }
+        for (int ti = 0; ti < texts.size(); ti++) {
+            if (used[ti]) continue;
+            Object[] t = texts.get(ti); String c = clean((String) t[2]); if (c.isEmpty()) continue;
+            Txt x = new Txt(); x.e = (Double) t[0]; x.n = (Double) t[1]; x.text = c; x.layer = (String) t[3]; x.h = (Double) t[4]; r.texts.add(x);
+        }
         return r;
     }
+
+    private static String clean(String s) { return s.replaceAll("\\\\P|\\\\[A-Za-z0-9.]+;", " ").trim(); }
 
     public static boolean looksBinaryDxf(byte[] head) {
         String s = new String(head, 0, Math.min(head.length, 22), java.nio.charset.StandardCharsets.ISO_8859_1);
