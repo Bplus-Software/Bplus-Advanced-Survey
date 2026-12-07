@@ -1,3 +1,4 @@
+// Survey Navigator - GPLv3-or-later. See LICENSE.
 package com.bplus.surveynavigator;
 
 import static org.junit.Assert.*;
@@ -66,7 +67,10 @@ public class SmokeTest {
         assertEquals(4, s.points.size());
         call(a, "showTab", 1);
         call(a, "step", 1);
-        call(a, "addMenu"); call(a, "styleDialog"); call(a, "pickPoint");
+        call(a, "projectsSheet"); call(a, "newProjectSheet", "N", "UTM:38"); call(a, "addMenu"); call(a, "styleDialog"); call(a, "pickPoint");
+        String firstId = s.currentId(); s.create("Second", "UTM:37"); call(a, "afterProjectChange");
+        assertEquals(0, s.points.size()); call(a, "showTab", 1); call(a, "showTab", 2); call(a, "showTab", 0);
+        s.switchTo(firstId); call(a, "afterProjectChange"); assertTrue(s.points.size() > 0);
         Method cs = MainActivity.class.getDeclaredMethod("crsSheet", String.class, String.class, Class.forName("com.bplus.surveynavigator.MainActivity$CrsCb")); cs.setAccessible(true); cs.invoke(a, "x", "UTM:38", null);
     }
 

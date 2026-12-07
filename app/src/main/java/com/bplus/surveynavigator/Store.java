@@ -1,3 +1,4 @@
+// Survey Navigator - GPLv3-or-later. See LICENSE.
 package com.bplus.surveynavigator;
 
 import android.content.Context;
@@ -11,35 +12,133 @@ import java.util.List;
 
 public final class Store {
     public static final class SPoint {
-        public String name; public double e, n, z; public String crs; public boolean reached;
+        public String name; public double e, n, z; public String crs; public boolean reached; public String layer = "";
         public double[] latLon() { return Crs.fromKey(crs).toLatLon(e, n); }
     }
     public static final class SLine {
         public String crs, layer; public boolean closed; public List<double[]> pts = new ArrayList<>();
     }
 
+    public static final class SText {
+        public String crs, layer, text; public double e, n, h;
+        public double[] latLon() { return Crs.fromKey(crs).toLatLon(e, n); }
+    }
+
+    /** Project summary shown in the projects list. */
+    public static final class Proj {
+        public String id, name, crs; public long modified; public int count;
+    }
+
     public final List<SPoint> points = new ArrayList<>();
     public final List<SLine> lines = new ArrayList<>();
-    private final File file;
+    public final List<SText> texts = new ArrayList<>();
+    /** Layers the user switched off (kept per project). */
+    public final java.util.Set<String> hidden = new java.util.HashSet<>();
+    /** Imported DXF this project came from, if the system lets us write back to it. */
+    public String srcUri = "", srcName = "";
+    public boolean dirty;
+    private final List<String> undo = new ArrayList<>(), redo = new ArrayList<>();
+    private final File dir, legacy;
     public final SharedPreferences prefs;
+    private final boolean arabic;
+    private String curId; private Proj cur;
 
     public Store(Context c) {
-        file = new File(c.getFilesDir(), "project.json");
+        dir = new File(c.getFilesDir(), "projects"); dir.mkdirs();
+        legacy = new File(c.getFilesDir(), "project.json");
         prefs = c.getSharedPreferences("sn", Context.MODE_PRIVATE);
+        String l = prefs.getString("lang", "system");
+        arabic = l.equals("ar") || (l.equals("system") && java.util.Locale.getDefault().getLanguage().equals("ar"));
+        migrate();
+        curId = prefs.getString("cur", "");
+        if (curId.isEmpty() || !file(curId).exists()) {
+            List<Proj> all = projects();
+            if (all.isEmpty()) curId = createFile(defaultName(1), prefs.getString("crs", "UTM:38"));
+            else curId = all.get(0).id;
+            prefs.edit().putString("cur", curId).apply();
+        }
         load();
     }
 
+    private String defaultName(int n) { return (arabic ? "مشروع " : "Project ") + n; }
+    private File file(String id) { return new File(dir, id + ".json"); }
+    private File draft(String id) { return new File(dir, id + ".draft"); }
+
+    /** Version 1.0.3 and older kept one project.json. It becomes the first project; the old file is kept. */
+    private void migrate() {
+        if (!legacy.exists()) return;
+        File[] have = dir.listFiles((d, n) -> n.endsWith(".json"));
+        if (have == null || have.length == 0) {
+            try {
+                JSONObject o = new JSONObject(read(legacy));
+                o.put("name", defaultName(1)).put("crs", prefs.getString("crs", "UTM:38")).put("modified", legacy.lastModified());
+                write(file("p" + legacy.lastModified()), o.toString());
+                prefs.edit().putString("cur", "p" + legacy.lastModified()).apply();
+            } catch (Exception ignored) { return; }
+        }
+        legacy.renameTo(new File(legacy.getPath() + ".migrated"));
+    }
+
+    private static String read(File f) throws IOException {
+        byte[] b = new byte[(int) f.length()];
+        try (FileInputStream in = new FileInputStream(f)) { int off = 0; while (off < b.length) { int k = in.read(b, off, b.length - off); if (k < 0) break; off += k; } }
+        return new String(b, StandardCharsets.UTF_8);
+    }
+    private static void write(File f, String text) throws IOException {
+        File tmp = new File(f.getPath() + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(text.getBytes(StandardCharsets.UTF_8)); }
+        if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f); }
+    }
+
+    private String createFile(String name, String crs) {
+        String id = "p" + System.currentTimeMillis();
+        while (file(id).exists()) id += "x";
+        try { write(file(id), new JSONObject().put("name", name).put("crs", crs).put("modified", System.currentTimeMillis()).put("points", new JSONArray()).put("lines", new JSONArray()).toString()); } catch (Exception ignored) { }
+        return id;
+    }
+
+    public List<Proj> projects() {
+        List<Proj> out = new ArrayList<>();
+        File[] fs = dir.listFiles((d, n) -> n.endsWith(".json"));
+        if (fs == null) return out;
+        for (File f : fs) {
+            try {
+                JSONObject o = new JSONObject(read(f)); Proj p = new Proj();
+                p.id = f.getName().substring(0, f.getName().length() - 5); p.name = o.optString("name", p.id); p.crs = o.optString("crs", "UTM:38");
+                p.modified = o.optLong("modified", f.lastModified()); JSONArray pa = o.optJSONArray("points"); p.count = pa == null ? 0 : pa.length();
+                out.add(p);
+            } catch (Exception ignored) { }
+        }
+        java.util.Collections.sort(out, (x, y) -> Long.compare(y.modified, x.modified));
+        return out;
+    }
+
+    public String currentId() { return curId; }
+    public String projectName() { return cur == null ? "" : cur.name; }
+
     private void load() {
+        cur = new Proj(); cur.id = curId; cur.name = curId; cur.crs = prefs.getString("crs", "UTM:38");
+        undo.clear(); redo.clear(); dirty = false;
+        try { JSONObject o = new JSONObject(read(file(curId))); cur.name = o.optString("name", curId); cur.crs = o.optString("crs", cur.crs); cur.modified = o.optLong("modified"); apply(o); }
+        catch (Exception ignored) { apply(new JSONObject()); }
+        restoreDraft();
+    }
+
+    private void restoreDraft() {
+        File d = draft(curId);
+        if (!d.exists()) return;
+        try { JSONObject o = new JSONObject(read(d)); apply(o); dirty = true; } catch (Exception ignored) { d.delete(); }
+    }
+
+    /** Fills the in-memory project from JSON. */
+    private void apply(JSONObject o) {
+        points.clear(); lines.clear(); texts.clear(); hidden.clear(); srcUri = o.optString("srcUri", ""); srcName = o.optString("srcName", "");
         try {
-            if (!file.exists()) return;
-            byte[] b = new byte[(int) file.length()];
-            try (FileInputStream in = new FileInputStream(file)) { int off = 0; while (off < b.length) { int k = in.read(b, off, b.length - off); if (k < 0) break; off += k; } }
-            JSONObject o = new JSONObject(new String(b, StandardCharsets.UTF_8));
             JSONArray pa = o.optJSONArray("points");
             for (int i = 0; pa != null && i < pa.length(); i++) {
                 JSONObject j = pa.getJSONObject(i); SPoint p = new SPoint();
                 p.name = j.getString("name"); p.e = j.getDouble("e"); p.n = j.getDouble("n"); p.z = j.optDouble("z", 0);
-                p.crs = j.optString("crs", "GEO"); p.reached = j.optBoolean("reached");
+                p.crs = j.optString("crs", "GEO"); p.reached = j.optBoolean("reached"); p.layer = j.optString("layer", "");
                 points.add(p);
             }
             JSONArray la = o.optJSONArray("lines");
@@ -50,31 +149,102 @@ public final class Store {
                 for (int k = 0; k < q.length(); k++) { JSONArray xy = q.getJSONArray(k); l.pts.add(new double[]{xy.getDouble(0), xy.getDouble(1)}); }
                 lines.add(l);
             }
+            JSONArray ta = o.optJSONArray("texts");
+            for (int i = 0; ta != null && i < ta.length(); i++) {
+                JSONObject j = ta.getJSONObject(i); SText t = new SText();
+                t.crs = j.optString("crs", "GEO"); t.layer = j.optString("layer", ""); t.text = j.optString("text"); t.e = j.getDouble("e"); t.n = j.getDouble("n"); t.h = j.optDouble("h", 0);
+                texts.add(t);
+            }
+            JSONArray ha = o.optJSONArray("hidden");
+            for (int i = 0; ha != null && i < ha.length(); i++) hidden.add(ha.getString(i));
         } catch (Exception ignored) { }
     }
 
-    public synchronized void save() {
-        try {
-            JSONObject o = new JSONObject();
-            JSONArray pa = new JSONArray();
-            for (SPoint p : points) {
-                JSONObject j = new JSONObject();
-                j.put("name", p.name).put("e", p.e).put("n", p.n).put("z", p.z).put("crs", p.crs).put("reached", p.reached);
-                pa.put(j);
-            }
-            JSONArray la = new JSONArray();
-            for (SLine l : lines) {
-                JSONObject j = new JSONObject(); JSONArray q = new JSONArray();
-                for (double[] d : l.pts) q.put(new JSONArray().put(d[0]).put(d[1]));
-                j.put("crs", l.crs).put("layer", l.layer).put("closed", l.closed).put("p", q);
-                la.put(j);
-            }
-            o.put("points", pa).put("lines", la);
-            File tmp = new File(file.getPath() + ".tmp");
-            try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(o.toString().getBytes(StandardCharsets.UTF_8)); }
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file); }
-        } catch (Exception ignored) { }
+    private JSONObject toJson() throws Exception {
+        JSONObject o = new JSONObject();
+        JSONArray pa = new JSONArray();
+        for (SPoint p : points) {
+            JSONObject j = new JSONObject();
+            j.put("name", p.name).put("e", p.e).put("n", p.n).put("z", p.z).put("crs", p.crs).put("reached", p.reached).put("layer", p.layer == null ? "" : p.layer);
+            pa.put(j);
+        }
+        JSONArray la = new JSONArray();
+        for (SLine l : lines) {
+            JSONObject j = new JSONObject(); JSONArray q = new JSONArray();
+            for (double[] d : l.pts) q.put(new JSONArray().put(d[0]).put(d[1]));
+            j.put("crs", l.crs).put("layer", l.layer).put("closed", l.closed).put("p", q);
+            la.put(j);
+        }
+        JSONArray ta = new JSONArray();
+        for (SText t : texts) ta.put(new JSONObject().put("crs", t.crs).put("layer", t.layer == null ? "" : t.layer).put("text", t.text).put("e", t.e).put("n", t.n).put("h", t.h));
+        JSONArray ha = new JSONArray(); for (String h : hidden) ha.put(h);
+        o.put("name", cur.name).put("crs", cur.crs).put("modified", cur.modified).put("points", pa).put("lines", la).put("texts", ta).put("hidden", ha).put("srcUri", srcUri).put("srcName", srcName);
+        return o;
     }
+
+    /** Writes the project for good and clears the unsaved-edits draft. */
+    public synchronized void save() {
+        try { cur.modified = System.currentTimeMillis(); write(file(curId), toJson().toString()); draft(curId).delete(); dirty = false; } catch (Exception ignored) { }
+    }
+
+    /** Records an edit: it is kept in a draft file (survives a crash) until save() or discard(). */
+    public synchronized void edited() {
+        dirty = true;
+        try { write(draft(curId), toJson().toString()); } catch (Exception ignored) { }
+    }
+
+    /** For view-only changes such as layer visibility: saves normally unless edits are waiting. */
+    public void saveView() { if (dirty) edited(); else save(); }
+
+    /** Drops the unsaved edits and reloads the last saved state. */
+    public synchronized void discard() { draft(curId).delete(); load(); }
+
+    // undo / redo of edits
+    public synchronized void pushUndo() {
+        try { undo.add(toJson().toString()); } catch (Exception ignored) { }
+        if (undo.size() > 60) undo.remove(0);
+        redo.clear();
+    }
+    public boolean canUndo() { return !undo.isEmpty(); }
+    public boolean canRedo() { return !redo.isEmpty(); }
+    public synchronized boolean undo() { return step(undo, redo); }
+    public synchronized boolean redo() { return step(redo, undo); }
+    private boolean step(List<String> from, List<String> to) {
+        if (from.isEmpty()) return false;
+        try {
+            String now = toJson().toString(); String s = from.remove(from.size() - 1);
+            apply(new JSONObject(s)); to.add(now); edited(); return true;
+        } catch (Exception e) { return false; }
+    }
+
+    // projects
+    public void switchTo(String id) {
+        if (!file(id).exists()) return;
+        save(); curId = id; prefs.edit().putString("cur", id).apply(); load();
+    }
+    public String create(String name, String crs) {
+        save(); String id = createFile(name.trim().isEmpty() ? defaultName(projects().size() + 1) : name.trim(), crs);
+        curId = id; prefs.edit().putString("cur", id).apply(); load(); return id;
+    }
+    public void rename(String id, String name) {
+        if (name.trim().isEmpty()) return;
+        if (id.equals(curId)) { cur.name = name.trim(); save(); return; }
+        try { JSONObject o = new JSONObject(read(file(id))); o.put("name", name.trim()); write(file(id), o.toString()); } catch (Exception ignored) { }
+    }
+    public String duplicate(String id, String name) {
+        if (id.equals(curId)) save();
+        String nid = "p" + System.currentTimeMillis(); while (file(nid).exists()) nid += "x";
+        try { JSONObject o = new JSONObject(read(file(id))); o.put("name", name).put("modified", System.currentTimeMillis()); write(file(nid), o.toString()); return nid; } catch (Exception e) { return null; }
+    }
+    /** Deletes a project. If it was the open one, opens another, or a fresh empty one when none is left. */
+    public void delete(String id) {
+        file(id).delete(); draft(id).delete();
+        if (!id.equals(curId)) return;
+        List<Proj> all = projects();
+        curId = all.isEmpty() ? createFile(defaultName(1), prefs.getString("crs", "UTM:38")) : all.get(0).id;
+        prefs.edit().putString("cur", curId).apply(); load();
+    }
+    public void setCrs(String key) { cur.crs = key; prefs.edit().putString("crs", key).apply(); save(); }
 
     public String csv() {
         StringBuilder sb = new StringBuilder("name,easting,northing,elevation,crs\n");
@@ -87,5 +257,5 @@ public final class Store {
     public String theme() { return prefs.getString("theme", "system"); }
     public String mapStyle() { return prefs.getString("map", "street"); }
     public float tolerance() { return prefs.getFloat("tol", 0.5f); }
-    public String crsKey() { return prefs.getString("crs", "UTM:38"); }
+    public String crsKey() { return cur != null ? cur.crs : prefs.getString("crs", "UTM:38"); }
 }

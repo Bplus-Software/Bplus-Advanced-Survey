@@ -1,3 +1,4 @@
+// Survey Navigator - GPLv3-or-later. See LICENSE.
 package com.bplus.surveynavigator;
 
 import android.content.Context;
@@ -35,6 +36,23 @@ public final class Icon extends View {
         P.put("upd", "M21 12 A9 9 0 1 1 18 5.3 L21 8 M21 3V8H16");
         P.put("check", "M5 12 L10 17 L19 7");
         P.put("x", "M6 6 L18 18 M18 6 L6 18");
+        P.put("folder", "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z");
+        P.put("more", "M12 4.2a1.4 1.4 0 1 0 0.01 0 M12 10.6a1.4 1.4 0 1 0 0.01 0 M12 17a1.4 1.4 0 1 0 0.01 0");
+        P.put("sel", "M5 3 L19 11 L13 13 L17 20 L14 21 L10 14 L5 18 Z");
+        P.put("line", "M4 18 L9 8 L15 15 L20 5 " + c(4, 18, 1.6) + c(9, 8, 1.6) + c(15, 15, 1.6) + c(20, 5, 1.6));
+        P.put("poly", "M5 8 L15 4 L20 13 L12 20 L5 15 Z " + c(5, 8, 1.6) + c(15, 4, 1.6) + c(20, 13, 1.6) + c(12, 20, 1.6) + c(5, 15, 1.6));
+        P.put("undo", "M9 14 L4 9 L9 4 M4 9 H14 A6 6 0 0 1 14 21 H9");
+        P.put("redo", "M15 14 L20 9 L15 4 M20 9 H10 A6 6 0 0 0 10 21 H15");
+        P.put("magnet", "M6 3V12 A6 6 0 0 0 18 12 V3 H14 V12 A2 2 0 0 1 10 12 V3 Z M6 7 H10 M14 7 H18");
+        P.put("text", "M5 6 V4 H19 V6 M12 4 V20 M9 20 H15");
+        P.put("edit", "M4 20 H8 L19 9 L15 5 L4 16 Z M13 7 L17 11");
+        P.put("copy", "M9 9 H20 V20 H9 Z M5 15 V4 H16");
+        P.put("rot", "M20 12 A8 8 0 1 1 17.7 6.3 M20 4 V9 H15");
+        P.put("scale", "M4 20 L20 4 M4 14 V20 H10 M14 4 H20 V10");
+        P.put("cad", "M3 4 H21 V9 H3 Z M3 11 H21 V16 H3 Z M3 18 H14 V21 H3 Z");
+        P.put("eye", "M2 12 C5 6 9 5 12 5 C15 5 19 6 22 12 C19 18 15 19 12 19 C9 19 5 18 2 12 Z " + c(12, 12, 3));
+        P.put("eyeoff", "M2 12 C5 6 9 5 12 5 C15 5 19 6 22 12 C19 18 15 19 12 19 C9 19 5 18 2 12 Z M4 4 L20 20");
+        P.put("vert", c(12, 12, 3) + "M12 2 V6 M12 18 V22 M2 12 H6 M18 12 H22");
         P.put("trash", "M4 7H20 M9 7V4H15V7 M6 7 L7 20H17L18 7");
     }
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
