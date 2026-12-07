@@ -6,7 +6,7 @@ import java.util.List;
 
 /** Delimited text (txt, csv) to points with a user-chosen column mapping. Pure Java. */
 public final class PointsImport {
-    public static final int IGNORE = 0, NAME = 1, EAST = 2, NORTH = 3, HEIGHT = 4;
+    public static final int IGNORE = 0, NAME = 1, EAST = 2, NORTH = 3, HEIGHT = 4, CODE = 5;
     public static final double FOOT = 0.3048;   // international foot, metres
 
     public final List<String[]> rows = new ArrayList<>();
@@ -70,6 +70,7 @@ public final class PointsImport {
                 else if (s.equals("e") || s.equals("east") || s.equals("easting") || s.equals("x")) g[i] = EAST;
                 else if (s.equals("n") || s.equals("north") || s.equals("northing") || s.equals("y")) g[i] = NORTH;
                 else if (s.equals("z") || s.equals("h") || s.equals("height") || s.equals("elev") || s.equals("elevation")) g[i] = HEIGHT;
+                else if (s.equals("code") || s.equals("codes") || s.equals("desc") || s.equals("description") || s.equals("d")) g[i] = CODE;
             }
             int known = 0; for (int v : g) if (v != IGNORE) known++;
             if (known >= 2) r = g;
@@ -82,9 +83,9 @@ public final class PointsImport {
     /** unitFactor converts the file's unit to metres (1 for metres, FOOT for feet). Height is scaled the same way. */
     public Result build(double unitFactor) {
         Result out = new Result();
-        int ci = -1, ni = -1, ei = -1, hi = -1;
+        int ci = -1, ni = -1, ei = -1, hi = -1, ki = -1;
         for (int i = 0; i < roles.length; i++) {
-            if (roles[i] == NAME) ci = i; else if (roles[i] == EAST) ei = i; else if (roles[i] == NORTH) ni = i; else if (roles[i] == HEIGHT) hi = i;
+            if (roles[i] == NAME) ci = i; else if (roles[i] == EAST) ei = i; else if (roles[i] == NORTH) ni = i; else if (roles[i] == HEIGHT) hi = i; else if (roles[i] == CODE) ki = i;
         }
         if (ei < 0 || ni < 0) return out;
         for (int r = header ? 1 : 0; r < rows.size(); r++) {
@@ -92,7 +93,9 @@ public final class PointsImport {
             if (c.length <= Math.max(ei, ni) || !isNum(c[ei]) || !isNum(c[ni])) { out.skipped++; continue; }
             String name = ci >= 0 && ci < c.length && !c[ci].isEmpty() ? c[ci] : "P" + (out.points.size() + 1);
             double h = hi >= 0 && hi < c.length && isNum(c[hi]) ? Double.parseDouble(c[hi]) * unitFactor : 0;
-            out.points.add(new Importer.Pt(name, Double.parseDouble(c[ei]) * unitFactor, Double.parseDouble(c[ni]) * unitFactor, h));
+            Importer.Pt pt = new Importer.Pt(name, Double.parseDouble(c[ei]) * unitFactor, Double.parseDouble(c[ni]) * unitFactor, h);
+            if (ki >= 0 && ki < c.length) pt.code = c[ki];
+            out.points.add(pt);
         }
         return out;
     }

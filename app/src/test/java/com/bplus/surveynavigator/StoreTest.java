@@ -41,6 +41,7 @@ public class StoreTest {
         assertTrue(s.points.get(0).reached);
         assertEquals("UTM:39", s.crsKey()); assertEquals("Project 1", s.projectName());
         assertEquals(1, s.projects().size());
+        assertEquals("", s.points.get(0).code);   // files without a code load with an empty one
         assertTrue(new File(c.getFilesDir(), "project.json.migrated").exists());
         assertFalse(new File(c.getFilesDir(), "project.json").exists());
         // second start does not duplicate
@@ -52,6 +53,16 @@ public class StoreTest {
         MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
         java.lang.reflect.Field f = MainActivity.class.getDeclaredField("store"); f.setAccessible(true);
         assertEquals(2, ((Store) f.get(a)).points.size());
+    }
+
+    @Test public void pointCodeSurvivesSaveAndReload() {
+        Context c = RuntimeEnvironment.getApplication();
+        c.getSharedPreferences("sn", 0).edit().putString("lang", "en").commit();
+        Store s = new Store(c);
+        Store.SPoint p = new Store.SPoint(); p.name = "P1"; p.e = 553000; p.n = 2734000; p.crs = "UTM:38"; p.code = "FEN";
+        s.points.add(p); s.save();
+        Store s2 = new Store(c);
+        assertEquals(1, s2.points.size()); assertEquals("FEN", s2.points.get(0).code);
     }
 
     @Test public void freshInstallHasOneEmptyProject() {

@@ -12,7 +12,7 @@ import java.util.List;
 
 public final class Store {
     public static final class SPoint {
-        public String name; public double e, n, z; public String crs; public boolean reached; public String layer = "";
+        public String name; public double e, n, z; public String crs; public boolean reached; public String layer = ""; public String code = "";
         public double[] latLon() { return Crs.fromKey(crs).toLatLon(e, n); }
     }
     public static final class SLine {
@@ -150,7 +150,7 @@ public final class Store {
             for (int i = 0; pa != null && i < pa.length(); i++) {
                 JSONObject j = pa.getJSONObject(i); SPoint p = new SPoint();
                 p.name = j.getString("name"); p.e = j.getDouble("e"); p.n = j.getDouble("n"); p.z = j.optDouble("z", 0);
-                p.crs = j.optString("crs", "GEO"); p.reached = j.optBoolean("reached"); p.layer = j.optString("layer", "");
+                p.crs = j.optString("crs", "GEO"); p.reached = j.optBoolean("reached"); p.layer = j.optString("layer", ""); p.code = j.optString("code", "");
                 points.add(p);
             }
             JSONArray la = o.optJSONArray("lines");
@@ -177,7 +177,7 @@ public final class Store {
         JSONArray pa = new JSONArray();
         for (SPoint p : points) {
             JSONObject j = new JSONObject();
-            j.put("name", p.name).put("e", p.e).put("n", p.n).put("z", p.z).put("crs", p.crs).put("reached", p.reached).put("layer", p.layer == null ? "" : p.layer);
+            j.put("name", p.name).put("e", p.e).put("n", p.n).put("z", p.z).put("crs", p.crs).put("reached", p.reached).put("layer", p.layer == null ? "" : p.layer).put("code", p.code == null ? "" : p.code);
             pa.put(j);
         }
         JSONArray la = new JSONArray();

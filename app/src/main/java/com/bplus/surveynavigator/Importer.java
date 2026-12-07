@@ -6,7 +6,7 @@ import java.util.*;
 /** Parsers for CSV/TXT, KML and DXF. Pure Java so they can be unit tested. */
 public final class Importer {
     public static final class Pt {
-        public String name; public double e, n, z; public String layer = "";
+        public String name; public double e, n, z; public String layer = ""; public String code = "";
         public Pt(String name, double e, double n, double z) { this.name = name; this.e = e; this.n = n; this.z = z; }
     }
     public static final class Line {
@@ -242,6 +242,94 @@ public final class Importer {
     public static boolean looksBinaryDxf(byte[] head) {
         String s = new String(head, 0, Math.min(head.length, 22), java.nio.charset.StandardCharsets.ISO_8859_1);
         return s.startsWith("AutoCAD Binary DXF");
+    }
+
+
+    /** True when the text looks like Leica GSI (words like 11000+00000001 or *11000+...). */
+    public static boolean looksLikeGsi(String text) {
+        for (String raw : text.split("\\r?\\n")) {
+            String l = raw.trim();
+            if (l.isEmpty()) continue;
+            String[] w = l.split("\\s+");
+            if (w.length < 2) return false;
+            String f = w[0].startsWith("*") ? w[0].substring(1) : w[0];
+            return f.matches("[0-9]{4}[-+][0-9.]+") || f.matches("[0-9]{2}[0-9A-Za-z]{2}[-+][0-9.]+");
+        }
+        return false;
+    }
+
+    /** True when the text looks like SDR (00NM / 08NM records). */
+    public static boolean looksLikeSdr(String text) {
+        for (String raw : text.split("\\r?\\n")) {
+            String l = raw.trim();
+            if (l.isEmpty()) continue;
+            return l.startsWith("00NM") || l.startsWith("08NM") || l.startsWith("06NM") || l.startsWith("01NM");
+        }
+        return false;
+    }
+
+    private static double gsiVal(String w) {
+        try {
+            int i = w.indexOf('+'); if (i < 0) i = w.indexOf('-');
+            if (i < 0) return Double.NaN;
+            String d = w.substring(i + 1);
+            double v = Double.parseDouble(d) * (w.charAt(i) == '-' ? -1 : 1);
+            // GSI distances are usually integer millimetres (or 0.1 mm); a decimal point means metres
+            if (d.indexOf('.') < 0 && Math.abs(v) >= 100000) v /= 1000.0;
+            return v;
+        } catch (Exception e) { return Double.NaN; }
+    }
+
+    /** Leica GSI (8 or 16): word index 11 point number, 81 easting, 82 northing, 83 height. */
+    public static Result parseGsi(String text) {
+        Result r = new Result();
+        for (String raw : text.split("\\r?\\n")) {
+            String l = raw.trim();
+            if (l.isEmpty()) continue;
+            String name = null; double e = Double.NaN, n = Double.NaN, z = 0; boolean hz = false;
+            for (String w0 : l.split("\\s+")) {
+                String w = w0.startsWith("*") ? w0.substring(1) : w0;
+                if (w.length() < 6) continue;
+                String wi = w.substring(0, 2);
+                if (wi.equals("11")) { double v = gsiVal(w); if (!Double.isNaN(v)) name = String.valueOf((long) v); }
+                else if (wi.equals("81")) e = gsiVal(w);
+                else if (wi.equals("82")) n = gsiVal(w);
+                else if (wi.equals("83")) { z = gsiVal(w); hz = true; }
+            }
+            if (Double.isNaN(e) || Double.isNaN(n)) { r.skipped++; continue; }
+            r.points.add(new Pt(name == null ? "P" + (r.points.size() + 1) : name, e, n, hz ? z : 0));
+        }
+        return r;
+    }
+
+    /** SDR33: 08NM point records, 16-character fields in N, E, Z order (whitespace-separated files also work). */
+    public static Result parseSdr(String text) {
+        Result r = new Result();
+        for (String raw : text.split("\\r?\\n")) {
+            String l = raw.replace("\\r", "");
+            if (l.trim().isEmpty()) continue;
+            if (!l.startsWith("08")) continue;
+            String name = null; double n = Double.NaN, e = Double.NaN, z = 0;
+            String code = "";
+            if (l.length() >= 68 && l.startsWith("08NM")) {
+                name = l.substring(4, 20).trim();
+                try { n = Double.parseDouble(l.substring(20, 36).trim()); } catch (Exception ex) { }
+                try { e = Double.parseDouble(l.substring(36, 52).trim()); } catch (Exception ex) { }
+                try { z = Double.parseDouble(l.substring(52, 68).trim()); } catch (Exception ex) { }
+                if (l.length() > 68) code = l.substring(68).trim();
+            } else {
+                String[] c = l.trim().split("\\s+");
+                // 08NM id N E Z [code]  (id may be stuck to the record code)
+                if (c.length >= 5) {
+                    name = c[1];
+                    try { n = Double.parseDouble(c[2]); e = Double.parseDouble(c[3]); z = Double.parseDouble(c[4]); } catch (Exception ex) { }
+                    if (c.length >= 6) code = c[5];
+                }
+            }
+            if (name == null || name.isEmpty() || Double.isNaN(e) || Double.isNaN(n)) { if (l.startsWith("08")) r.skipped++; continue; }
+            Pt pt = new Pt(name, e, n, z); pt.code = code; r.points.add(pt);
+        }
+        return r;
     }
 
     public static boolean looksLikeDwg(byte[] head) {

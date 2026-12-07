@@ -39,7 +39,7 @@ public class CadUiTest {
         save(b, name);
     }
     private TextView find(View v, String text) {
-        if (v instanceof TextView && ((TextView) v).getText().toString().equals(text)) return (TextView) v;
+        if (v instanceof TextView && v.isShown() && ((TextView) v).getText().toString().equals(text)) return (TextView) v;
         if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) { TextView t = find(((ViewGroup) v).getChildAt(i), text); if (t != null) return t; }
         return null;
     }
@@ -70,6 +70,22 @@ public class CadUiTest {
         assertEquals("DRAW", s.lines.get(1).layer);
         shot(a, pre + "3shape_card");
         a.cad.editSheet(); shotDialog(a, pre + "4edit_sheet", true); ShadowDialog.getLatestDialog().dismiss();
+        // vertex edit (approved Dec 8 flow): numbered handles, hit test, insert midpoint, delete guard, done
+        at(a, s, 553040, 2734035);
+        a.cad.selKind = 1; a.cad.selIdx = 1; a.cad.editAction("vert", s.lines.get(1));
+        assertEquals(CadUi.VERTEX, a.cad.mode);
+        shot(a, pre + "12vertex");
+        Store.SLine vl = s.lines.get(1);
+        double[] v0 = Crs.fromKey("UTM:38").toLatLon(vl.pts.get(0)[0], vl.pts.get(0)[1]);
+        android.graphics.Point px = new android.graphics.Point(); a.map.getProjection().toPixels(new GeoPoint(v0[0], v0[1]), px);
+        assertEquals(0, a.cad.hitVertex(vl, px.x, px.y));
+        assertEquals(-1, a.cad.hitVertex(vl, px.x + 800, px.y + 800));
+        TextView ins = find(a.getWindow().getDecorView(), lang.equals("ar") ? "إدراج بعده" : "Insert after"); assertNotNull(ins);
+        ins.performClick(); assertEquals(4, vl.pts.size());
+        TextView delV = find(a.getWindow().getDecorView(), lang.equals("ar") ? "حذف" : "Delete"); assertNotNull(delV);
+        delV.performClick(); delV.performClick(); assertEquals(2, vl.pts.size()); delV.performClick(); assertEquals(2, vl.pts.size());
+        TextView doneV = find(a.getWindow().getDecorView(), lang.equals("ar") ? "تم" : "Done"); assertNotNull(doneV);
+        doneV.performClick(); assertEquals(CadUi.SELECT, a.cad.mode);
         // AREA
         a.cad.setMode(CadUi.AREA);
         double[][] w = {{553010, 2734020}, {553055, 2734020}, {553055, 2734058}, {553012, 2734055}};

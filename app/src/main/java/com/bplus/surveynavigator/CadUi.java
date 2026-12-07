@@ -30,7 +30,7 @@ final class CadUi {
     private final List<double[]> draft = new ArrayList<>();
     private boolean snapOn = true, measured = false; private int areaUnit = 0;
     private double[] snapTo; private String snapLabel;
-    int selKind = 0, selIdx = -1; private int vIdx = 0;
+    int selKind = 0, selIdx = -1; private int vIdx = 0; private boolean vDrag, vUndo;
     private LinearLayout bar, card; private View cross; private final List<LinearLayout> toolBtns = new ArrayList<>();
     private FrameLayout undoB, redoB;
     private DraftOverlay overlay;
@@ -143,9 +143,9 @@ final class CadUi {
     }
 
     void moved() {
-        if (!drawing() || map.getWidth() == 0) { if (snapTo != null) { snapTo = null; } if (cross != null) cross.setVisibility(drawing() ? View.VISIBLE : View.GONE); return; }
+        if (!drawing() || map.getWidth() == 0) { if (snapTo != null) { snapTo = null; } if (cross != null) cross.setVisibility(drawing() && mode != VERTEX ? View.VISIBLE : View.GONE); return; }
         snapTo = null; snapLabel = null;
-        if (snapOn) {
+        if (snapOn && mode != VERTEX) {
             Projection pr = map.getProjection(); float cx = map.getWidth() / 2f, cy = map.getHeight() / 2f; double best = ui.dp(24); Point t = new Point();
             for (int i = 0; i < store.points.size(); i++) {
                 Store.SPoint p = store.points.get(i); if (store.hidden.contains(layerOf(p))) continue;
@@ -165,7 +165,7 @@ final class CadUi {
                 if (d < best) { best = d; snapTo = q; snapLabel = ui.t("vertex", "رأس"); }
             }
         }
-        cross.setVisibility(View.VISIBLE); cross.invalidate();
+        cross.setVisibility(mode == VERTEX ? View.GONE : View.VISIBLE); cross.invalidate();
         if (card != null && card.getVisibility() == View.VISIBLE) refreshCard();
         map.invalidate();
     }
@@ -243,6 +243,20 @@ final class CadUi {
         card.addView(r);
     }
 
+    /** Tap-to-connect (Settings): add a stored point to the draft, or a free vertex at the tapped spot. */
+    void tapPoint(int storeIdx) {
+        if (storeIdx < 0 || storeIdx >= store.points.size()) return;
+        double[] q = store.points.get(storeIdx).latLon();
+        if (!draft.isEmpty()) { double[] l = draft.get(draft.size() - 1); if (Geo.length(Arrays.asList(l, q), false) < 0.01) return; }
+        draft.add(q); snapTo = q; snapLabel = store.points.get(storeIdx).name;
+        refreshCard(); map.invalidate();
+    }
+    void tapFree(double lat, double lon) {
+        double[] q = {lat, lon};
+        if (!draft.isEmpty()) { double[] l = draft.get(draft.size() - 1); if (Geo.length(Arrays.asList(l, q), false) < 0.01) return; }
+        draft.add(q); refreshCard(); map.invalidate();
+    }
+
     void addVertex() {
         double[] t = target().clone();
         if (!draft.isEmpty()) { double[] l = draft.get(draft.size() - 1); if (Geo.length(Arrays.asList(l, t), false) < 0.01) return; }
@@ -276,6 +290,10 @@ final class CadUi {
     // ------------------------------------------------------------ select
     boolean pick(MotionEvent e) {
         if (mode != SELECT && mode != VERTEX) return false;
+        if (mode == VERTEX && selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) {
+            int hit = hitVertex(store.lines.get(selIdx), e.getX(), e.getY());
+            if (hit >= 0) { vIdx = hit; refreshCard(); map.invalidate(); return true; }
+        }
         Projection pr = map.getProjection(); Point p0 = new Point(), p1 = new Point(); double best = ui.dp(28); int bk = 0, bi = -1;
         for (int i = 0; i < store.lines.size(); i++) {
             Store.SLine l = store.lines.get(i); if (store.hidden.contains(l.layer == null ? "" : l.layer)) continue;
@@ -292,6 +310,13 @@ final class CadUi {
         if (bk == 0) { if (selKind != 0) { clearSel(); return true; } return false; }
         mode = SELECT; selKind = bk; selIdx = bi; a.deselectPoint(); refreshBar(); refreshCard(); map.invalidate(); return true;
     }
+    /** Nearest vertex handle of the shape to a screen point, or -1. Handles are the tappable circles of vertex edit mode. */
+    int hitVertex(Store.SLine l, float x, float y) {
+        Projection pr = map.getProjection(); Point p0 = new Point(); int best = -1; double bd = ui.dp(22);
+        for (int i = 0; i < l.pts.size(); i++) { double[] q = ll(l, i); pr.toPixels(new GeoPoint(q[0], q[1]), p0); double d = Math.hypot(x - p0.x, y - p0.y); if (d < bd) { bd = d; best = i; } }
+        return best;
+    }
+
     private static double distPx(double px, double py, double ax, double ay, double bx, double by) {
         double dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy, t = l2 == 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2));
         return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
@@ -356,7 +381,7 @@ final class CadUi {
         h[0] = a.sheet(ui.t("Edit shape", "تعديل الشكل"), null, b, null, null);
     }
 
-    private void editAction(String act, Store.SLine l) {
+    void editAction(String act, Store.SLine l) {
         switch (act) {
             case "move": case "copy": {
                 LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
@@ -390,23 +415,22 @@ final class CadUi {
 
     private void focusVertex() { if (selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) { Store.SLine l = store.lines.get(selIdx); double[] q = ll(l, vIdx); map.getController().animateTo(new GeoPoint(q[0], q[1])); } }
 
+    /** Vertex edit card: tap a numbered handle to select, drag it to move (approved mockup, Dec 8). */
     private void vertexCard() {
         if (selKind != 1 || selIdx < 0 || selIdx >= store.lines.size()) { mode = SELECT; refreshBar(); card.setVisibility(View.GONE); return; }
-        Store.SLine l = store.lines.get(selIdx); card.setVisibility(View.VISIBLE); int n = l.pts.size(); if (vIdx >= n) vIdx = n - 1;
-        LinearLayout h = ui.hbox();
-        h.addView(a.fab(ui.ar ? "next" : "prev", false, 36, v -> { vIdx = (vIdx + n - 1) % n; focusVertex(); moved(); refreshCard(); map.invalidate(); }), new LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)));
-        TextView tt = t(ui.t("Vertex ", "الرأس ") + (vIdx + 1) + " / " + n, 15, ui.text, true); tt.setGravity(Gravity.CENTER); tt.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); h.addView(tt, new LinearLayout.LayoutParams(0, -2, 1f));
-        h.addView(a.fab(ui.ar ? "prev" : "next", false, 36, v -> { vIdx = (vIdx + 1) % n; focusVertex(); moved(); refreshCard(); map.invalidate(); }), new LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)));
-        h.addView(a.fab("check", true, 36, v -> { mode = SELECT; refreshBar(); moved(); refreshCard(); map.invalidate(); }), ui.lp(ui.dp(36), ui.dp(36), 10, 0, 0, 0));
-        card.addView(h);
-        if (snapTo != null) card.addView(t(ui.t("Snap: ", "التقاط: ") + snapLabel, 12, 0xFF2F9E44, true), ui.lp(-2, -2, 0, 6, 0, 0));
-        else card.addView(t(ui.t("Move the map so the cross is where the vertex should go", "حرّك الخريطة ليكون التقاطع حيث يجب أن يكون الرأس"), 12, ui.sub, false), ui.lp(-2, -2, 0, 6, 0, 0));
+        final Store.SLine l = store.lines.get(selIdx); card.setVisibility(View.VISIBLE); final int n = l.pts.size(); if (vIdx >= n) vIdx = n - 1; if (vIdx < 0) vIdx = 0;
+        card.addView(t((l.closed ? ui.t("Edit area", "تعديل المضلع") : ui.t("Edit line", "تعديل الخط")) + ui.t(" · Vertex ", " · رأس ") + (vIdx + 1) + ui.t(" of ", " من ") + n, 15, ui.text, true));
+        double[] q = ll(l, vIdx); Crs vc = Crs.fromKey(store.crsKey()); double[] en = vc.fromLatLon(q[0], q[1]);
+        String coords = vc.geographic ? String.format(java.util.Locale.US, "%.6f, %.6f", en[1], en[0]) : String.format(java.util.Locale.US, "E %.3f · N %.3f", en[0], en[1]);
+        TextView cs = t(coords, 12, ui.sub, false); cs.setTextDirection(View.TEXT_DIRECTION_LTR); card.addView(cs, ui.lp(-2, -2, 0, 2, 0, 0));
+        card.addView(t(ui.t("Tap a handle to select it. Drag the selected handle to move it.", "المس مقبضًا لاختياره. اسحب المقبض المحدد لتحريكه."), 12, ui.sub, false), ui.lp(-2, -2, 0, 6, 0, 0));
         LinearLayout r = ui.hbox();
-        Button m = btn(ui.t("Move here", "انقل هنا"), true, v -> { store.pushUndo(); List<double[]> p = lls(l); p.set(vIdx, target().clone()); writeBack(l, p); store.edited(); changed(); }); m.setTextSize(13);
-        Button i = btn(ui.t("Insert after", "إدراج بعده"), false, v -> { store.pushUndo(); List<double[]> p = lls(l); p.add(vIdx + 1, target().clone()); writeBack(l, p); vIdx++; store.edited(); changed(); }); i.setTextSize(13);
-        Button d = btn(ui.t("Delete", "حذف"), false, v -> { int min = l.closed ? 3 : 2; if (l.pts.size() <= min) { Toast.makeText(a, ui.t("Shape needs at least ", "الشكل يحتاج ") + min + ui.t(" vertices", " رؤوس على الأقل"), Toast.LENGTH_SHORT).show(); return; } store.pushUndo(); l.pts.remove(vIdx); if (vIdx >= l.pts.size()) vIdx = l.pts.size() - 1; store.edited(); changed(); }); d.setTextSize(13); d.setTextColor(0xFFD64545);
-        r.addView(m, new LinearLayout.LayoutParams(0, ui.dp(46), 1f)); r.addView(i, ui.lp(0, ui.dp(46), 6, 0, 0, 0)); r.addView(d, ui.lp(0, ui.dp(46), 6, 0, 0, 0));
-        ((LinearLayout.LayoutParams) i.getLayoutParams()).weight = 1; ((LinearLayout.LayoutParams) d.getLayoutParams()).weight = 0.8f;
+        Button d = btn(ui.t("Delete", "حذف"), true, v -> { int min = l.closed ? 3 : 2; if (l.pts.size() <= min) { Toast.makeText(a, ui.t("Shape needs at least ", "الشكل يحتاج ") + min + ui.t(" vertices", " رؤوس على الأقل"), Toast.LENGTH_SHORT).show(); return; } store.pushUndo(); l.pts.remove(vIdx); if (vIdx >= l.pts.size()) vIdx = l.pts.size() - 1; store.edited(); changed(); }); d.setTextSize(13); d.setBackground(ui.round(0xFFD64545, 12));
+        Button i = btn(ui.t("Insert after", "إدراج بعده"), false, v -> { store.pushUndo(); double[] cur = l.pts.get(vIdx), nxt = l.pts.get(vIdx + 1); l.pts.add(vIdx + 1, new double[]{(cur[0] + nxt[0]) / 2, (cur[1] + nxt[1]) / 2}); vIdx++; store.edited(); changed(); }); i.setTextSize(13);
+        Button ok = btn(ui.t("Done", "تم"), true, v -> { mode = SELECT; refreshBar(); moved(); refreshCard(); map.invalidate(); }); ok.setTextSize(13);
+        boolean canAfter = l.closed || vIdx < l.pts.size() - 1; i.setEnabled(canAfter); i.setAlpha(canAfter ? 1f : 0.4f);
+        r.addView(d, new LinearLayout.LayoutParams(0, ui.dp(46), 1f)); r.addView(i, ui.lp(0, ui.dp(46), 6, 0, 0, 0)); r.addView(ok, ui.lp(0, ui.dp(46), 6, 0, 0, 0));
+        ((LinearLayout.LayoutParams) i.getLayoutParams()).weight = 1; ((LinearLayout.LayoutParams) ok.getLayoutParams()).weight = 1;
         card.addView(r, ui.lp(-1, -2, 0, 8, 0, 0));
     }
 
@@ -517,6 +541,45 @@ final class CadUi {
                     if (Math.hypot(t1.x - t0.x, t1.y - t0.y) > 90) label(c, (t0.x + t1.x) / 2f, (t0.y + t1.y) / 2f, Geo.fmt(Geo.segment(p, i)) + (ui.ar ? " م" : " m")); }
             }
         }
+        /** Numbered vertex handles for edit mode: white with an accent ring, the selected one filled. */
+        void handles(Canvas c, Projection pr, Store.SLine l) {
+            Paint ring = new Paint(pillS); ring.setStrokeWidth(ui.dp(1.8f));
+            Paint num = new Paint(tx); num.setTextSize(ui.dp(11)); num.setTextAlign(Paint.Align.CENTER); num.setColor(0xFF4C88C8);
+            Paint numW = new Paint(num); numW.setColor(Color.WHITE);
+            for (int i = 0; i < l.pts.size(); i++) {
+                double[] q = ll(l, i); pr.toPixels(new GeoPoint(q[0], q[1]), t0); boolean selV = i == vIdx; float rr = ui.dp(selV ? 15 : 12);
+                dot.setStyle(Paint.Style.FILL); dot.setColor(selV ? 0xFF4C88C8 : Color.WHITE);
+                c.drawCircle(t0.x, t0.y, rr, dot); c.drawCircle(t0.x, t0.y, rr, ring);
+                c.drawText(String.valueOf(i + 1), t0.x, t0.y + ui.dp(4), selV ? numW : num);
+            }
+        }
+        /** Drag a vertex handle to move it. One undo step covers the whole drag. */
+        @Override public boolean onTouchEvent(MotionEvent e, MapView mv) {
+            if (mode == VERTEX && selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) {
+                Store.SLine l = store.lines.get(selIdx);
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN: {
+                        int hit = hitVertex(l, e.getX(), e.getY());
+                        if (hit >= 0) { vDrag = true; vUndo = false; if (hit != vIdx) { vIdx = hit; refreshCard(); } mv.invalidate(); return true; }
+                        break;
+                    }
+                    case MotionEvent.ACTION_MOVE:
+                        if (vDrag) {
+                            if (!vUndo) { store.pushUndo(); vUndo = true; }
+                            GeoPoint g = (GeoPoint) mv.getProjection().fromPixels((int) e.getX(), (int) e.getY());
+                            double[] en = Crs.fromKey(l.crs).fromLatLon(g.getLatitude(), g.getLongitude());
+                            double[] pt = l.pts.get(vIdx); pt[0] = en[0]; pt[1] = en[1];
+                            mv.invalidate(); return true;
+                        }
+                        break;
+                    case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL:
+                        if (vDrag) { vDrag = false; if (vUndo) { store.edited(); changed(); } else { refreshCard(); mv.invalidate(); } return true; }
+                        break;
+                    default: break;
+                }
+            }
+            return super.onTouchEvent(e, mv);
+        }
         @Override public void draw(Canvas c, MapView mv, boolean shadow) {
             if (shadow) return; Projection pr = mv.getProjection();
             // texts
@@ -526,8 +589,8 @@ final class CadUi {
                 if (mv.getZoomLevelDouble() < 14 && !s) continue;
                 tx.setColor(s ? ORANGE : 0xFF1B2733); c.drawText(x.text, t0.x + 6, t0.y, halo); c.drawText(x.text, t0.x + 6, t0.y, tx);
             }
-            if (selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) { Store.SLine l = store.lines.get(selIdx); draw(c, pr, lls(l), l.closed, ORANGE, true, true);
-                if (mode == VERTEX && vIdx < l.pts.size()) { double[] q = ll(l, vIdx); pr.toPixels(new GeoPoint(q[0], q[1]), t0); dot.setStyle(Paint.Style.STROKE); dot.setStrokeWidth(5); dot.setColor(0xFF4C88C8); c.drawCircle(t0.x, t0.y, 24, dot); } }
+            if (selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) { Store.SLine l = store.lines.get(selIdx); draw(c, pr, lls(l), l.closed, ORANGE, mode != VERTEX, true);
+                if (mode == VERTEX) handles(c, pr, l); }
             if (drawing() && mode != VERTEX && !draft.isEmpty()) {
                 List<double[]> p = new ArrayList<>(draft); boolean live = !measured; if (live) p.add(target());
                 draw(c, pr, p, mode == AREA, ORANGE, false, true);
