@@ -12,6 +12,7 @@ public class DwgReaderTest {
         assertEquals(2, o.lineCount); assertTrue(o.r.lines.get(1).closed); assertEquals(3, o.r.lines.get(1).pts.size());
         assertEquals(1, o.r.skipped);
     }
+    @Test public void skippedObjectsLine() { assertEquals(7, DwgReader.parse("V\t40\nS\t7\n").skippedObjects); }
     @Test public void errorLine() { assertEquals(2048, DwgReader.parse("E\t2048\n").error); }
 
     @Test public void textNamesPoints() {

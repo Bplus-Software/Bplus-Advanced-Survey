@@ -1,6 +1,6 @@
 /* Survey Navigator - GPLv3-or-later. Reads a DWG with LibreDWG and prints entities as text.
    Lines: "P\tlayer\tx\ty\tz", "L\tlayer\tx1\ty1\tx2\ty2", "W\tlayer\tclosed\tn\tx\ty ..." (lwpolyline).
-   First line: "V\t<dwg version number>"; also "T\tlayer\tx\ty\th\ttext" (TEXT, MTEXT, ATTRIB). Errors: "E\t<code>". */
+   First line: "V\t<dwg version number>"; also "S\tcount" (other entities not read; may include objects inside block definitions), "T\tlayer\tx\ty\th\ttext" (TEXT, MTEXT, ATTRIB). Errors: "E\t<code>". */
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,6 +31,7 @@ char *dwgtext(const char *path) {
   int err = dwg_read_file(path, &dwg);
   if (err >= DWG_ERR_CRITICAL || dwg.num_objects == 0) { put(&B, "E\t%d\n", err); return B.b; }
   put(&B, "V\t%d\n", (int)dwg.header.version);
+  unsigned skipped = 0;
   for (BITCODE_BL i = 0; i < dwg.num_objects; i++) {
     Dwg_Object *o = &dwg.object[i];
     if (o->supertype != DWG_SUPERTYPE_ENTITY || !o->tio.entity) continue;
@@ -49,9 +50,12 @@ char *dwgtext(const char *path) {
         put(&B, "T\t"); layer(&B, o); put(&B, "\t%.6f\t%.6f\t%.6f\t", t->ins_pt.x, t->ins_pt.y, t->height); txt(&B, (const char *)t->text_value); put(&B, "\n"); break; }
       case DWG_TYPE_MTEXT: { Dwg_Entity_MTEXT *t = o->tio.entity->tio.MTEXT; if (!t || !t->text) break;
         put(&B, "T\t"); layer(&B, o); put(&B, "\t%.6f\t%.6f\t%.6f\t", t->ins_pt.x, t->ins_pt.y, t->text_height); txt(&B, (const char *)t->text); put(&B, "\n"); break; }
-      default: break;
+      case DWG_TYPE_ENDBLK: case DWG_TYPE_BLOCK: case DWG_TYPE_SEQEND: case DWG_TYPE_ATTDEF: case DWG_TYPE_VIEWPORT:
+      case DWG_TYPE_VERTEX_2D: case DWG_TYPE_VERTEX_3D: case DWG_TYPE_VERTEX_MESH: case DWG_TYPE_VERTEX_PFACE: case DWG_TYPE_VERTEX_PFACE_FACE: break;
+      default: skipped++; break;
     }
   }
+  put(&B, "S\t%u\n", skipped);
   dwg_free(&dwg);
   return B.b;
 }

@@ -116,11 +116,23 @@ public final class Store {
     public String currentId() { return curId; }
     public String projectName() { return cur == null ? "" : cur.name; }
 
+    /** Called with "bad" (a project file could not be read; a copy was kept) or "save" (writing failed). May be called from any thread. */
+    public volatile java.util.function.Consumer<String> onProblem;
+    public volatile boolean badProject;
+    private void problem(String kind) { java.util.function.Consumer<String> c = onProblem; if (c != null) try { c.accept(kind); } catch (RuntimeException ignored) { } }
+
     private void load() {
         cur = new Proj(); cur.id = curId; cur.name = curId; cur.crs = prefs.getString("crs", "UTM:38");
         undo.clear(); redo.clear(); dirty = false;
         try { JSONObject o = new JSONObject(read(file(curId))); cur.name = o.optString("name", curId); cur.crs = o.optString("crs", cur.crs); cur.modified = o.optLong("modified"); apply(o); }
-        catch (Exception ignored) { apply(new JSONObject()); }
+        catch (Exception ex) {
+            File bad = file(curId);
+            if (bad.exists()) {   // unreadable file: keep a copy so the next save cannot destroy it
+                try { File keep = new File(bad.getPath() + ".bad-" + System.currentTimeMillis()); java.nio.file.Files.copy(bad.toPath(), keep.toPath()); } catch (Exception ignored) { }
+                badProject = true; problem("bad");
+            }
+            apply(new JSONObject());
+        }
         restoreDraft();
     }
 
@@ -184,13 +196,13 @@ public final class Store {
 
     /** Writes the project for good and clears the unsaved-edits draft. */
     public synchronized void save() {
-        try { cur.modified = System.currentTimeMillis(); write(file(curId), toJson().toString()); draft(curId).delete(); dirty = false; } catch (Exception ignored) { }
+        try { cur.modified = System.currentTimeMillis(); write(file(curId), toJson().toString()); draft(curId).delete(); dirty = false; } catch (Exception ex) { problem("save"); }
     }
 
     /** Records an edit: it is kept in a draft file (survives a crash) until save() or discard(). */
     public synchronized void edited() {
         dirty = true;
-        try { write(draft(curId), toJson().toString()); } catch (Exception ignored) { }
+        try { write(draft(curId), toJson().toString()); } catch (Exception ex) { problem("save"); }
     }
 
     /** For view-only changes such as layer visibility: saves normally unless edits are waiting. */
@@ -229,7 +241,7 @@ public final class Store {
     public void rename(String id, String name) {
         if (name.trim().isEmpty()) return;
         if (id.equals(curId)) { cur.name = name.trim(); save(); return; }
-        try { JSONObject o = new JSONObject(read(file(id))); o.put("name", name.trim()); write(file(id), o.toString()); } catch (Exception ignored) { }
+        try { JSONObject o = new JSONObject(read(file(id))); o.put("name", name.trim()); write(file(id), o.toString()); } catch (Exception ex) { problem("save"); }
     }
     public String duplicate(String id, String name) {
         if (id.equals(curId)) save();
