@@ -12,12 +12,14 @@ public class PointsImportTest {
         assertEquals(4, p.cols);
         assertEquals(PointsImport.NORTH, p.roles[1]);
         assertEquals(PointsImport.EAST, p.roles[2]);
+        assertEquals(PointsImport.CODE, p.roles[3]);
         PointsImport.Result r = p.build(1);
         assertEquals(2, r.points.size());
         assertEquals(1, r.skipped);
         assertEquals(672310.8, r.points.get(0).e, 1e-9);
         assertEquals(2734102.4, r.points.get(0).n, 1e-9);
         assertEquals("P2", r.points.get(1).name);
+        assertEquals("MH", r.points.get(0).code); assertEquals("CB", r.points.get(1).code);
     }
     @Test public void spacesTabsSemicolons() {
         assertEquals("\t", PointsImport.detectDelimiter("a\t1\t2\nb\t3\t4"));

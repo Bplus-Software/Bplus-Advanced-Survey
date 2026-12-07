@@ -54,7 +54,12 @@ public final class Updater {
 
     public static boolean busy() { return busy; }
 
-    public static void download(Activity a, UpdateRules.Offer o, Callback cb) {
+    /** Progress states: "downloading" with a percent, then "verifying". */
+    public interface Progress { void on(String state, int pct); }
+
+    public static void download(Activity a, UpdateRules.Offer o, Callback cb) { download(a, o, null, cb); }
+
+    public static void download(Activity a, UpdateRules.Offer o, Progress pr, Callback cb) {
         if (busy) { cb.done(false, "busy", null); return; }
         busy = true;
         new Thread(() -> {
@@ -73,10 +78,15 @@ public final class Updater {
                 int code = c.getResponseCode();
                 if (code != 200) throw new IOException("HTTP " + code);
                 MessageDigest md = MessageDigest.getInstance("SHA-256");
+                final long total = c.getContentLength(); final Progress pr2 = pr;
                 try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(part)) {
-                    byte[] b = new byte[32768]; int k;
-                    while ((k = in.read(b)) > 0) { md.update(b, 0, k); out.write(b, 0, k); }
+                    byte[] b = new byte[32768]; int k; long got = 0; int lastPct = -1;
+                    while ((k = in.read(b)) > 0) {
+                        md.update(b, 0, k); out.write(b, 0, k); got += k;
+                        if (pr2 != null && total > 0) { final int p = (int) (got * 100 / total); if (p != lastPct) { lastPct = p; a.runOnUiThread(() -> pr2.on("downloading", p)); } }
+                    }
                 }
+                if (pr2 != null) a.runOnUiThread(() -> pr2.on("verifying", 100));
                 StringBuilder hex = new StringBuilder();
                 for (byte x : md.digest()) hex.append(String.format("%02x", x));
                 if (!hex.toString().equals(want)) { part.delete(); throw new IOException("checksum mismatch"); }

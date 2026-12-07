@@ -95,7 +95,7 @@ public class CadTest {
         assertEquals("P\tCTRL\t553000.000\t2734000.000\t12.500", rows[0]);
         assertTrue(rows[1].startsWith("T\tNAMES\t") && rows[1].endsWith("\tP 1"));
         assertTrue(rows[2].startsWith("W\tB\t1\t3\t553000.000\t2734000.000\t553010.000"));
-        assertEquals("P\tCTRL\t553000.000\t2734000.000\t12.500\n", only);
+        assertEquals("P\tCTRL\t553000.000\t2734000.000\t12.500\nT\tNAMES\t553000.500\t2734000.500\t1.00\tP 1\n", only);   // name labels travel with points (approved 1.0.2 design)
     }
     @Test public void dxfTextNamesUseSameRuleAsDwg() {
         String dxf = "0\nSECTION\n2\nENTITIES\n"

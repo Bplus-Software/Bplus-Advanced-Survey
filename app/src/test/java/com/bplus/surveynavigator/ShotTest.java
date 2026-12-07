@@ -35,7 +35,9 @@ public class ShotTest {
           Bitmap b0 = Bitmap.createBitmap(1080, 2280, Bitmap.Config.ARGB_8888); v.draw(new Canvas(b0));
           try (FileOutputStream o = new FileOutputStream(new File(dir, pre + "empty.png"))) { b0.compress(Bitmap.CompressFormat.PNG, 100, o); } }
         String[][] d = {{"1","553000","2734000"},{"2","553060","2734010"},{"3","553070","2734070"},{"4","553005","2734060"}};
-        for (String[] r : d) { Store.SPoint p = new Store.SPoint(); p.name = "P" + r[0]; p.e = Double.parseDouble(r[1]); p.n = Double.parseDouble(r[2]); p.z = 600; p.crs = "UTM:38"; s.points.add(p); }
+        String[] codes = {"FEN", "TREE", "", "", ""};
+        int ci = 0;
+        for (String[] r : d) { Store.SPoint p = new Store.SPoint(); p.name = "P" + r[0]; p.e = Double.parseDouble(r[1]); p.n = Double.parseDouble(r[2]); p.z = 600; p.crs = "UTM:38"; p.code = codes[ci++ % codes.length]; s.points.add(p); }
         Method m = MainActivity.class.getDeclaredMethod("refreshAll"); m.setAccessible(true); m.invoke(a);
         Method st = MainActivity.class.getDeclaredMethod("showTab", int.class); st.setAccessible(true);
         Method sel = MainActivity.class.getDeclaredMethod("select", int.class); sel.setAccessible(true); sel.invoke(a, 2);

@@ -17,6 +17,9 @@ public final class Icon extends View {
         P.put("list", "M8 6H21 M8 12H21 M8 18H21 M3 6H3.01 M3 12H3.01 M3 18H3.01");
         P.put("nav", "M12 2 L19 21 L12 17 L5 21 Z");
         P.put("set", "M4 6H13 M17 6H20 M4 12H7 M11 12H20 M4 18H15 M19 18H20 " + c(15, 6, 2) + c(9, 12, 2) + c(17, 18, 2));
+        P.put("tools", "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z");
+        P.put("swap", "M7 7H19 M16 4 L19 7 L16 10 M17 17H5 M8 14 L5 17 L8 20");
+        P.put("trav", "M4 18 L9 8 L14 15 L20 4 "+c(4,18,1.6)+c(9,8,1.6)+c(14,15,1.6)+c(20,4,1.6));
         P.put("layers", "M12 3 L2 8 L12 13 L22 8 Z M2 13 L12 18 L22 13");
         P.put("loc", c(12, 12, 3) + c(12, 12, 8) + "M12 1V4 M12 20V23 M1 12H4 M20 12H23");
         P.put("plus", "M12 5V19 M5 12H19");
@@ -55,6 +58,10 @@ public final class Icon extends View {
         P.put("vert", c(12, 12, 3) + "M12 2 V6 M12 18 V22 M2 12 H6 M18 12 H22");
         P.put("image", "M4 4H20 a1 1 0 0 1 1 1 V19 a1 1 0 0 1 -1 1 H4 a1 1 0 0 1 -1 -1 V5 a1 1 0 0 1 1 -1 Z M3 16 L9 10 L14 15 M12 13 L16 9 L21 14 " + c(16, 8.5, 1.5));
         P.put("trash", "M4 7H20 M9 7V4H15V7 M6 7 L7 20H17L18 7");
+        P.put("pd_dot", c(12, 12, 1.7));
+        P.put("pd_xc", c(12, 12, 7) + "M7.05 7.05 L16.95 16.95 M16.95 7.05 L7.05 16.95");
+        P.put("pd_pc", c(12, 12, 7) + "M5 12H19 M12 5V19");
+        P.put("pd_cdot", c(12, 12, 7) + c(12, 12, 1.4));
     }
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Path path;

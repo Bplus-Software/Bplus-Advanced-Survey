@@ -11,22 +11,41 @@
 #include "dwg.h"
 #include "dwg_api.h"
 
+int dwgw_ascii_layers = 1;   /* layer names: ASCII only (non-ASCII would be written as \U+ escapes, which strict readers reject) */
+int dwgw_pdmode = -1;      /* AutoCAD point style (PDMODE); -1 leaves the default */
+double dwgw_pdsize = 0;    /* point size in drawing units (PDSIZE) */
+int dwgw_dxf = 0;          /* 1: write a versioned DXF instead of DWG */
 static void clean(char *s) { for (; *s; s++) if (strchr("<>/\\\":;?*|=`,", *s) || (unsigned char)*s < 32) *s = '_'; }
 
 static void setlayer(Dwg_Data *dwg, Dwg_Object *eo, const char *name) {
   char nm[256]; strncpy(nm, name, 255); nm[255] = 0; clean(nm);
+  if (dwgw_ascii_layers) {
+    int bad = 0, ok = 0;
+    for (char *p = nm; *p; p++) { unsigned char ch = (unsigned char)*p; if (ch >= 128) { *p = '_'; bad = 1; } else if (ch != '_' && ch != '$' && ch != '-' && ch != ' ' && !((ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z'))) *p = '_'; }
+    for (char *p = nm; *p; p++) if (*p != '_') ok = 1;
+    if (bad && !ok) { /* only non-ASCII: same input name must give the same layer */
+      unsigned h = 5381; for (const char *p = name; *p; p++) h = h * 33 + (unsigned char)*p;
+      snprintf(nm, sizeof nm, "LAYER_%05u", h % 100000u);
+    }
+    if (strlen(nm) > 31) nm[31] = 0;
+  }
   if (!nm[0] || !strcmp(nm, "0")) return;
   BITCODE_H h = dwg_find_tablehandle(dwg, nm, "LAYER");
   if (!h) { dwg_add_LAYER(dwg, nm); h = dwg_find_tablehandle(dwg, nm, "LAYER"); }
   if (h && eo && eo->tio.entity) eo->tio.entity->layer = dwg_add_handleref(dwg, 5, h->absolute_ref, NULL);
 }
 
-int dwgwrite(const char *path, const char *spec) {
-  Dwg_Data *dwg = dwg_new_Document(R_2000, 0, 0);
+int dwgwrite_v(const char *path, const char *spec, int ver);
+int dwgwrite(const char *path, const char *spec) { return dwgwrite_v(path, spec, R_2000); }
+int dwgwrite_v(const char *path, const char *spec, int ver) {
+  remove(path);   /* an old file left by a crash made the write fail with an IO error */
+  Dwg_Data *dwg = dwg_new_Document((Dwg_Version_Type)ver, 0, 0);
   if (!dwg) return 1;
   Dwg_Object *ms = dwg_model_space_object(dwg);
   if (!ms || !ms->tio.object) { dwg_free(dwg); free(dwg); return 2; }
   Dwg_Object_BLOCK_HEADER *hdr = ms->tio.object->tio.BLOCK_HEADER;
+  Dwg_Object **ents = NULL; unsigned nents = 0, capents = 0;
+  int entcolor = 0;   /* ACI for the entity just read: closed shapes red (1), open green (3) */
   char *copy = strdup(spec), *save = NULL;
   if (!copy) { dwg_free(dwg); free(dwg); return 3; }
   for (char *ln = strtok_r(copy, "\n", &save); ln; ln = strtok_r(NULL, "\n", &save)) {
@@ -40,13 +59,14 @@ int dwgwrite(const char *path, const char *spec) {
     } else if (tk[0][0] == 'L' && n >= 6) {
       dwg_point_3d a = { atof(tk[2]), atof(tk[3]), 0 }, b = { atof(tk[4]), atof(tk[5]), 0 };
       if (!dwg_add_LINE(hdr, &a, &b)) continue;
+      entcolor = 3;
     } else if (tk[0][0] == 'W' && n >= 4) {
       int k = atoi(tk[3]); if (k < 2 || n < 4 + 2 * k) continue;
       dwg_point_2d *pts = malloc(sizeof(dwg_point_2d) * k); if (!pts) continue;
       for (int i = 0; i < k; i++) { pts[i].x = atof(tk[4 + 2 * i]); pts[i].y = atof(tk[5 + 2 * i]); }
       Dwg_Entity_LWPOLYLINE *w = dwg_add_LWPOLYLINE(hdr, k, pts); free(pts);
       if (!w) continue;
-      if (atoi(tk[2])) w->flag |= 512;
+      if (atoi(tk[2])) { w->flag |= 512; entcolor = 1; } else entcolor = 3;
     } else if (tk[0][0] == 'T' && n >= 6) {
       dwg_point_3d p = { atof(tk[2]), atof(tk[3]), 0 };
       if (!dwg_add_TEXT(hdr, tk[5], &p, atof(tk[4]))) continue;
@@ -54,11 +74,26 @@ int dwgwrite(const char *path, const char *spec) {
     /* the entity just added is the last entity object; find it */
     for (BITCODE_BL i = dwg->num_objects; i > before; i--) {
       Dwg_Object *o = &dwg->object[i - 1];
-      if (o->supertype == DWG_SUPERTYPE_ENTITY && o->fixedtype != DWG_TYPE_SEQEND) { setlayer(dwg, o, tk[1]); break; }
+      if (o->supertype == DWG_SUPERTYPE_ENTITY && o->fixedtype != DWG_TYPE_SEQEND) {
+        setlayer(dwg, o, tk[1]);
+        if (entcolor && (o->fixedtype == DWG_TYPE_LINE || o->fixedtype == DWG_TYPE_LWPOLYLINE)) o->tio.entity->color.index = entcolor;
+        entcolor = 0;
+        if (nents == capents) { capents = capents ? capents * 2 : 64; Dwg_Object **ne = realloc(ents, capents * sizeof *ents); if (!ne) break; ents = ne; }
+        ents[nents++] = o; break; }
     }
   }
   free(copy);
-  int err = dwg_write_file(path, dwg);
+  /* LibreDWG marks some entities "nolinks" (previous/next = handle -/+ 1). A layer created between two entities
+     makes that wrong, and strict readers (DWG FastView) then fail with "Access file error". Write explicit links. */
+  for (unsigned i = 0; i < nents; i++) {
+    Dwg_Object_Entity *e = ents[i]->tio.entity;
+    e->nolinks = 0;
+    e->prev_entity = dwg_add_handleref(dwg, 4, i ? ents[i - 1]->handle.value : 0, ents[i]);
+    e->next_entity = dwg_add_handleref(dwg, 4, i + 1 < nents ? ents[i + 1]->handle.value : 0, ents[i]);
+  }
+  free(ents);
+  if (dwgw_pdmode >= 0) { dwg->header_vars.PDMODE = dwgw_pdmode; dwg->header_vars.PDSIZE = dwgw_pdsize; }
+  int err = dwgw_dxf ? dxf_write_file(path, dwg, 0) : dwg_write_file(path, dwg);
   dwg_free(dwg); free(dwg);
   return err >= DWG_ERR_CRITICAL ? err : 0;
 }
