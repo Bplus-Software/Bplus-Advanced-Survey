@@ -53,6 +53,7 @@ public final class Icon extends View {
         P.put("eye", "M2 12 C5 6 9 5 12 5 C15 5 19 6 22 12 C19 18 15 19 12 19 C9 19 5 18 2 12 Z " + c(12, 12, 3));
         P.put("eyeoff", "M2 12 C5 6 9 5 12 5 C15 5 19 6 22 12 C19 18 15 19 12 19 C9 19 5 18 2 12 Z M4 4 L20 20");
         P.put("vert", c(12, 12, 3) + "M12 2 V6 M12 18 V22 M2 12 H6 M18 12 H22");
+        P.put("image", "M4 4H20 a1 1 0 0 1 1 1 V19 a1 1 0 0 1 -1 1 H4 a1 1 0 0 1 -1 -1 V5 a1 1 0 0 1 1 -1 Z M3 16 L9 10 L14 15 M12 13 L16 9 L21 14 " + c(16, 8.5, 1.5));
         P.put("trash", "M4 7H20 M9 7V4H15V7 M6 7 L7 20H17L18 7");
     }
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);

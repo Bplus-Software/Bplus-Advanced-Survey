@@ -63,8 +63,24 @@ public final class Ui {
         b.setTextColor(filled ? onPrimary : primary);
         GradientDrawable g = round(filled ? primary : card, 12);
         if (!filled) g.setStroke(dp(2), primary);
-        b.setBackground(g); b.setPadding(dp(14), dp(10), dp(14), dp(10)); b.setStateListAnimator(null);
+        if (!filled) { android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{round(primary, 12), round(card, 10)}); ld.setLayerInset(1, dp(2), dp(2), dp(2), dp(2)); b.setBackground(ld); } else b.setBackground(g); b.setPadding(dp(14), dp(10), dp(14), dp(10)); b.setStateListAnimator(null); b.setElevation(0); b.setClipToOutline(false); b.setOutlineProvider(null);
         return b;
+    }
+
+    /** Dialog builder that follows the app theme (card background, readable text, accent buttons). */
+    public android.app.AlertDialog.Builder dlg(Context c) {
+        int th = dark ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert;
+        return new android.app.AlertDialog.Builder(c, th) {
+            @Override public android.app.AlertDialog show() {
+                android.app.AlertDialog d = super.show();
+                if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(round(card, 16));
+                int[] ids = {android.R.id.button1, android.R.id.button2, android.R.id.button3};
+                for (int id : ids) { Button b = d.getButton(id == android.R.id.button1 ? android.app.AlertDialog.BUTTON_POSITIVE : id == android.R.id.button2 ? android.app.AlertDialog.BUTTON_NEGATIVE : android.app.AlertDialog.BUTTON_NEUTRAL); if (b != null) { b.setTextColor(primary); b.setAllCaps(false); b.setTextSize(15); } }
+                TextView t = d.findViewById(android.R.id.message); if (t != null) t.setTextColor(text);
+                int tid = c.getResources().getIdentifier("alertTitle", "id", "android"); TextView tt = d.findViewById(tid); if (tt != null) tt.setTextColor(text);
+                return d;
+            }
+        };
     }
 
     public LinearLayout.LayoutParams lp(int w, int h, int l, int t, int r, int b) {
