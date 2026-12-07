@@ -6,7 +6,7 @@ import java.nio.charset.StandardCharsets;
 
 /** Turns the native reader's text into an Importer.Result. Pure Java so it can be unit tested. */
 public final class DwgReader {
-    public static final class Out { public Importer.Result r = new Importer.Result(); public int version = -1, error = 0; public int pointCount, lineCount, namedCount; }
+    public static final class Out { public Importer.Result r = new Importer.Result(); public int version = -1, error = 0; public int pointCount, lineCount, namedCount, skippedObjects; }
     /** Radius (file units) inside which a TEXT/ATTRIB names a point. */
     public static final double NAME_RADIUS = 1.0;
 
@@ -18,6 +18,7 @@ public final class DwgReader {
             try {
                 switch (c[0]) {
                     case "V": o.version = Integer.parseInt(c[1].trim()); break;
+                    case "S": o.skippedObjects = Integer.parseInt(c[1].trim()); break;
                     case "E": o.error = Integer.parseInt(c[1].trim()); break;
                     case "P": {
                         Importer.Pt p = new Importer.Pt("P" + (o.r.points.size() + 1), Double.parseDouble(c[2]), Double.parseDouble(c[3]), Double.parseDouble(c[4]));

@@ -22,6 +22,18 @@ public class StoreTest {
         c.getSharedPreferences("sn", 0).edit().putString("crs", "UTM:39").putString("lang", "en").commit();
     }
 
+    @Test public void unreadableProjectIsKeptAsBad() throws Exception {
+        Context c = RuntimeEnvironment.getApplication(); writeOld(c);
+        new Store(c);
+        File pd = new File(c.getFilesDir(), "projects");
+        File[] js = pd.listFiles((d, n) -> n.endsWith(".json"));
+        assertEquals(1, js.length);
+        try (FileOutputStream o = new FileOutputStream(js[0])) { o.write("{broken".getBytes("UTF-8")); }
+        Store s = new Store(c);
+        assertTrue(s.badProject);
+        assertEquals(1, pd.listFiles((d, n) -> n.contains(".bad-")).length);
+    }
+
     @Test public void upgradeFrom103KeepsPointsAndCrs() throws Exception {
         Context c = RuntimeEnvironment.getApplication(); writeOld(c);
         Store s = new Store(c);

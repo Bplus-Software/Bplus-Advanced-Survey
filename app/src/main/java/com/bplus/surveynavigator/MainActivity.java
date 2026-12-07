@@ -63,6 +63,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         store = new Store(this); ui = new Ui(this, store);
+        store.onProblem = k -> runOnUiThread(() -> problemNotice(k));
+        if (store.badProject) { store.badProject = false; new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> problemNotice("bad"), 900); }
         Configuration.getInstance().setUserAgentValue(getPackageName() + "/" + BuildConfig.VERSION_NAME);
         File base = new File(getFilesDir(), "osm"); base.mkdirs();
         Configuration.getInstance().setOsmdroidBasePath(base);
@@ -793,19 +795,30 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         pendingBytes = null; pendingExport = null;
         if (kind >= 2) {
             if (!DwgNative.available()) { toast(ui.t("DWG export is not available on this phone type. Use DXF.", "تصدير DWG غير متاح على هذا النوع من الهواتف. استخدم DXF.")); return; }
-            File tmp = new File(getCacheDir(), "export.dwg");
-            try {
-                int rc = DwgNative.write(tmp.getAbsolutePath(), Exporter.dwgSpec(store.points, store.lines, store.texts, crs, kind == 3).getBytes("UTF-8"));
-                if (rc != 0 || !tmp.exists() || tmp.length() < 100) { toast(ui.t("Could not create the DWG file (code " + rc + "). Use DXF.", "تعذر إنشاء ملف DWG (الرمز " + rc + "). استخدم DXF.")); return; }
-                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(); byte[] buf = new byte[8192];
-                try (java.io.FileInputStream fi = new java.io.FileInputStream(tmp)) { int n; while ((n = fi.read(buf)) > 0) bo.write(buf, 0, n); }
-                pendingBytes = bo.toByteArray();
-            } catch (Exception ex) { toast(ui.t("Could not create the DWG file: ", "تعذر إنشاء ملف DWG: ") + ex.getMessage()); return; }
-            finally { tmp.delete(); }
-            pendingMime = "application/octet-stream";
-            pendingName = safeName(store.projectName()) + "-" + crs.key.replace(':', '-').replace('.', '_') + (kind == 3 ? "-points" : "") + ".dwg";
-            pendingExport = "";
-            newFileDialog(); return;
+            final byte[] spec;
+            try { spec = Exporter.dwgSpec(store.points, store.lines, store.texts, crs, kind == 3).getBytes("UTF-8"); } catch (Exception ex) { toast(ui.t("Could not create the DWG file: ", "تعذر إنشاء ملف DWG: ") + ex.getMessage()); return; }
+            final String fname = safeName(store.projectName()) + "-" + crs.key.replace(':', '-').replace('.', '_') + (kind == 3 ? "-points" : "") + ".dwg";
+            toast(ui.t("Creating the DWG file...", "جارٍ إنشاء ملف DWG..."));
+            new Thread(() -> {
+                File tmp = new File(getCacheDir(), "export.dwg"); byte[] out = null; String err = null;
+                try {
+                    int rc = DwgNative.write(tmp.getAbsolutePath(), spec);
+                    if (rc != 0 || !tmp.exists() || tmp.length() < 100) err = ui.t("Could not create the DWG file (code " + rc + "). Use DXF.", "تعذر إنشاء ملف DWG (الرمز " + rc + "). استخدم DXF.");
+                    else {
+                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(); byte[] buf = new byte[8192];
+                        try (java.io.FileInputStream fi = new java.io.FileInputStream(tmp)) { int n; while ((n = fi.read(buf)) > 0) bo.write(buf, 0, n); }
+                        out = bo.toByteArray();
+                    }
+                } catch (Throwable ex) { err = ui.t("Could not create the DWG file: ", "تعذر إنشاء ملف DWG: ") + ex.getMessage(); }
+                finally { tmp.delete(); }
+                final byte[] fo = out; final String fe = err;
+                runOnUiThread(() -> {
+                    if (fe != null) { toast(fe); return; }
+                    pendingBytes = fo; pendingMime = "application/octet-stream"; pendingName = fname; pendingExport = "";
+                    newFileDialog();
+                });
+            }).start();
+            return;
         }
         pendingExport = dxf ? Exporter.dxf(store.points, store.lines, store.texts, crs) : Exporter.csv(store.points, crs);
         pendingMime = dxf ? "application/dxf" : "text/csv";
@@ -992,6 +1005,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 h[0].dismiss(); Importer.scale(r, feet[0] ? PointsImport.FOOT : 1);
                 if (r.points.isEmpty() && r.lines.isEmpty()) toast(ui.t("No points found in this file", "لم يتم العثور على نقاط في الملف")); else chooseLayers(r, name); }));
             b.addView(valueRow(ui.t("Units in the file", "وحدة الملف"), feet[0] ? ui.t("Feet (converted to metres)", "قدم (يتحول إلى متر)") : ui.t("Metres", "متر"), v -> unitsChooser(feet, draw[0])));
+            if (dwg && dwgSkipped > 0) b.addView(ui.label(ui.t("Other objects skipped: ", "كائنات أخرى تم تخطيها: ") + dwgSkipped + ui.t(" (some may be inside blocks)", " (بعضها قد يكون داخل بلوكات)"), 12, ui.sub, false), ui.lp(-1, -2, 2, 2, 2, 2));
             if (dwg) b.addView(ui.label(ui.t("Only points, lines and polylines are read. Other objects are skipped. Not yet tested with every AutoCAD version.", "تتم قراءة النقاط والخطوط فقط. باقي الكائنات يتم تخطيها. لم تُختبر مع كل إصدارات أوتوكاد بعد."), 12, ui.sub, false), ui.lp(-1, -2, 2, 2, 2, 4));
             b.addView(textButton(ui.t("Cancel", "إلغاء"), v -> h[0].dismiss()), new LinearLayout.LayoutParams(-1, -2));
         };
@@ -1000,6 +1014,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     private void openedFromOutside(byte[] bytes, String name) {
+        if (bytes.length > 15_000_000) toast(ui.t("Large file (" + bytes.length / 1_000_000 + " MB). Reading may be slow, and on a small phone it may fail. Keep the app open.", "ملف كبير (" + bytes.length / 1_000_000 + " ميجا). القراءة قد تكون بطيئة وقد تفشل على الهواتف الصغيرة. ابقَ في التطبيق."));
         String lower = name.toLowerCase(Locale.ROOT);
         pendingSrcUri = null; pendingSrcName = null;   // never "replace original" for files opened from outside
         String kb = (bytes.length / 1024 + 1) + ui.t(" KB", " ك.ب");
@@ -1016,21 +1031,35 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         pointsDialog(text, name);
     }
 
+    private int dwgSkipped;
+
     private void dwgChooser(byte[] bytes, String name, String kb) {
-        final Importer.Result r;
-        try {
-            File tmp = new File(getCacheDir(), "open.dwg");
-            try (java.io.FileOutputStream fo = new java.io.FileOutputStream(tmp)) { fo.write(bytes); }
-            DwgReader.Out o = DwgReader.read(tmp);
-            tmp.delete();
-            if (o.error != 0 && o.r.points.isEmpty() && o.r.lines.isEmpty()) throw new IOException(ui.t("This DWG could not be read (code " + o.error + ").", "تعذرت قراءة ملف DWG (الرمز " + o.error + ")."));
-            r = o.r;
-        } catch (IllegalStateException e) {
-            ui.dlg(this).setMessage(ui.t("DWG reading is not available on this phone type. In AutoCAD use SAVEAS and pick DXF.", "قراءة DWG غير متاحة على هذا النوع من الهواتف. من أوتوكاد احفظ بصيغة DXF.")).setPositiveButton(ui.t("OK", "حسنًا"), null).show(); return;
-        } catch (Exception e) {
-            ui.dlg(this).setMessage(e.getMessage()).setPositiveButton(ui.t("OK", "حسنًا"), null).show(); return;
-        }
-        cadSheet(r, name, kb, true);
+        toast(ui.t("Reading the drawing...", "جارٍ قراءة الرسم..."));
+        new Thread(() -> {
+            Importer.Result res = null; String err = null; int skippedObjs = 0;
+            try {
+                File tmp = new File(getCacheDir(), "open.dwg");
+                try (java.io.FileOutputStream fo = new java.io.FileOutputStream(tmp)) { fo.write(bytes); }
+                DwgReader.Out o = DwgReader.read(tmp);
+                tmp.delete();
+                if (o.error != 0 && o.r.points.isEmpty() && o.r.lines.isEmpty()) err = ui.t("This DWG could not be read (code " + o.error + ").", "تعذرت قراءة ملف DWG (الرمز " + o.error + ").");
+                else { res = o.r; skippedObjs = o.skippedObjects; }
+            } catch (IllegalStateException e) {
+                err = ui.t("DWG reading is not available on this phone type. In AutoCAD use SAVEAS and pick DXF.", "قراءة DWG غير متاحة على هذا النوع من الهواتف. من أوتوكاد احفظ بصيغة DXF.");
+            } catch (Throwable e) { err = String.valueOf(e.getMessage()); }
+            final Importer.Result rr = res; final String ee = err; final int sk = skippedObjs;
+            runOnUiThread(() -> {
+                if (ee != null) { ui.dlg(this).setMessage(ee).setPositiveButton(ui.t("OK", "حسنًا"), null).show(); return; }
+                dwgSkipped = sk; cadSheet(rr, name, kb, true);
+            });
+        }).start();
+    }
+
+    private long lastSaveWarn;
+    private void problemNotice(String k) {
+        if (isFinishing()) return;
+        if ("bad".equals(k)) ui.dlg(this).setTitle(ui.t("A project file could not be read", "تعذرت قراءة ملف مشروع")).setMessage(ui.t("The project shows empty. A copy of the damaged file was kept in the app folder (name ends with .bad-) so nothing is lost by saving.", "المشروع يظهر فارغًا. تم الاحتفاظ بنسخة من الملف التالف في مجلد التطبيق (ينتهي اسمها بـ .bad-) فلن يضيع شيء عند الحفظ.")).setPositiveButton(ui.t("OK", "حسنًا"), null).show();
+        else if (System.currentTimeMillis() - lastSaveWarn > 20000) { lastSaveWarn = System.currentTimeMillis(); toast(ui.t("Could not save your changes. Check the free storage space on the phone.", "تعذر حفظ تعديلاتك. تحقق من المساحة الفارغة في الهاتف.")); }
     }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
