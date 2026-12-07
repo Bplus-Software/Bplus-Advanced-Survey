@@ -3,7 +3,7 @@ package com.bplus.surveynavigator;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
+
 import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
@@ -54,7 +54,6 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private boolean arrivedNotified = false;
     private StakeView stakeView; private TextView stakeDist, stakeNE, stakeAcc, stakeName, stakeMsg;
     private LinearLayout pointsList; private String pointFilter = ""; private EditText filterBox;
-    private TextView updateStatus;
     CadUi cad;
     private final List<TextView> chipLabels = new ArrayList<>();
     private static final int LIGHT_STATUS = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
@@ -119,7 +118,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(13), 0, ui.dp(13));
         r.addView(icon(ic, 22, ui.primary)); r.addView(ui.label(title, 15, ui.text, false), new LinearLayout.LayoutParams(0, -2, 1f));
         ((LinearLayout.LayoutParams) r.getChildAt(1).getLayoutParams()).setMarginStart(ui.dp(14)); ((LinearLayout.LayoutParams) r.getChildAt(1).getLayoutParams()).setMarginEnd(ui.dp(8));
-        if (value != null) r.addView(ui.label(value, 12, ui.sub, false));
+        if (value != null) r.addView(ui.label(value, 13, ui.sub, false));
         Icon ch = icon("prev", 16, ui.sub); ((LinearLayout.LayoutParams) ch.getLayoutParams()).setMarginStart(ui.dp(6)); if (ui.ar) { } else ch.set("next");
         r.addView(ch);
         r.setOnClickListener(l); return r;
@@ -172,26 +171,71 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     private interface CrsCb { void on(Crs c); }
 
+    private String country() {
+        String c = store.prefs.getString("country", null);
+        if (c != null) return c;
+        String loc = java.util.Locale.getDefault().getCountry();
+        for (String x : CrsCatalog.COUNTRY_CODES) if (x.equals(loc)) return x;
+        return "SA";
+    }
+
     private View crsSheetBody(String current, boolean advOpen, Dialog[] holder, CrsCb cb) {
         LinearLayout body = ui.vbox();
-        for (String[] c : CRS_COMMON) body.addView(crsRow(c, current, holder, cb));
-        TextView adv = ui.label(ui.t("Advanced", "متقدم"), 14, ui.primary, true); adv.setPadding(0, ui.dp(14), 0, ui.dp(6));
-        adv.setCompoundDrawablePadding(ui.dp(6));
-        LinearLayout advBox = ui.vbox(); advBox.setVisibility(advOpen ? View.VISIBLE : View.GONE);
-        for (String[] c : CRS_ADV) advBox.addView(crsRow(c, current, holder, cb));
+        String ctry = country();
+        int ci = java.util.Arrays.asList(CrsCatalog.COUNTRY_CODES).indexOf(ctry);
+        LinearLayout cr = ui.hbox(); cr.setPadding(0, ui.dp(6), 0, ui.dp(10));
+        LinearLayout ct = ui.vbox();
+        ct.addView(ui.label(ui.t("Country", "الدولة"), 12, ui.sub, false));
+        ct.addView(ui.label(ui.ar ? CrsCatalog.COUNTRY_AR[ci] : CrsCatalog.COUNTRY_EN[ci], 16, ui.text, true));
+        cr.addView(ct, new LinearLayout.LayoutParams(0, -2, 1f));
+        cr.addView(ui.label("\u25BE", 16, ui.primary, true));
+        cr.setOnClickListener(v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            optionSheet(ui.t("Country", "الدولة"), CrsCatalog.COUNTRY_CODES, ui.ar ? CrsCatalog.COUNTRY_AR : CrsCatalog.COUNTRY_EN, ctry, x -> {
+                store.prefs.edit().putString("country", x).apply();
+                crsSheet(pendingCrsTitle, current, cb);
+            });
+        });
+        body.addView(cr);
+        EditText q = new EditText(this); q.setSingleLine(true);
+        q.setHint("Search name or EPSG number"); q.setTextDirection(View.TEXT_DIRECTION_LTR); q.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        q.setTextColor(ui.text); q.setHintTextColor(ui.sub); q.setTextSize(14);
+        q.setBackground(ui.round(ui.chip, 10)); q.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
+        body.addView(q);
+        LinearLayout list = ui.vbox(); body.addView(list);
+        Runnable fill = () -> {
+            list.removeAllViews();
+            String qs = q.getText().toString();
+            int shown = 0;
+            boolean first = true;
+            for (CrsCatalog.Item it : CrsCatalog.list(ctry, qs)) {
+                if (shown++ >= 150) break;
+                list.addView(crsRow(new String[]{it.key, it.name(false), it.sub(false), it.sub(false)}, current, holder, cb));
+            }
+            if (shown == 0) { TextView n = ui.label(ui.t("No match", "لا توجد نتائج"), 14, ui.sub, false); n.setPadding(0, ui.dp(14), 0, ui.dp(14)); list.addView(n); }
+            else if (qs.trim().isEmpty()) {
+                TextView n = ui.label(ui.t("All UTM zones are below. Type to search.", "كل مناطق UTM في الأسفل. اكتب للبحث."), 12, ui.sub, false); n.setPadding(0, ui.dp(8), 0, 0); list.addView(n, 0);
+            }
+        };
+        q.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            public void onTextChanged(CharSequence s, int a, int b, int c) { fill.run(); }
+            public void afterTextChanged(android.text.Editable s) { }
+        });
+        fill.run();
         LinearLayout cust = ui.vbox(); cust.setPadding(0, ui.dp(12), 0, ui.dp(12));
         cust.addView(ui.label(ui.t("Custom system (Transverse Mercator)...", "نظام مخصص (Transverse Mercator)..."), 15, ui.text, true));
         cust.addView(ui.label(ui.t("Enter central meridian, scale and false origin, for example Aramco zones", "أدخل خط الطول المركزي والمقياس والإزاحة، مثل مناطق أرامكو"), 12, ui.sub, false));
         cust.setOnClickListener(v -> { if (holder[0] != null) holder[0].dismiss(); customCrs(cb::on); });
-        advBox.addView(cust);
-        adv.setOnClickListener(v -> advBox.setVisibility(advBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
-        body.addView(adv); body.addView(advBox);
+        body.addView(cust);
+        body.addView(ui.label(ui.t("Systems that need a datum shift without published parameters are not supported yet.", "الأنظمة اللي محتاجة تحويل مرجعي بدون معاملات منشورة غير مدعومة حاليًا."), 11, ui.sub, false));
         return body;
     }
+    private String pendingCrsTitle = "";
 
     private View crsRow(String[] c, String current, Dialog[] holder, CrsCb cb) {
         LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(12), 0, ui.dp(12));
-        LinearLayout col = ui.vbox(); col.addView(ui.label(c[1], 15, ui.text, true)); col.addView(ui.label(ui.ar ? c[2] : c[3], 12, ui.sub, false));
+        LinearLayout col = ui.vbox(); col.addView(ui.label(c[1], 15, ui.text, true)); col.addView(ui.label(c[3], 12, ui.sub, false));
         r.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
         boolean on = c[0].equals(current);
         FrameLayout dot = new FrameLayout(this);
@@ -203,6 +247,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     private void crsSheet(String titleText, String current, CrsCb cb) {
+        pendingCrsTitle = titleText;
         Dialog[] h = new Dialog[1];
         boolean adv = true; for (String[] c : CRS_COMMON) if (c[0].equals(current)) adv = false;
         h[0] = sheet(titleText, ui.t("Used for manual entry, imports and saved files", "يُستخدم للإدخال اليدوي والاستيراد وحفظ الملفات"), crsSheetBody(current, adv, h, cb), null, null);
@@ -274,8 +319,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         LinearLayout row = ui.hbox();
         row.addView(projectChip(true), new LinearLayout.LayoutParams(0, ui.dp(46), 1f));
         row.addView(fab("search", false, 46, v -> pickPoint()), ui.lp(ui.dp(46), ui.dp(46), 8, 0, 0, 0));
-        row.addView(fab("layers", false, 46, v -> styleDialog()), ui.lp(ui.dp(46), ui.dp(46), 8, 0, 0, 0));
-        row.addView(fab("cad", false, 46, v -> cad.layersSheet()), ui.lp(ui.dp(46), ui.dp(46), 8, 0, 0, 0));
+        row.addView(fab("image", false, 46, v -> styleSeg.setVisibility(styleSeg.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE)), ui.lp(ui.dp(46), ui.dp(46), 8, 0, 0, 0));
+        row.addView(fab("layers", false, 46, v -> cad.layersSheet()), ui.lp(ui.dp(46), ui.dp(46), 8, 0, 0, 0));
         top.addView(row);
         styleSeg = new LinearLayout(this); styleSeg.setOrientation(LinearLayout.HORIZONTAL);
         top.addView(styleSeg, ui.lp(-2, -2, 0, 10, 0, 0));
@@ -358,7 +403,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (store.points.isEmpty()) { Toast.makeText(this, ui.t("No points yet", "لا توجد نقاط بعد"), Toast.LENGTH_SHORT).show(); return; }
         int n = Math.min(store.points.size(), 300); String[] names = new String[n];
         for (int i = 0; i < n; i++) names[i] = store.points.get(i).name;
-        new AlertDialog.Builder(this).setTitle(ui.t("Find a point", "ابحث عن نقطة")).setItems(names, (d, w) -> { select(w); focusSelected(); }).show();
+        ui.dlg(this).setTitle(ui.t("Find a point", "ابحث عن نقطة")).setItems(names, (d, w) -> { select(w); focusSelected(); }).show();
     }
 
     private void addMenu() {
@@ -584,10 +629,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (a.equals("o")) { if (!p.id.equals(store.currentId())) leaveGuard(() -> { store.switchTo(p.id); afterProjectChange(); }); }
         else if (a.equals("r")) {
             EditText n = edit(ui.t("Project name", "اسم المشروع"), false); n.setText(p.name); LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0); box.addView(n);
-            new AlertDialog.Builder(this).setTitle(ui.t("Rename", "إعادة تسمية")).setView(box).setPositiveButton("OK", (d, w) -> { store.rename(p.id, n.getText().toString()); updateChips(); }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
+            ui.dlg(this).setTitle(ui.t("Rename", "إعادة تسمية")).setView(box).setPositiveButton(ui.t("OK", "حسنًا"), (d, w) -> { store.rename(p.id, n.getText().toString()); updateChips(); }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
         } else if (a.equals("d")) { Runnable dup = () -> { store.duplicate(p.id, p.name + (ui.ar ? " (نسخة)" : " (copy)")); Toast.makeText(this, ui.t("Duplicated", "تم النسخ"), Toast.LENGTH_SHORT).show(); }; if (p.id.equals(store.currentId())) leaveGuard(dup); else dup.run(); }
         else if (a.equals("e")) { if (!p.id.equals(store.currentId())) leaveGuard(() -> { store.switchTo(p.id); afterProjectChange(); exportFlow(); }); else exportFlow(); }
-        else if (a.equals("x")) new AlertDialog.Builder(this).setTitle(p.name).setMessage(ui.t("Delete this project and all its points? This cannot be undone.", "حذف هذا المشروع وكل نقاطه؟ لا يمكن التراجع."))
+        else if (a.equals("x")) ui.dlg(this).setTitle(p.name).setMessage(ui.t("Delete this project and all its points? This cannot be undone.", "حذف هذا المشروع وكل نقاطه؟ لا يمكن التراجع."))
                 .setPositiveButton(ui.t("Delete", "حذف"), (d, w) -> { boolean was = p.id.equals(store.currentId()); store.delete(p.id); if (was) afterProjectChange(); })
                 .setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
     }
@@ -606,7 +651,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         Button c1 = ui.button(ui.t("Create and import file", "إنشاء واستيراد ملف"), false), c2 = ui.button(ui.t("Create", "إنشاء"), true);
         c1.setOnClickListener(v -> { h[0].dismiss(); leaveGuard(() -> { store.create(n.getText().toString(), crs[0]); afterProjectChange(); pickFile(); }); });
         c2.setOnClickListener(v -> { h[0].dismiss(); leaveGuard(() -> { store.create(n.getText().toString(), crs[0]); afterProjectChange(); }); });
-        btns.addView(c1, ui.lp(0, -2, 0, 0, 5, 0)); btns.addView(c2, ui.lp(0, -2, 5, 0, 0, 0));
+        btns.addView(c1, ui.lp(0, -2, 5, 0, 5, 0)); btns.addView(c2, ui.lp(0, -2, 5, 0, 5, 0));
         ((LinearLayout.LayoutParams) c1.getLayoutParams()).weight = 1; ((LinearLayout.LayoutParams) c2.getLayoutParams()).weight = 1;
         b.addView(btns, ui.lp(-1, -2, 0, 16, 0, 0));
         h[0] = sheet(ui.t("New project", "مشروع جديد"), null, b, null, null);
@@ -622,6 +667,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         tr.addView(fab("search", false, 42, v -> { filterBox.setVisibility(filterBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE); }), new LinearLayout.LayoutParams(ui.dp(42), ui.dp(42)));
         tr.addView(fab("plus", true, 42, v -> addMenu()), ui.lp(ui.dp(42), ui.dp(42), 10, 0, 0, 0));
         root.addView(tr, none);
+        LinearLayout exr = ui.hbox(); exr.setPadding(ui.dp(14), 0, ui.dp(14), ui.dp(6));
+        exr.addView(exportPill(ui.t("Export points (CSV)", "تصدير النقاط (CSV)"), () -> exportDirect(false)), ui.lp(0, ui.dp(44), 0, 0, 4, 0));
+        exr.addView(exportPill(ui.t("Export CAD (DXF)", "تصدير كاد (DXF)"), () -> exportDirect(true)), ui.lp(0, ui.dp(44), 4, 0, 0, 0));
+        for (int i = 0; i < 2; i++) ((LinearLayout.LayoutParams) exr.getChildAt(i).getLayoutParams()).weight = 1;
+        root.addView(exr, none);
         filterBox = edit(ui.t("Filter by name", "تصفية بالاسم"), false); filterBox.setVisibility(View.GONE);
         filterBox.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
@@ -655,7 +705,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             double[] d = distTo(p); if (d != null) row.addView(ui.label(fmtDist(d[0]), 13, ui.primary, true));
             row.setOnClickListener(v -> { select(k); showTab(0); focusSelected(); });
             row.setOnLongClickListener(v -> {
-                new AlertDialog.Builder(this).setTitle(p.name)
+                ui.dlg(this).setTitle(p.name)
                         .setItems(new String[]{ui.t("Guide me here", "وجّهني إليها"), p.reached ? ui.t("Mark as not reached", "إلغاء علامة الوصول") : ui.t("Mark as reached", "علّمها كمنجزة"), ui.t("Delete", "حذف")}, (dd, w) -> {
                             if (w == 0) { select(k); setGuiding(true); }
                             else if (w == 1) { p.reached = !p.reached; store.saveView(); refreshAll(); }
@@ -680,7 +730,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         EditText name = edit(ui.t("Name", "الاسم"), false), e = edit(crs.geographic ? "Longitude" : "Easting (E)", true), n = edit(crs.geographic ? "Latitude" : "Northing (N)", true), z = edit(ui.t("Elevation (optional)", "المنسوب (اختياري)"), true);
         box.addView(ui.label(ui.t("System: ", "النظام: ") + crs.label, 12, ui.sub, false));
         box.addView(name); box.addView(e); box.addView(n); box.addView(z);
-        new AlertDialog.Builder(this).setTitle(ui.t("Add point", "نقطة جديدة")).setView(box)
+        ui.dlg(this).setTitle(ui.t("Add point", "نقطة جديدة")).setView(box)
                 .setPositiveButton(ui.t("Add", "إضافة"), (d, w) -> {
                     try {
                         Store.SPoint p = new Store.SPoint();
@@ -696,7 +746,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     EditText edit(String hint, boolean num) {
-        EditText t = new EditText(this); t.setHint(hint); t.setSingleLine(true);
+        EditText t = new EditText(this); t.setHint(hint); t.setSingleLine(true); t.setTextColor(ui.text); t.setHintTextColor(ui.sub); t.setHighlightColor((ui.primary & 0x00FFFFFF) | 0x55000000);
         if (num) t.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED);
         return t;
     }
@@ -704,8 +754,21 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private void exportFlow() {
         if (store.points.isEmpty()) { Toast.makeText(this, ui.t("No points", "لا توجد نقاط"), Toast.LENGTH_SHORT).show(); return; }
         final String[] fm = {"CSV (" + ui.t("text, opens in Excel", "نص، يفتح في إكسل") + ")", "DXF (" + ui.t("AutoCAD", "أوتوكاد") + ")"};
-        new AlertDialog.Builder(this).setTitle(ui.t("File format", "صيغة الملف")).setItems(fm, (d, w) -> crsSheet(ui.t("Save coordinates in system", "حفظ الإحداثيات بنظام"), store.crsKey(), c -> writeExport(w == 1, c)))
+        ui.dlg(this).setTitle(ui.t("File format", "صيغة الملف")).setItems(fm, (d, w) -> crsSheet(ui.t("Save coordinates in system", "حفظ الإحداثيات بنظام"), store.crsKey(), c -> writeExport(w == 1, c)))
                 .setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
+    }
+
+    private View exportPill(String text, Runnable r) {
+        LinearLayout l = ui.hbox(); l.setGravity(Gravity.CENTER); l.setPadding(ui.dp(8), 0, ui.dp(8), 0);
+        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{ui.round(ui.primary, 12), ui.round(ui.card, 10)}); ld.setLayerInset(1, ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2));
+        l.setBackground(ld); l.addView(icon("save", 20, ui.primary), new LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)));
+        TextView t = ui.label(text, 12.5f, ui.primary, true); t.setPadding(ui.dp(6), 0, ui.dp(6), 0); t.setGravity(Gravity.CENTER); l.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+        l.setOnClickListener(v -> r.run()); return l;
+    }
+
+    private void exportDirect(boolean dxf) {
+        if (store.points.isEmpty() && store.lines.isEmpty()) { Toast.makeText(this, ui.t("Nothing to export", "لا يوجد ما يُصدَّر"), Toast.LENGTH_SHORT).show(); return; }
+        crsSheet(ui.t("Save coordinates in system", "حفظ الإحداثيات بنظام"), store.crsKey(), c -> writeExport(dxf, c));
     }
 
     private void writeExport(boolean dxf, Crs crs) {
@@ -818,7 +881,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 final Importer.Result rr = r; final String nm = name; pendingSrcName = lower.endsWith(".dxf") ? name : null;
                 runOnUiThread(() -> chooseLayers(rr, nm));
             } catch (Exception ex) {
-                runOnUiThread(() -> new AlertDialog.Builder(this).setMessage(ex.getMessage()).setPositiveButton("OK", null).show());
+                runOnUiThread(() -> ui.dlg(this).setMessage(ex.getMessage()).setPositiveButton(ui.t("OK", "حسنًا"), null).show());
             }
         }).start();
     }
@@ -831,7 +894,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         final String[] keys = layers.keySet().toArray(new String[0]); final boolean[] on = new boolean[keys.length]; Arrays.fill(on, true);
         String[] items = new String[keys.length];
         for (int i = 0; i < keys.length; i++) { int[] c = layers.get(keys[i]); items[i] = (keys[i].isEmpty() ? "-" : keys[i]) + "  (" + c[0] + " " + ui.t("pts", "نقطة") + ", " + c[1] + " " + ui.t("lines", "خط") + ")"; }
-        new AlertDialog.Builder(this).setTitle(ui.t("Layers to import", "الطبقات المراد استيرادها"))
+        ui.dlg(this).setTitle(ui.t("Layers to import", "الطبقات المراد استيرادها"))
                 .setMultiChoiceItems(items, on, (d, i, c) -> on[i] = c)
                 .setPositiveButton(ui.t("Next", "التالي"), (d, w) -> { Set<String> sel = new HashSet<>(); for (int i = 0; i < keys.length; i++) if (on[i]) sel.add(keys[i]); chooseCrsFor(r, name, sel); })
                 .setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
@@ -845,8 +908,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         k0.setText("0.9996"); fe.setText("500000"); fn.setText("0");
         box.addView(ui.label(ui.t("Transverse Mercator on WGS84. Use for systems such as Aramco zones when you know their parameters.", "مسقط ميركاتور المستعرض على WGS84. استخدمه لأنظمة مثل أرامكو إذا كنت تعرف معاملاتها."), 12, ui.sub, false));
         box.addView(l0); box.addView(k0); box.addView(fe); box.addView(fn);
-        new AlertDialog.Builder(this).setTitle(ui.t("Custom system", "نظام مخصص")).setView(box)
-                .setPositiveButton("OK", (d, w) -> {
+        ui.dlg(this).setTitle(ui.t("Custom system", "نظام مخصص")).setView(box)
+                .setPositiveButton(ui.t("OK", "حسنًا"), (d, w) -> {
                     try { cb.on(Crs.custom(Double.parseDouble(l0.getText().toString()), Double.parseDouble(k0.getText().toString()), Double.parseDouble(fe.getText().toString()), Double.parseDouble(fn.getText().toString()))); }
                     catch (Exception ex) { Toast.makeText(this, ui.t("Invalid values", "قيم غير صحيحة"), Toast.LENGTH_LONG).show(); }
                 }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
@@ -884,7 +947,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             double[] ll = store.points.get(store.points.size() - 1).latLon();
             msg += "\n" + String.format(Locale.US, ui.t("Check: last point is at %.5f, %.5f. Wrong place? Re-import with another system.", "تحقق: آخر نقطة عند %.5f, %.5f. إن كان المكان خطأ أعد الاستيراد بنظام آخر."), ll[0], ll[1]);
         }
-        new AlertDialog.Builder(this).setMessage(msg).setPositiveButton("OK", null).show();
+        ui.dlg(this).setMessage(msg).setPositiveButton(ui.t("OK", "حسنًا"), null).show();
     }
 
     // ------------------------------------------------------------ guide (compass page)
@@ -987,10 +1050,15 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         c.addView(ui.divider());
         c.addView(settingRow("globe", ui.t("Coordinate system", "نظام الإحداثيات"), crsLabel(), v -> crsSheet(ui.t("Coordinate system", "نظام الإحداثيات"), store.crsKey(), cc -> { store.setCrs(cc.key); recreate(); })));
         c.addView(ui.divider());
+        { int ci = java.util.Arrays.asList(CrsCatalog.COUNTRY_CODES).indexOf(country());
+          c.addView(settingRow("globe", ui.t("Country", "الدولة"), ui.ar ? CrsCatalog.COUNTRY_AR[ci] : CrsCatalog.COUNTRY_EN[ci], v -> optionSheet(ui.t("Country", "الدولة"), CrsCatalog.COUNTRY_CODES, ui.ar ? CrsCatalog.COUNTRY_AR : CrsCatalog.COUNTRY_EN, country(), x -> { store.prefs.edit().putString("country", x).apply(); recreate(); })));
+          c.addView(ui.divider());
+          boolean ac = store.prefs.getBoolean("autoCountry", true);
+          c.addView(settingRow("globe", ui.t("Pick country from my location", "اختيار الدولة من موقعي"), ac ? ui.t("On", "يعمل") : ui.t("Off", "متوقف"), v -> { store.prefs.edit().putBoolean("autoCountry", !ac).apply(); recreate(); })); }
+        c.addView(ui.divider());
         c.addView(settingRow("ruler", ui.t("Arrival distance", "مسافة الوصول"), trimTol(store.tolerance()) + " " + ui.t("m", "م"), v -> optionSheet(ui.t("Arrival distance", "مسافة الوصول"), new String[]{"0.5", "1", "2", "5"}, new String[]{"0.5 m", "1 m", "2 m", "5 m"}, trimTol(store.tolerance()), x -> { store.prefs.edit().putFloat("tol", Float.parseFloat(x)).apply(); recreate(); })));
         LinearLayout c2 = ui.cardBox(); col.addView(c2);
         c2.addView(settingRow("upd", ui.t("Check for updates", "التحقق من التحديثات"), null, v -> checkUpdates()));
-        updateStatus = ui.label("", 12, ui.sub, false); c2.addView(updateStatus);
         c2.addView(ui.divider());
         c2.addView(settingRow("info", ui.t("About", "حول"), null, v -> aboutDialog()));
         LinearLayout c3 = ui.cardBox(); col.addView(c3);
@@ -999,7 +1067,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         adv.setOnClickListener(v -> advBox.setVisibility(advBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
         c3.addView(adv); c3.addView(advBox);
         advBox.addView(settingRow("ruler", ui.t("Custom system (Transverse Mercator)", "نظام مخصص (Transverse Mercator)"), null, v -> customCrs(cc -> { store.setCrs(cc.key); recreate(); })));
-        advBox.addView(settingRow("trash", ui.t("Delete all points in this project", "حذف كل نقاط هذا المشروع"), null, v -> new AlertDialog.Builder(this).setMessage(ui.t("Delete all points and lines in this project?", "حذف كل النقاط والخطوط في هذا المشروع؟"))
+        advBox.addView(settingRow("trash", ui.t("Delete all points in this project", "حذف كل نقاط هذا المشروع"), null, v -> ui.dlg(this).setMessage(ui.t("Delete all points and lines in this project?", "حذف كل النقاط والخطوط في هذا المشروع؟"))
                 .setPositiveButton(ui.t("Delete", "حذف"), (d, w) -> { store.pushUndo(); store.points.clear(); store.lines.clear(); store.texts.clear(); selected = -1; store.edited(); fitted = false; afterEdit(); })
                 .setNegativeButton(ui.t("Cancel", "إلغاء"), null).show()));
         return root;
@@ -1028,32 +1096,38 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         c.addView(ui.label("B+ Survey Navigator  " + BuildConfig.VERSION_NAME, 16, ui.text, true));
         c.addView(ui.label(ui.t("Bplus Software · Basem Helmy", "Bplus Software · باسم حلمي"), 13, ui.sub, false));
         String[][] links = {{ui.t("Email", "البريد"), "mailto:basem.sadoun@gmail.com"}, {"Facebook", "https://www.facebook.com/share/1Dc1WUNHUF/"}, {"YouTube", "https://youtube.com/@basem.sadoun"}, {"GitHub", "https://github.com/Bplus-Software"}};
-        LinearLayout row = ui.hbox();
-        for (String[] l : links) {
-            Button b = ui.button(l[0], false); b.setTextSize(12); b.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6));
+        LinearLayout row = null;
+        for (int li = 0; li < links.length; li++) {
+            String[] l = links[li];
+            if (li % 2 == 0) { row = ui.hbox(); c.addView(row); }
+            Button b = ui.button(l[0], false); b.setTextSize(14); b.setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8));
             b.setOnClickListener(v -> { try { startActivity(new Intent(l[1].startsWith("mailto") ? Intent.ACTION_SENDTO : Intent.ACTION_VIEW, Uri.parse(l[1]))); } catch (Exception ex) { Toast.makeText(this, ui.t("No app to open this", "لا يوجد تطبيق لفتحه"), Toast.LENGTH_SHORT).show(); } });
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1f); p.setMargins(ui.dp(2), ui.dp(8), ui.dp(2), 0); row.addView(b, p);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ui.dp(46), 1f); p.setMargins(ui.dp(3), ui.dp(6), ui.dp(3), ui.dp(2)); b.setPadding(ui.dp(8), 0, ui.dp(8), 0); row.addView(b, p);
         }
-        c.addView(row);
-        TextView dua = ui.label("الرجاء الدعاء لوالدي (حلمي سعدون) بالرحمة والمغفرة.", 14, ui.text, false); dua.setPadding(0, ui.dp(10), 0, 0); c.addView(dua);
+        TextView dua = ui.label(ui.t("Please pray for my late father (Helmi Saadoun) for mercy and forgiveness.", "الرجاء الدعاء لوالدي (حلمي سعدون) بالرحمة والمغفرة."), 16, ui.text, true); dua.setGravity(android.view.Gravity.CENTER);
+        LinearLayout duaCard = ui.vbox(); duaCard.setBackground(ui.round(ui.chip, 14)); duaCard.setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(14)); duaCard.addView(dua, new LinearLayout.LayoutParams(-1, -2));
+        c.addView(duaCard, ui.lp(-1, -2, 0, 14, 0, 10));
         c.addView(ui.label(ui.t("Maps: © OpenStreetMap contributors; imagery © Esri, Maxar, Earthstar Geographics.", "الخرائط: © مساهمو OpenStreetMap؛ الصور © Esri, Maxar, Earthstar Geographics."), 11, ui.sub, false));
         c.addView(ui.label(ui.t("Open source: GNU GPL v3 or later. Source: github.com/Bplus-Software/Bplus-Survey-Navigator", "برنامج مفتوح المصدر: رخصة GNU GPL الإصدار 3 أو أحدث. الشيفرة: github.com/Bplus-Software/Bplus-Survey-Navigator"), 11, ui.sub, false));
-        c.addView(ui.label(ui.t("KSA-GRF17 / NGN are treated as WGS84 UTM (differences are below GPS accuracy). Datum shifts to local systems are not applied.", "نظام KSA-GRF17 / NGN يُعامل كـ WGS84 UTM (الفرق أقل من دقة الـGPS). لا يتم تطبيق تحويلات المراجع المحلية."), 11, ui.sub, false));
-        new AlertDialog.Builder(this).setView(c).setPositiveButton("OK", null).show();
+        c.addView(ui.label(ui.t("KSA-GRF17 (new Saudi national system) is treated as WGS84 UTM (the difference is below GPS accuracy). Old NGN / Ain el Abd 1970 uses a published datum shift with 10 to 20 m accuracy: reference only, not for staking. Other local datums are not supported.", "نظام KSA-GRF17 (الوطني السعودي الجديد) يُعامل كـ WGS84 UTM (الفرق أقل من دقة الـGPS). أما NGN القديم / عين العبد 1970 فيستخدم تحويلًا مرجعيًا منشورًا بدقة 10 إلى 20 م: للاطلاع فقط وليس للتوقيع. باقي الأنظمة المحلية غير مدعومة."), 11, ui.sub, false));
+        ui.dlg(this).setView(c).setPositiveButton(ui.t("OK", "حسنًا"), null).show();
+    }
+
+    private void updateMessage(String title, String text) {
+        ui.dlg(this).setTitle(title).setMessage(text).setPositiveButton(ui.t("OK", "حسنًا"), null).show();
     }
 
     private void checkUpdates() {
-        updateStatus.setText(ui.t("Checking...", "جارٍ التحقق..."));
+        Toast.makeText(this, ui.t("Checking for updates...", "جارٍ التحقق من التحديثات..."), Toast.LENGTH_SHORT).show();
         Updater.check(this, (ok, msg, offer) -> {
-            if (!ok) { updateStatus.setText(ui.t("Could not check: ", "تعذر التحقق: ") + (msg.equals("Network problem") ? ui.t("network problem", "مشكلة في الشبكة") : msg)); return; }
-            if (offer == null) { updateStatus.setText(ui.t("You have the latest version.", "لديك أحدث إصدار.")); return; }
-            updateStatus.setText(ui.t("Version ", "الإصدار ") + offer.version + ui.t(" is available", " متاح"));
-            new AlertDialog.Builder(this).setTitle(ui.t("Update available", "تحديث متاح")).setMessage(ui.t("Download and install version ", "تنزيل وتثبيت الإصدار ") + offer.version + "?")
+            if (!ok) { updateMessage(ui.t("Could not check for updates", "تعذر التحقق من التحديثات"), msg.equals("Network problem") ? ui.t("Network problem. Check your internet connection and try again.", "مشكلة في الشبكة. تأكد من الاتصال بالإنترنت وحاول مرة أخرى.") : msg); return; }
+            if (offer == null) { updateMessage(ui.t("Up to date", "التطبيق محدّث"), ui.t("You have the latest version.", "لديك أحدث إصدار.")); return; }
+            ui.dlg(this).setTitle(ui.t("Update available", "تحديث متاح")).setMessage(ui.t("Download and install version ", "تنزيل وتثبيت الإصدار ") + offer.version + "?")
                     .setPositiveButton(ui.t("Download", "تنزيل"), (d, w) -> {
                         if (!Updater.canInstall(this)) { Toast.makeText(this, ui.t("Allow B+ Survey Navigator to install apps, then tap Check for updates again", "اسمح للتطبيق بتثبيت التطبيقات ثم اضغط التحقق من التحديثات مرة أخرى"), Toast.LENGTH_LONG).show(); return; }
                         if (Updater.busy()) return;
-                        updateStatus.setText(ui.t("Downloading...", "جارٍ التنزيل..."));
-                        Updater.download(this, offer, (ok2, m2, o2) -> updateStatus.setText(ok2 ? ui.t("Downloaded. Confirm the install.", "تم التنزيل. أكّد التثبيت.") : ui.t("Update failed: ", "فشل التحديث: ") + m2));
+                        Toast.makeText(this, ui.t("Downloading...", "جارٍ التنزيل..."), Toast.LENGTH_SHORT).show();
+                        Updater.download(this, offer, (ok2, m2, o2) -> { if (ok2) updateMessage(ui.t("Downloaded", "تم التنزيل"), ui.t("Confirm the install on the next screen.", "أكّد التثبيت في الشاشة التالية.")); else updateMessage(ui.t("Update failed", "فشل التحديث"), m2); });
                     }).setNegativeButton(ui.t("Later", "لاحقًا"), null).show();
         });
     }
@@ -1078,7 +1152,22 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     @Override protected void onResume() { super.onResume(); map.onResume(); startLocation(); }
     @Override protected void onPause() { super.onPause(); map.onPause(); try { lm.removeUpdates(this); } catch (Exception ignored) { } sm.unregisterListener(this); }
 
-    @Override public void onLocationChanged(Location l) { loc = l; updateGuide(); updateSelCard(); if (map != null) map.invalidate(); }
+    private String declinedCountry = "";
+    private boolean askingCountry;
+    private void maybeAutoCountry(Location l) {
+        if (!store.prefs.getBoolean("autoCountry", true) || askingCountry || l.getAccuracy() > 200) return;
+        String d = CrsCatalog.detect(l.getLatitude(), l.getLongitude());
+        if (d == null || d.equals(country()) || d.equals(declinedCountry)) return;
+        askingCountry = true;
+        int i = java.util.Arrays.asList(CrsCatalog.COUNTRY_CODES).indexOf(d);
+        ui.dlg(this).setTitle(ui.t("Country detected", "تم تحديد الدولة"))
+                .setMessage(ui.t("Your location looks like ", "موقعك يبدو في ") + (ui.ar ? CrsCatalog.COUNTRY_AR[i] : CrsCatalog.COUNTRY_EN[i]) + ui.t(". Switch the country list to it? (Near borders this can be wrong.)", ". تغيير قائمة الدولة؟ (قرب الحدود ممكن يكون غير دقيق.)"))
+                .setPositiveButton(ui.t("Switch", "تغيير"), (x, w) -> { store.prefs.edit().putString("country", d).apply(); askingCountry = false; })
+                .setNegativeButton(ui.t("Keep current", "إبقاء الحالية"), (x, w) -> { declinedCountry = d; askingCountry = false; })
+                .setOnCancelListener(x -> { declinedCountry = d; askingCountry = false; }).show();
+    }
+
+    @Override public void onLocationChanged(Location l) { loc = l; maybeAutoCountry(l); updateGuide(); updateSelCard(); if (map != null) map.invalidate(); }
     @Override public void onProviderEnabled(String p) { startLocation(); }
     @Override public void onProviderDisabled(String p) { }
     @Override public void onStatusChanged(String p, int s, Bundle b) { }

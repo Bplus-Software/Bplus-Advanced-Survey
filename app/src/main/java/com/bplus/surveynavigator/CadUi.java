@@ -1,7 +1,7 @@
 // Survey Navigator - GPLv3-or-later. See LICENSE.
 package com.bplus.surveynavigator;
 
-import android.app.AlertDialog;
+
 import android.app.Dialog;
 import android.graphics.*;
 import android.graphics.drawable.ColorDrawable;
@@ -116,7 +116,7 @@ final class CadUi {
         }
     }
 
-    void updateUndo() { if (undoB == null) return; undoB.setAlpha(store.canUndo() ? 1f : 0.4f); redoB.setAlpha(store.canRedo() ? 1f : 0.4f); }
+    void updateUndo() { if (undoB == null) return; undoB.setAlpha(store.canUndo() ? 1f : 0.6f); redoB.setAlpha(store.canRedo() ? 1f : 0.6f); }
 
     // ------------------------------------------------------------ state
     void setMode(int m) {
@@ -362,7 +362,7 @@ final class CadUi {
                 LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
                 EditText de = a.edit(ui.t("East (m, negative = west)", "شرق (م، سالب = غرب)"), true), dn = a.edit(ui.t("North (m, negative = south)", "شمال (م، سالب = جنوب)"), true); de.setText("0"); dn.setText("0");
                 box.addView(de); box.addView(dn);
-                new AlertDialog.Builder(a).setTitle(act.equals("move") ? ui.t("Move", "تحريك") : ui.t("Copy", "نسخ")).setView(box).setPositiveButton("OK", (d, w) -> {
+                ui.dlg(a).setTitle(act.equals("move") ? ui.t("Move", "تحريك") : ui.t("Copy", "نسخ")).setView(box).setPositiveButton(ui.t("OK", "حسنًا"), (d, w) -> {
                     try { double e = Double.parseDouble(de.getText().toString()), n = Double.parseDouble(dn.getText().toString());
                         store.pushUndo(); List<double[]> m = Geo.move(lls(l), e, n);
                         if (act.equals("move")) writeBack(l, m); else { Store.SLine c = new Store.SLine(); c.crs = l.crs; c.layer = l.layer; c.closed = l.closed; writeBack(c, m); store.lines.add(c); selIdx = store.lines.size() - 1; }
@@ -373,7 +373,7 @@ final class CadUi {
                 boolean rot = act.equals("rot"); LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
                 EditText v = a.edit(rot ? ui.t("Angle in degrees (clockwise)", "الزاوية بالدرجات (مع عقارب الساعة)") : ui.t("Factor (e.g. 2 doubles it)", "المعامل (مثلًا 2 يضاعفه)"), true); v.setText(rot ? "90" : "2"); box.addView(v);
                 box.addView(ui.label(ui.t("Around the center of the shape.", "حول مركز الشكل."), 12, ui.sub, false));
-                new AlertDialog.Builder(a).setTitle(rot ? ui.t("Rotate", "تدوير") : ui.t("Scale", "تكبير / تصغير")).setView(box).setPositiveButton("OK", (d, w) -> {
+                ui.dlg(a).setTitle(rot ? ui.t("Rotate", "تدوير") : ui.t("Scale", "تكبير / تصغير")).setView(box).setPositiveButton(ui.t("OK", "حسنًا"), (d, w) -> {
                     try { double x = Double.parseDouble(v.getText().toString()); if (!rot && x <= 0) throw new NumberFormatException();
                         store.pushUndo(); writeBack(l, rot ? Geo.rotate(lls(l), x) : Geo.scale(lls(l), x)); store.edited(); changed();
                     } catch (Exception ex) { Toast.makeText(a, ui.t("Invalid values", "قيم غير صحيحة"), Toast.LENGTH_SHORT).show(); }
@@ -381,10 +381,10 @@ final class CadUi {
             case "vert": mode = VERTEX; vIdx = 0; draft.clear(); refreshBar(); focusVertex(); moved(); refreshCard(); break;
             case "layer": {
                 LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0); EditText v = a.edit(ui.t("Layer name", "اسم الطبقة"), false); v.setText(l.layer == null ? "" : l.layer); box.addView(v);
-                new AlertDialog.Builder(a).setTitle(ui.t("Change layer", "تغيير الطبقة")).setView(box).setPositiveButton("OK", (d, w) -> {
+                ui.dlg(a).setTitle(ui.t("Change layer", "تغيير الطبقة")).setView(box).setPositiveButton(ui.t("OK", "حسنًا"), (d, w) -> {
                     String nm = v.getText().toString().trim().replaceAll("[\\r\\n]", " "); if (nm.isEmpty()) return; store.pushUndo(); l.layer = nm; store.edited(); changed(); }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show(); break; }
             case "del":
-                new AlertDialog.Builder(a).setMessage(ui.t("Delete this shape?", "حذف هذا الشكل؟")).setPositiveButton(ui.t("Delete", "حذف"), (d, w) -> { store.pushUndo(); store.lines.remove(l); store.edited(); clearSel(); changed(); }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show(); break;
+                ui.dlg(a).setMessage(ui.t("Delete this shape?", "حذف هذا الشكل؟")).setPositiveButton(ui.t("Delete", "حذف"), (d, w) -> { store.pushUndo(); store.lines.remove(l); store.edited(); clearSel(); changed(); }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show(); break;
         }
     }
 
@@ -417,7 +417,7 @@ final class CadUi {
     }
     private void textDialog(Store.SText x) {
         LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0); EditText v = a.edit(ui.t("Text", "النص"), false); v.setText(x.text); box.addView(v);
-        new AlertDialog.Builder(a).setTitle(store.texts.contains(x) ? ui.t("Edit text", "تعديل النص") : ui.t("Add text at map center", "إضافة نص في وسط الخريطة")).setView(box).setPositiveButton("OK", (d, w) -> {
+        ui.dlg(a).setTitle(store.texts.contains(x) ? ui.t("Edit text", "تعديل النص") : ui.t("Add text at map center", "إضافة نص في وسط الخريطة")).setView(box).setPositiveButton(ui.t("OK", "حسنًا"), (d, w) -> {
             String s = v.getText().toString().trim().replaceAll("[\\r\\n]", " "); if (s.isEmpty()) return;
             store.pushUndo(); x.text = s; if (!store.texts.contains(x)) { store.texts.add(x); selKind = 2; selIdx = store.texts.size() - 1; mode = SELECT; refreshBar(); }
             store.edited(); changed(); }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();

@@ -19,7 +19,7 @@ import java.lang.reflect.Method;
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class ShotTest {
     @Test public void shots() throws Exception {
-        run("en", "dark", "en-dark-"); run("ar", "light", "ar-light-");
+        run("en", "dark", "en-dark-"); run("ar", "light", "ar-light-"); run("en", "light", "en-light-"); run("ar", "dark", "ar-dark-");
     }
 
     private void run(String lang, String theme, String pre) throws Exception {
@@ -48,11 +48,12 @@ public class ShotTest {
         Method am = MainActivity.class.getDeclaredMethod("applyMode"); am.setAccessible(true);
         Method ug = MainActivity.class.getDeclaredMethod("updateGuide"); ug.setAccessible(true);
         st.invoke(a, 0); shot(a, dir, pre + "1map");
+        { java.lang.reflect.Field sf = MainActivity.class.getDeclaredField("styleSeg"); sf.setAccessible(true); View sv0 = (View) sf.get(a); sv0.setVisibility(View.GONE); shot(a, dir, pre + "1b_map_styles_hidden"); sv0.setVisibility(View.VISIBLE); }
         gd.invoke(a, true); shot(a, dir, pre + "2guide_compass");
         gmF.set(a, true); am.invoke(a); ug.invoke(a); shot(a, dir, pre + "3guide_map");
         gd.invoke(a, false);
         st.invoke(a, 1); shot(a, dir, pre + "4points");
-        st.invoke(a, 2); shot(a, dir, pre + "5settings");
+        st.invoke(a, 2);; shot(a, dir, pre + "5settings");
         st.invoke(a, 0);
         Store sx = s; sx.save(); String firstId = sx.currentId(); sx.create("Jeddah - Al-Abhur", "UTM:37"); sx.switchTo(firstId);
         for (Method mm : MainActivity.class.getDeclaredMethods()) if (mm.getName().equals("rename")) { }
@@ -72,6 +73,7 @@ public class ShotTest {
         shotView(dl.getWindow().getDecorView(), dir, pre + "6crs_sheet", 1080, 1500);
     }
 
+    private static String ui_t(MainActivity a) { return a.getSharedPreferences("sn", 0).getString("lang", "en").equals("ar") ? "لديك أحدث إصدار." : "You have the latest version."; }
     private static void shot(MainActivity a, File dir, String n) throws Exception { shotView(a.getWindow().getDecorView(), dir, n, 1080, 2280); }
     private static void shotView(View v, File dir, String n, int w, int h) throws Exception {
         v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.AT_MOST));
