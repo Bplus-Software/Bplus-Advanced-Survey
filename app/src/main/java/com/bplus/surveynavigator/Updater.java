@@ -14,7 +14,7 @@ import java.security.MessageDigest;
 
 /** In-app update from GitHub releases, filtered by UpdateRules. One download at a time. */
 public final class Updater {
-    public static final String REPO = "Bplus-Software/Bplus-Survey-Navigator";
+    public static final String REPO = "Bplus-Software/Bplus-Advanced-Survey";
     private static volatile boolean busy = false;
 
     public interface Callback { void done(boolean ok, String message, UpdateRules.Offer offer); }
@@ -22,7 +22,7 @@ public final class Updater {
     private static byte[] get(String url, int max) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(15000); c.setReadTimeout(30000);
-        c.setRequestProperty("User-Agent", "BplusSurveyNavigator/" + BuildConfig.VERSION_NAME);
+        c.setRequestProperty("User-Agent", "BplusAdvancedSurvey/" + BuildConfig.VERSION_NAME);
         c.setRequestProperty("Accept", "application/vnd.github+json");
         c.setInstanceFollowRedirects(true);
         int code = c.getResponseCode();
@@ -69,7 +69,7 @@ public final class Updater {
                 File apk = new File(dir, name), part = new File(dir, name + ".part");
                 HttpURLConnection c = (HttpURLConnection) new URL(o.apkUrl).openConnection();
                 c.setConnectTimeout(15000); c.setReadTimeout(60000);
-                c.setRequestProperty("User-Agent", "BplusSurveyNavigator/" + BuildConfig.VERSION_NAME);
+                c.setRequestProperty("User-Agent", "BplusAdvancedSurvey/" + BuildConfig.VERSION_NAME);
                 int code = c.getResponseCode();
                 if (code != 200) throw new IOException("HTTP " + code);
                 MessageDigest md = MessageDigest.getInstance("SHA-256");

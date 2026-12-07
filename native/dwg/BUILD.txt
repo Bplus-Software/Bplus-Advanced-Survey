@@ -1,0 +1,10 @@
+libdwgjni.so (arm64-v8a) = dwgtext.c + dwgwrite.c + dwgjni.c + GNU LibreDWG 0.15 (GPLv3 or later)
+Source: https://ftp.gnu.org/gnu/libredwg/libredwg-0.15.tar.gz  (unpatched; no patches applied)
+LibreDWG configure (Android NDK r26b clang, API 24), WRITE ENABLED (DXF code must stay enabled, dwg.c calls it when write is on):
+  ../libredwg-0.15/configure --host=aarch64-linux-android --disable-shared --enable-static --enable-write --disable-json --disable-bindings --disable-docs --disable-python --disable-werror CC=aarch64-linux-android24-clang AR=llvm-ar RANLIB=llvm-ranlib STRIP=llvm-strip 'CFLAGS=-O2 -fPIC'
+  make -j1 -C src        (2 CPU / 2 GB box: do not parallelise)
+Link:
+  aarch64-linux-android24-clang -O2 -fPIC -shared -I<libredwg>/include -I<build>/src -I<build> dwgtext.c dwgwrite.c dwgjni.c -Wl,--whole-archive <build>/src/.libs/libredwg.a -Wl,--no-whole-archive -lm -llog -Wl,-z,max-page-size=16384 -o libdwgjni.so && llvm-strip --strip-unneeded libdwgjni.so
+Host round trip test (x86, same sources): t_rt.c writes a synthetic DWG (3 points, 1 line, 1 closed polyline, 1 text) then reads it back.
+  gcc -O1 -I<libredwg>/include -I<hostbuild>/src -I<hostbuild> t_rt.c dwgtext.c dwgwrite.c <hostbuild>/src/.libs/libredwg.a -lm -o t_rt
+Output DWG is R2000 (AC1015), new file only. Not yet tested in real AutoCAD.

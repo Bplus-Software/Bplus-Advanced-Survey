@@ -86,4 +86,31 @@ public class CadTest {
         double[] last = r.lines.get(1).pts.get(r.lines.get(1).pts.size() - 1); assertEquals(0, last[0], 1e-6); assertEquals(5, last[1], 1e-6);
         assertEquals(1, r.texts.size()); assertEquals("Hello", r.texts.get(0).text);
     }
+    @Test public void dwgSpecShape() {
+        List<Store.SPoint> pts = new ArrayList<>(); Store.SPoint p = new Store.SPoint(); p.name = "P\t1"; p.e = 553000; p.n = 2734000; p.z = 12.5; p.crs = "UTM:38"; p.layer = "CTRL"; pts.add(p);
+        List<Store.SLine> ls = new ArrayList<>(); Store.SLine l = new Store.SLine(); l.crs = "UTM:38"; l.layer = "B"; l.closed = true; l.pts.add(new double[]{553000, 2734000}); l.pts.add(new double[]{553010, 2734000}); l.pts.add(new double[]{553010, 2734010}); ls.add(l);
+        Crs crs = Crs.fromKey("UTM:38");
+        String all = Exporter.dwgSpec(pts, ls, new ArrayList<>(), crs, false), only = Exporter.dwgSpec(pts, ls, new ArrayList<>(), crs, true);
+        String[] rows = all.split("\n");
+        assertEquals("P\tCTRL\t553000.000\t2734000.000\t12.500", rows[0]);
+        assertTrue(rows[1].startsWith("T\tNAMES\t") && rows[1].endsWith("\tP 1"));
+        assertTrue(rows[2].startsWith("W\tB\t1\t3\t553000.000\t2734000.000\t553010.000"));
+        assertEquals("P\tCTRL\t553000.000\t2734000.000\t12.500\n", only);
+    }
+    @Test public void dxfTextNamesUseSameRuleAsDwg() {
+        String dxf = "0\nSECTION\n2\nENTITIES\n"
+            + "0\nPOINT\n8\nPTS\n10\n100\n20\n200\n30\n5\n"
+            + "0\nPOINT\n8\nPTS\n10\n102\n20\n200\n30\n6\n"
+            + "0\nPOINT\n8\nPTS\n10\n500\n20\n500\n30\n7\n"
+            + "0\nTEXT\n8\nNAMES\n10\n100.4\n20\n200.3\n30\n0\n40\n0.5\n1\nA1\n"
+            + "0\nTEXT\n8\nNAMES\n10\n100.5\n20\n200.5\n30\n0\n40\n0.5\n1\nsecond-near-first\n"
+            + "0\nTEXT\n8\nNAMES\n10\n102.4\n20\n200.4\n30\n0\n40\n0.5\n1\nB2\n"
+            + "0\nTEXT\n8\nNAMES\n10\n501.5\n20\n500\n30\n0\n40\n0.5\n1\ntoo-far\n"
+            + "0\nENDSEC\n0\nEOF\n";
+        Importer.Result r = Importer.parseDxf(dxf);
+        assertEquals("A1", r.points.get(0).name);        // 0.5 m, nearer than the second text
+        assertEquals("B2", r.points.get(1).name);
+        assertEquals("P3", r.points.get(2).name);        // 1.5 m away: no name, P + file order
+        assertEquals(2, r.texts.size());                 // unused texts stay as drawing texts
+    }
 }

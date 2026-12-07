@@ -2,12 +2,13 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.bplus.surveynavigator'
     compileSdk 34
+    packaging { jniLibs { useLegacyPackaging true } }
     defaultConfig {
-        applicationId 'com.bplus.surveynavigator'
+        applicationId 'com.bplus.advancedsurvey'
         minSdk 24
         targetSdk 34
-        versionCode 8
-        versionName '1.0.9'
+        versionCode 1
+        versionName '1.0.0'
     }
     buildFeatures { buildConfig true }
     testOptions { unitTests.includeAndroidResources = true }
@@ -24,3 +25,4 @@ dependencies {
     testImplementation 'org.robolectric:robolectric:4.11.1'
 }
 tasks.withType(JavaCompile) { options.encoding = 'UTF-8' }
+tasks.withType(Test) { maxHeapSize = '800m'; maxParallelForks = 1; forkEvery = 1 }

@@ -4,6 +4,7 @@ package com.bplus.surveynavigator;
 import android.Manifest;
 import android.app.Activity;
 
+import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
@@ -38,6 +39,7 @@ import java.util.*;
 
 public class MainActivity extends Activity implements LocationListener, SensorEventListener {
     private static final int REQ_LOC = 11, REQ_IMPORT = 12, REQ_SAVE = 13;
+    private byte[] pendingBytes;
     private String pendingExport, pendingMime, pendingSrcUri, pendingSrcName;
     Store store; Ui ui;
     private FrameLayout content; private final View[] panels = new View[3]; private View guidePanel; private int tab = 0;
@@ -272,7 +274,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         setContentView(root);
         applyMode();
         refreshAll();
+        getWindow().getDecorView().post(() -> handleIncoming(getIntent()));
     }
+
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); handleIncoming(i); }
 
     private void showTab(int t) { tab = t; guiding = false; applyMode(); if (t == 1) refreshPoints(); }
 
@@ -669,7 +674,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         root.addView(tr, none);
         LinearLayout exr = ui.hbox(); exr.setPadding(ui.dp(14), 0, ui.dp(14), ui.dp(6));
         exr.addView(exportPill(ui.t("Export points (CSV)", "تصدير النقاط (CSV)"), () -> exportDirect(false)), ui.lp(0, ui.dp(44), 0, 0, 4, 0));
-        exr.addView(exportPill(ui.t("Export CAD (DXF)", "تصدير كاد (DXF)"), () -> exportDirect(true)), ui.lp(0, ui.dp(44), 4, 0, 0, 0));
+        exr.addView(exportPill(ui.t("Export CAD (DXF, DWG)", "تصدير كاد (DXF, DWG)"), () -> cadExportChoice()), ui.lp(0, ui.dp(44), 4, 0, 0, 0));
         for (int i = 0; i < 2; i++) ((LinearLayout.LayoutParams) exr.getChildAt(i).getLayoutParams()).weight = 1;
         root.addView(exr, none);
         filterBox = edit(ui.t("Filter by name", "تصفية بالاسم"), false); filterBox.setVisibility(View.GONE);
@@ -754,7 +759,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private void exportFlow() {
         if (store.points.isEmpty()) { Toast.makeText(this, ui.t("No points", "لا توجد نقاط"), Toast.LENGTH_SHORT).show(); return; }
         final String[] fm = {"CSV (" + ui.t("text, opens in Excel", "نص، يفتح في إكسل") + ")", "DXF (" + ui.t("AutoCAD", "أوتوكاد") + ")"};
-        ui.dlg(this).setTitle(ui.t("File format", "صيغة الملف")).setItems(fm, (d, w) -> crsSheet(ui.t("Save coordinates in system", "حفظ الإحداثيات بنظام"), store.crsKey(), c -> writeExport(w == 1, c)))
+        ui.dlg(this).setTitle(ui.t("File format", "صيغة الملف")).setItems(fm, (d, w) -> crsSheet(ui.t("Save coordinates in system", "حفظ الإحداثيات بنظام"), store.crsKey(), c -> writeExport(w == 1 ? 1 : 0, c)))
                 .setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
     }
 
@@ -768,10 +773,40 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     private void exportDirect(boolean dxf) {
         if (store.points.isEmpty() && store.lines.isEmpty()) { Toast.makeText(this, ui.t("Nothing to export", "لا يوجد ما يُصدَّر"), Toast.LENGTH_SHORT).show(); return; }
-        crsSheet(ui.t("Save coordinates in system", "حفظ الإحداثيات بنظام"), store.crsKey(), c -> writeExport(dxf, c));
+        crsSheet(ui.t("Save coordinates in system", "حفظ الإحداثيات بنظام"), store.crsKey(), c -> writeExport(dxf ? 1 : 0, c));
     }
 
-    private void writeExport(boolean dxf, Crs crs) {
+    private void cadExportChoice() {
+        if (store.points.isEmpty() && store.lines.isEmpty()) { Toast.makeText(this, ui.t("Nothing to export", "لا يوجد ما يُصدَّر"), Toast.LENGTH_SHORT).show(); return; }
+        final String[] it = {ui.t("DXF, whole drawing", "DXF، الرسم كامل"), ui.t("DWG, whole drawing", "DWG، الرسم كامل"), ui.t("DWG, points only", "DWG، النقاط فقط")};
+        ui.dlg(this).setTitle(ui.t("Export CAD", "تصدير كاد")).setItems(it, (d, w) -> {
+            if (w == 0) { exportDirect(true); return; }
+            final int kind = w == 1 ? 2 : 3;
+            cad.choice(ui.t("Export DWG", "تصدير DWG"), ui.t("Saves a new DWG file (AutoCAD 2000 format). Not yet tested on real AutoCAD. If it does not open, export DXF instead.", "يحفظ ملف DWG جديد (صيغة أوتوكاد 2000). لم يُختبر على أوتوكاد حقيقي بعد. لو لم يفتح استخدم تصدير DXF."),
+                    new String[]{ui.t("Cancel", "إلغاء"), ui.t("Continue", "متابعة")}, new int[]{1, 0}, new Runnable[]{null, () -> crsSheet(ui.t("Save coordinates in system", "حفظ الإحداثيات بنظام"), store.crsKey(), c -> writeExport(kind, c))}, true);
+        }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
+    }
+
+    /** kind: 0 CSV, 1 DXF, 2 DWG whole drawing, 3 DWG points only. */
+    private void writeExport(int kind, Crs crs) {
+        boolean dxf = kind == 1;
+        pendingBytes = null; pendingExport = null;
+        if (kind >= 2) {
+            if (!DwgNative.available()) { toast(ui.t("DWG export is not available on this phone type. Use DXF.", "تصدير DWG غير متاح على هذا النوع من الهواتف. استخدم DXF.")); return; }
+            File tmp = new File(getCacheDir(), "export.dwg");
+            try {
+                int rc = DwgNative.write(tmp.getAbsolutePath(), Exporter.dwgSpec(store.points, store.lines, store.texts, crs, kind == 3).getBytes("UTF-8"));
+                if (rc != 0 || !tmp.exists() || tmp.length() < 100) { toast(ui.t("Could not create the DWG file (code " + rc + "). Use DXF.", "تعذر إنشاء ملف DWG (الرمز " + rc + "). استخدم DXF.")); return; }
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(); byte[] buf = new byte[8192];
+                try (java.io.FileInputStream fi = new java.io.FileInputStream(tmp)) { int n; while ((n = fi.read(buf)) > 0) bo.write(buf, 0, n); }
+                pendingBytes = bo.toByteArray();
+            } catch (Exception ex) { toast(ui.t("Could not create the DWG file: ", "تعذر إنشاء ملف DWG: ") + ex.getMessage()); return; }
+            finally { tmp.delete(); }
+            pendingMime = "application/octet-stream";
+            pendingName = safeName(store.projectName()) + "-" + crs.key.replace(':', '-').replace('.', '_') + (kind == 3 ? "-points" : "") + ".dwg";
+            pendingExport = "";
+            newFileDialog(); return;
+        }
         pendingExport = dxf ? Exporter.dxf(store.points, store.lines, store.texts, crs) : Exporter.csv(store.points, crs);
         pendingMime = dxf ? "application/dxf" : "text/csv";
         pendingName = safeName(store.projectName()) + "-" + crs.key.replace(':', '-').replace('.', '_') + (dxf ? ".dxf" : ".csv");
@@ -836,12 +871,12 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     private void finishSave(Uri u) {
         try (OutputStream o = getContentResolver().openOutputStream(u, "wt")) {
-            o.write(pendingExport.getBytes("UTF-8"));
+            o.write(pendingBytes != null ? pendingBytes : pendingExport.getBytes("UTF-8"));
             Toast.makeText(this, ui.t("Saved", "تم الحفظ"), Toast.LENGTH_LONG).show();
         } catch (Exception ex) {
             Toast.makeText(this, ui.t("Could not save: ", "تعذر الحفظ: ") + ex.getMessage(), Toast.LENGTH_LONG).show();
         }
-        pendingExport = null;
+        pendingExport = null; pendingBytes = null;
     }
 
 
@@ -870,7 +905,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 }
                 byte[] bytes = bo.toByteArray();
                 String lower = name.toLowerCase(Locale.ROOT);
-                if (Importer.looksLikeDwg(bytes) || lower.endsWith(".dwg")) throw new IOException(ui.t("DWG is not supported. In AutoCAD use SAVEAS and pick DXF (ASCII), or export points to CSV.", "ملفات DWG غير مدعومة. من أوتوكاد احفظ بصيغة DXF (ASCII) أو صدّر النقاط CSV."));
+                if (Importer.looksLikeDwg(bytes) || lower.endsWith(".dwg")) { final byte[] bb = bytes; final String nn = name; runOnUiThread(() -> openedFromOutside(bb, nn)); return; }
                 if (Importer.looksBinaryDxf(bytes)) throw new IOException(ui.t("Binary DXF is not supported. Save as ASCII DXF.", "DXF الثنائي غير مدعوم. احفظه بصيغة ASCII."));
                 String text = new String(bytes, "UTF-8");
                 Importer.Result r;
@@ -879,11 +914,193 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 else r = Importer.parseCsv(text);
                 if (r.points.isEmpty() && r.lines.isEmpty()) throw new IOException(ui.t("No points found in this file", "لم يتم العثور على نقاط في الملف"));
                 final Importer.Result rr = r; final String nm = name; pendingSrcName = lower.endsWith(".dxf") ? name : null;
-                runOnUiThread(() -> chooseLayers(rr, nm));
+                final String kbb = (bytes.length / 1024 + 1) + ui.t(" KB", " ك.ب"); final boolean isDxf = lower.endsWith(".dxf");
+                runOnUiThread(() -> { if (isDxf) cadSheet(rr, nm, kbb, false); else chooseLayers(rr, nm); });
             } catch (Exception ex) {
                 runOnUiThread(() -> ui.dlg(this).setMessage(ex.getMessage()).setPositiveButton(ui.t("OK", "حسنًا"), null).show());
             }
         }).start();
+    }
+
+    // ------------------------------------------------------------ files opened from other apps
+    private void handleIncoming(Intent in) {
+        if (in == null || in.getBooleanExtra("sn_handled", false)) return;
+        Uri u = null;
+        if (Intent.ACTION_VIEW.equals(in.getAction())) u = in.getData();
+        else if (Intent.ACTION_SEND.equals(in.getAction())) u = in.getParcelableExtra(Intent.EXTRA_STREAM);
+        if (u == null) return;
+        in.putExtra("sn_handled", true);
+        final Uri uri = u;
+        new Thread(() -> {
+            try {
+                String name = "file";
+                try (Cursor c = getContentResolver().query(uri, null, null, null, null)) { if (c != null && c.moveToFirst()) { int ix = c.getColumnIndex(OpenableColumns.DISPLAY_NAME); if (ix >= 0 && c.getString(ix) != null) name = c.getString(ix); } } catch (Exception ignored) { }
+                if (name.equals("file") && uri.getLastPathSegment() != null) name = uri.getLastPathSegment();
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                try (InputStream is = getContentResolver().openInputStream(uri)) {
+                    byte[] b = new byte[32768]; int k, tot = 0;
+                    while ((k = is.read(b)) > 0) { tot += k; if (tot > 40_000_000) throw new IOException(ui.t("File is too large", "الملف كبير جدًا")); bo.write(b, 0, k); }
+                }
+                final byte[] bytes = bo.toByteArray(); final String nm = name;
+                runOnUiThread(() -> openedFromOutside(bytes, nm));
+            } catch (Exception ex) {
+                runOnUiThread(() -> ui.dlg(this).setMessage(ui.t("Could not open the file: ", "تعذر فتح الملف: ") + ex.getMessage()).setPositiveButton(ui.t("OK", "حسنًا"), null).show());
+            }
+        }).start();
+    }
+
+    // ------------------------------------------------------------ import sheets (cleaner layout)
+    private View chevron() { return icon(ui.ar ? "prev" : "next", 18, ui.sub); }
+
+    /** A tappable card: icon, title, one line of help, chevron. */
+    private View optionRow(String ic, String title, String sub, View.OnClickListener cb) {
+        LinearLayout r = ui.hbox(); r.setGravity(Gravity.CENTER_VERTICAL); r.setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(14)); r.setBackground(ui.round(ui.chip, 14));
+        r.addView(icon(ic, 24, ui.primary));
+        LinearLayout c = ui.vbox(); c.setPaddingRelative(ui.dp(14), 0, ui.dp(8), 0); c.addView(ui.label(title, 15, ui.text, true)); c.addView(ui.label(sub, 12, ui.sub, false));
+        r.addView(c, new LinearLayout.LayoutParams(0, -2, 1f)); r.addView(chevron()); r.setOnClickListener(cb);
+        r.setLayoutParams(ui.lp(-1, -2, 0, 0, 0, 8)); return r;
+    }
+
+    /** A setting card: small label on top, the current value below, chevron. */
+    private View valueRow(String label, String value, View.OnClickListener cb) {
+        LinearLayout r = ui.hbox(); r.setGravity(Gravity.CENTER_VERTICAL); r.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10)); r.setBackground(ui.round(ui.chip, 14));
+        LinearLayout c = ui.vbox(); c.addView(ui.label(label, 12, ui.sub, false)); TextView v = ui.label(value, 15, ui.text, true); v.setTextDirection(View.TEXT_DIRECTION_LTR); c.addView(v);
+        r.addView(c, new LinearLayout.LayoutParams(0, -2, 1f)); r.addView(chevron()); r.setOnClickListener(cb);
+        r.setLayoutParams(ui.lp(-1, -2, 0, 0, 0, 8)); return r;
+    }
+
+    private TextView textButton(String s, View.OnClickListener cb) {
+        TextView t = ui.label(s, 15, ui.primary, true); t.setGravity(Gravity.CENTER); t.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); t.setPadding(0, ui.dp(12), 0, ui.dp(4)); t.setOnClickListener(cb); return t;
+    }
+
+    private void unitsChooser(boolean[] feet, Runnable after) {
+        String[] it = {ui.t("Metres", "متر"), ui.t("Feet (converted to metres)", "قدم (يتحول إلى متر)")};
+        ui.dlg(this).setTitle(ui.t("Units in the file", "وحدة الملف")).setSingleChoiceItems(it, feet[0] ? 1 : 0, (d, w) -> { feet[0] = w == 1; d.dismiss(); after.run(); }).show();
+    }
+
+    /** What to do with a DXF/DWG: import the points only, or open the whole drawing. Units default to metres and are never converted silently. */
+    private void cadSheet(final Importer.Result r, final String name, String kb, boolean dwg) {
+        final boolean[] feet = {false}; final Dialog[] h = new Dialog[1]; final LinearLayout b = ui.vbox();
+        final Runnable[] draw = new Runnable[1];
+        draw[0] = () -> {
+            b.removeAllViews();
+            b.addView(optionRow("pin", ui.t("Import points", "استيراد النقاط"), ui.t("Only the points go to your list", "النقاط فقط تُضاف إلى قائمتك"), v -> {
+                h[0].dismiss(); Importer.scale(r, feet[0] ? PointsImport.FOOT : 1);
+                Importer.Result o = PointsImport.pointsOnly(r);
+                if (o.points.isEmpty()) toast(ui.t("No points found in this file", "لم يتم العثور على نقاط في الملف")); else chooseCrsFor(o, name, null); }));
+            b.addView(optionRow("layers", ui.t("Open the whole drawing", "فتح الرسم كاملًا"), ui.t("Points, lines and layers", "النقاط والخطوط والطبقات"), v -> {
+                h[0].dismiss(); Importer.scale(r, feet[0] ? PointsImport.FOOT : 1);
+                if (r.points.isEmpty() && r.lines.isEmpty()) toast(ui.t("No points found in this file", "لم يتم العثور على نقاط في الملف")); else chooseLayers(r, name); }));
+            b.addView(valueRow(ui.t("Units in the file", "وحدة الملف"), feet[0] ? ui.t("Feet (converted to metres)", "قدم (يتحول إلى متر)") : ui.t("Metres", "متر"), v -> unitsChooser(feet, draw[0])));
+            if (dwg) b.addView(ui.label(ui.t("Only points, lines and polylines are read. Other objects are skipped. Not yet tested with every AutoCAD version.", "تتم قراءة النقاط والخطوط فقط. باقي الكائنات يتم تخطيها. لم تُختبر مع كل إصدارات أوتوكاد بعد."), 12, ui.sub, false), ui.lp(-1, -2, 2, 2, 2, 4));
+            b.addView(textButton(ui.t("Cancel", "إلغاء"), v -> h[0].dismiss()), new LinearLayout.LayoutParams(-1, -2));
+        };
+        draw[0].run();
+        h[0] = sheet(name, (dwg ? ui.t("DWG drawing", "رسم DWG") : ui.t("CAD drawing", "رسم كاد")) + " \u00B7 " + r.points.size() + ui.t(" points", " نقطة") + " \u00B7 " + r.lines.size() + ui.t(" lines", " خط") + " \u00B7 \u200F" + kb, b, null, null);
+    }
+
+    private void openedFromOutside(byte[] bytes, String name) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        pendingSrcUri = null; pendingSrcName = null;   // never "replace original" for files opened from outside
+        String kb = (bytes.length / 1024 + 1) + ui.t(" KB", " ك.ب");
+        if (Importer.looksLikeDwg(bytes) || lower.endsWith(".dwg")) { dwgChooser(bytes, name, kb); return; }
+        if (Importer.looksBinaryDxf(bytes)) { ui.dlg(this).setMessage(ui.t("Binary DXF is not supported. Save as ASCII DXF.", "DXF الثنائي غير مدعوم. احفظه بصيغة ASCII.")).setPositiveButton(ui.t("OK", "حسنًا"), null).show(); return; }
+        final String text;
+        try { text = new String(bytes, "UTF-8"); } catch (Exception e) { return; }
+        if (lower.endsWith(".dxf") || text.startsWith("  0\nSECTION") || text.startsWith("0\r\nSECTION") || text.startsWith("  0\r\nSECTION") || text.startsWith("0\nSECTION")) {
+            final Importer.Result r = Importer.parseDxf(text);
+            cadSheet(r, name, kb, false);
+            return;
+        }
+        if (lower.endsWith(".kml")) { Importer.Result r = Importer.parseKml(text); if (r.points.isEmpty() && r.lines.isEmpty()) toast(ui.t("No points found in this file", "لم يتم العثور على نقاط في الملف")); else chooseLayers(r, name); return; }
+        pointsDialog(text, name);
+    }
+
+    private void dwgChooser(byte[] bytes, String name, String kb) {
+        final Importer.Result r;
+        try {
+            File tmp = new File(getCacheDir(), "open.dwg");
+            try (java.io.FileOutputStream fo = new java.io.FileOutputStream(tmp)) { fo.write(bytes); }
+            DwgReader.Out o = DwgReader.read(tmp);
+            tmp.delete();
+            if (o.error != 0 && o.r.points.isEmpty() && o.r.lines.isEmpty()) throw new IOException(ui.t("This DWG could not be read (code " + o.error + ").", "تعذرت قراءة ملف DWG (الرمز " + o.error + ")."));
+            r = o.r;
+        } catch (IllegalStateException e) {
+            ui.dlg(this).setMessage(ui.t("DWG reading is not available on this phone type. In AutoCAD use SAVEAS and pick DXF.", "قراءة DWG غير متاحة على هذا النوع من الهواتف. من أوتوكاد احفظ بصيغة DXF.")).setPositiveButton(ui.t("OK", "حسنًا"), null).show(); return;
+        } catch (Exception e) {
+            ui.dlg(this).setMessage(e.getMessage()).setPositiveButton(ui.t("OK", "حسنًا"), null).show(); return;
+        }
+        cadSheet(r, name, kb, true);
+    }
+
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+
+    private TextView chipView(String label, boolean on, View.OnClickListener cb) {
+        TextView t = ui.label(label, 13, on ? ui.onPrimary : ui.primary, false);
+        t.setBackground(on ? ui.round(ui.primary, 16) : ui.round(ui.chip, 16));
+        t.setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2); lp.setMarginEnd(ui.dp(6)); lp.topMargin = ui.dp(4); lp.bottomMargin = ui.dp(8); t.setLayoutParams(lp);
+        t.setOnClickListener(cb);
+        return t;
+    }
+
+    /** Import points from a text/CSV file with a column mapping. */
+    private void pointsDialog(String text, String name) {
+        final PointsImport[] pi = {PointsImport.parse(text, PointsImport.detectDelimiter(text))};
+        final boolean[] feet = {false}; final boolean[] auto = {true}; final boolean[] adv = {false};
+        final String[] crsKey = {store.crsKey()};
+        final LinearLayout body = ui.vbox();
+        final Dialog[] dlg = new Dialog[1];
+        final Runnable[] draw = new Runnable[1];
+        draw[0] = () -> {
+            body.removeAllViews();
+            PointsImport p = pi[0];
+            PointsImport.Result res = p.build(feet[0] ? PointsImport.FOOT : 1);
+            body.addView(ui.label(res.points.size() + ui.t(" points found", " نقطة تم العثور عليها") + (res.skipped > 0 ? " \u00B7 " + res.skipped + (res.skipped == 1 ? ui.t(" row skipped", " صف متخطى") : ui.t(" rows skipped", " صفوف متخطاة")) : ""), 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 8));
+            // preview: first 3 rows, columns titled by role (tap a title to change it)
+            String[] rn = {ui.t("Ignore", "تجاهل"), ui.t("Name", "الاسم"), "E", "N", ui.t("Height", "الارتفاع")};
+            TableLayout tl = new TableLayout(this); tl.setPadding(0, 0, 0, ui.dp(8)); tl.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+            TableRow hr = new TableRow(this);
+            for (int c = 0; c < p.cols; c++) {
+                final int ci = c;
+                TextView h = ui.label(rn[p.roles[c]] + " \u25BE", 12, ui.primary, true); h.setPadding(ui.dp(4), ui.dp(4), ui.dp(14), ui.dp(4));
+                h.setOnClickListener(v -> ui.dlg(this).setItems(rn, (d2, w) -> { p.roles[ci] = w; draw[0].run(); }).show());
+                hr.addView(h);
+            }
+            tl.addView(hr);
+            for (int r = p.header ? 1 : 0, shown = 0; r < p.rows.size() && shown < 3; r++, shown++) {
+                TableRow tr = new TableRow(this); String[] row = p.rows.get(r);
+                for (int c = 0; c < p.cols; c++) { TextView cell = ui.label(c < row.length ? row[c] : "", 13, ui.text, false); cell.setPadding(ui.dp(4), ui.dp(5), ui.dp(14), ui.dp(5)); cell.setTextDirection(View.TEXT_DIRECTION_LTR); tr.addView(cell); }
+                tl.addView(tr);
+            }
+            HorizontalScrollView hs = new HorizontalScrollView(this); hs.addView(tl); body.addView(hs);
+            body.addView(valueRow(ui.t("Coordinate system", "نظام الإحداثيات"), Crs.fromKey(crsKey[0]).label, v -> crsSheet(ui.t("Coordinate system of this file", "نظام إحداثيات الملف"), crsKey[0], c -> { crsKey[0] = c.key; draw[0].run(); })));
+            body.addView(valueRow(ui.t("Units", "الوحدة"), feet[0] ? ui.t("Feet (converted to metres)", "قدم (يتحول إلى متر)") : ui.t("Metres", "متر"), v -> unitsChooser(feet, draw[0])));
+            TextView at = ui.label((adv[0] ? "\u25B4 " : "\u25BE ") + ui.t("Advanced: columns, separator, header", "متقدم: الأعمدة، الفاصل، العناوين"), 13, ui.primary, false); at.setPadding(0, ui.dp(6), 0, ui.dp(10));
+            at.setOnClickListener(v -> { adv[0] = !adv[0]; draw[0].run(); }); body.addView(at);
+            if (adv[0]) {
+                body.addView(ui.label(ui.t("Separator", "الفاصل"), 12, ui.sub, false));
+                LinearLayout r1 = ui.hbox();
+                String[] dl = {",", ";", "\t", " "}; String[] dn = {ui.t("Comma", "فاصلة"), ";", ui.t("Tab", "تاب"), ui.t("Space", "مسافة")};
+                String det = PointsImport.detectDelimiter(text);
+                for (int i = 0; i < dl.length; i++) { final String d = dl[i]; r1.addView(chipView((auto[0] && d.equals(det) ? ui.t("Auto: ", "تلقائي: ") : "") + dn[i], d.equals(p.delimiter), v -> { auto[0] = d.equals(det); pi[0] = PointsImport.parse(text, d); draw[0].run(); })); }
+                body.addView(r1);
+                LinearLayout r2 = ui.hbox();
+                r2.addView(chipView(ui.t("First row is a header", "الصف الأول عناوين"), p.header, v -> { p.header = !p.header; draw[0].run(); }));
+                body.addView(r2);
+                body.addView(ui.label(ui.t("Wrong column? Tap its title in the table.", "عمود غلط؟ اضغط على عنوانه في الجدول."), 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 10));
+            }
+            Button go = ui.button(ui.t("Import ", "استيراد ") + res.points.size() + ui.t(" points", " نقطة"), true); go.setEnabled(!res.points.isEmpty());
+            go.setOnClickListener(v -> {
+                dlg[0].dismiss();
+                Importer.Result r = new Importer.Result(); r.points.addAll(res.points); r.skipped = res.skipped;
+                finishImport(r, name, null, Crs.fromKey(crsKey[0]));
+            });
+            body.addView(go, ui.lp(-1, ui.dp(50), 0, 4, 0, 0));
+            body.addView(textButton(ui.t("Cancel", "إلغاء"), v -> dlg[0].dismiss()), new LinearLayout.LayoutParams(-1, -2));
+        };
+        draw[0].run();
+        dlg[0] = sheet(name, null, body, null, null);
     }
 
     private void chooseLayers(Importer.Result r, String name) {
@@ -1093,7 +1310,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private void aboutDialog() {
         LinearLayout c = ui.vbox(); c.setPadding(ui.dp(20), ui.dp(12), ui.dp(20), 0);
         c.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
-        c.addView(ui.label("B+ Survey Navigator  " + BuildConfig.VERSION_NAME, 16, ui.text, true));
+        c.addView(ui.label("B+ Advanced Survey  " + BuildConfig.VERSION_NAME, 16, ui.text, true));
         c.addView(ui.label(ui.t("Bplus Software · Basem Helmy", "Bplus Software · باسم حلمي"), 13, ui.sub, false));
         String[][] links = {{ui.t("Email", "البريد"), "mailto:basem.sadoun@gmail.com"}, {"Facebook", "https://www.facebook.com/share/1Dc1WUNHUF/"}, {"YouTube", "https://youtube.com/@basem.sadoun"}, {"GitHub", "https://github.com/Bplus-Software"}};
         LinearLayout row = null;
@@ -1108,7 +1325,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         LinearLayout duaCard = ui.vbox(); duaCard.setBackground(ui.round(ui.chip, 14)); duaCard.setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(14)); duaCard.addView(dua, new LinearLayout.LayoutParams(-1, -2));
         c.addView(duaCard, ui.lp(-1, -2, 0, 14, 0, 10));
         c.addView(ui.label(ui.t("Maps: © OpenStreetMap contributors; imagery © Esri, Maxar, Earthstar Geographics.", "الخرائط: © مساهمو OpenStreetMap؛ الصور © Esri, Maxar, Earthstar Geographics."), 11, ui.sub, false));
-        c.addView(ui.label(ui.t("Open source: GNU GPL v3 or later. Source: github.com/Bplus-Software/Bplus-Survey-Navigator", "برنامج مفتوح المصدر: رخصة GNU GPL الإصدار 3 أو أحدث. الشيفرة: github.com/Bplus-Software/Bplus-Survey-Navigator"), 11, ui.sub, false));
+        c.addView(ui.label(ui.t("Open source: GNU GPL v3 or later. Source: github.com/Bplus-Software/Bplus-Advanced-Survey", "برنامج مفتوح المصدر: رخصة GNU GPL الإصدار 3 أو أحدث. الشيفرة: github.com/Bplus-Software/Bplus-Advanced-Survey"), 11, ui.sub, false));
         c.addView(ui.label(ui.t("KSA-GRF17 (new Saudi national system) is treated as WGS84 UTM (the difference is below GPS accuracy). Old NGN / Ain el Abd 1970 uses a published datum shift with 10 to 20 m accuracy: reference only, not for staking. Other local datums are not supported.", "نظام KSA-GRF17 (الوطني السعودي الجديد) يُعامل كـ WGS84 UTM (الفرق أقل من دقة الـGPS). أما NGN القديم / عين العبد 1970 فيستخدم تحويلًا مرجعيًا منشورًا بدقة 10 إلى 20 م: للاطلاع فقط وليس للتوقيع. باقي الأنظمة المحلية غير مدعومة."), 11, ui.sub, false));
         ui.dlg(this).setView(c).setPositiveButton(ui.t("OK", "حسنًا"), null).show();
     }
@@ -1124,7 +1341,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             if (offer == null) { updateMessage(ui.t("Up to date", "التطبيق محدّث"), ui.t("You have the latest version.", "لديك أحدث إصدار.")); return; }
             ui.dlg(this).setTitle(ui.t("Update available", "تحديث متاح")).setMessage(ui.t("Download and install version ", "تنزيل وتثبيت الإصدار ") + offer.version + "?")
                     .setPositiveButton(ui.t("Download", "تنزيل"), (d, w) -> {
-                        if (!Updater.canInstall(this)) { Toast.makeText(this, ui.t("Allow B+ Survey Navigator to install apps, then tap Check for updates again", "اسمح للتطبيق بتثبيت التطبيقات ثم اضغط التحقق من التحديثات مرة أخرى"), Toast.LENGTH_LONG).show(); return; }
+                        if (!Updater.canInstall(this)) { Toast.makeText(this, ui.t("Allow B+ Advanced Survey to install apps, then tap Check for updates again", "اسمح للتطبيق بتثبيت التطبيقات ثم اضغط التحقق من التحديثات مرة أخرى"), Toast.LENGTH_LONG).show(); return; }
                         if (Updater.busy()) return;
                         Toast.makeText(this, ui.t("Downloading...", "جارٍ التنزيل..."), Toast.LENGTH_SHORT).show();
                         Updater.download(this, offer, (ok2, m2, o2) -> { if (ok2) updateMessage(ui.t("Downloaded", "تم التنزيل"), ui.t("Confirm the install on the next screen.", "أكّد التثبيت في الشاشة التالية.")); else updateMessage(ui.t("Update failed", "فشل التحديث"), m2); });
