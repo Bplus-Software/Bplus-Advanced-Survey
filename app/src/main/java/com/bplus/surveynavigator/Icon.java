@@ -50,6 +50,9 @@ public final class Icon extends View {
         P.put("text", "M5 6 V4 H19 V6 M12 4 V20 M9 20 H15");
         P.put("edit", "M4 20 H8 L19 9 L15 5 L4 16 Z M13 7 L17 11");
         P.put("copy", "M9 9 H20 V20 H9 Z M5 15 V4 H16");
+        P.put("offset", "M4 20 V10 A6 6 0 0 1 10 4 H20 M10 20 V14 A2 2 0 0 1 12 12 H20");
+        P.put("rect", "M4 6 H20 V18 H4 Z");
+        P.put("leader", "M4 20 L11 11 H20 M4 20 L5 15 M4 20 L9 19");
         P.put("rot", "M20 12 A8 8 0 1 1 17.7 6.3 M20 4 V9 H15");
         P.put("scale", "M4 20 L20 4 M4 14 V20 H10 M14 4 H20 V10");
         P.put("cad", "M3 4 H21 V9 H3 Z M3 11 H21 V16 H3 Z M3 18 H14 V21 H3 Z");

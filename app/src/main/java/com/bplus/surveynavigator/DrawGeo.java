@@ -11,6 +11,22 @@ public final class DrawGeo {
     /** AutoCAD's standard revision-cloud arc bulge (as used by ezdxf / AutoCAD REVCLOUD). */
     public static final double CLOUD_BULGE = 0.520567050552;
 
+    /** Four corners of the rectangle with opposite corners a and b, axis-aligned in the coordinates given (E/N). Null when it has no width or height. */
+    public static List<double[]> rectCorners(double[] a, double[] b) {
+        if (Math.abs(a[0] - b[0]) < 1e-6 || Math.abs(a[1] - b[1]) < 1e-6) return null;
+        List<double[]> o = new ArrayList<>();
+        o.add(new double[]{a[0], a[1]}); o.add(new double[]{b[0], a[1]}); o.add(new double[]{b[0], b[1]}); o.add(new double[]{a[0], b[1]});
+        return o;
+    }
+
+    /** Arrowhead triangle for a leader: tip, and two base corners {x,y} set back len along the line to the bend, half-width hw. Null if tip and bend coincide. */
+    public static double[][] arrowHead(double[] tip, double[] bend, double len, double hw) {
+        double dx = bend[0] - tip[0], dy = bend[1] - tip[1], d = Math.hypot(dx, dy); if (d < 1e-9) return null;
+        double ux = dx / d, uy = dy / d; len = Math.min(len, d * 0.9);
+        double bx = tip[0] + ux * len, by = tip[1] + uy * len;
+        return new double[][]{{tip[0], tip[1]}, {bx - uy * hw, by + ux * hw}, {bx + uy * hw, by - ux * hw}};
+    }
+
     /** Circle through three points: {cx, cy, r}, or null when they are collinear (or two coincide). */
     public static double[] circle3(double ax, double ay, double bx, double by, double cx, double cy) {
         double d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
