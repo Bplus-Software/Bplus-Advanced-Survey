@@ -1,5 +1,6 @@
 /* Survey Navigator - GPLv3-or-later. Reads a DWG with LibreDWG and prints entities as text.
-   Lines: "P\tlayer\tx\ty\tz", "L\tlayer\tx1\ty1\tx2\ty2", "W\tlayer\tclosed\tn\tx\ty ..." (lwpolyline).
+   Lines: "P\tlayer\tx\ty\tz", "L\tlayer\tx1\ty1\tx2\ty2", "W\tlayer\tclosed\tn\tx\ty ..." (flat lwpolyline),
+   "W3\tlayer\tclosed\tn\tx\ty\tz ..." (polyline with elevations; z is "nan" when a vertex has none).
    First line: "V\t<dwg version number>"; also "S\tcount" (other entities not read; may include objects inside block definitions), "T\tlayer\tx\ty\th\ttext" (TEXT, MTEXT, ATTRIB). Errors: "E\t<code>". */
 #include <stdarg.h>
 #include <stdio.h>
@@ -25,13 +26,42 @@ static void layer(Buf *B, Dwg_Object *o) {
 static void txt(Buf *B, const char *s) {
   for (const char *p = s; *p; p++) put(B, "%c", (*p == '\t' || *p == '\n' || *p == '\r') ? ' ' : *p);
 }
+/* Layer name sanitized into a caller buffer (for entities whose vertices arrive as later objects). */
+static void layer_str(Dwg_Object *o, char *out, size_t n) {
+  int err = 0; char *l = NULL;
+  if (o->tio.entity) l = dwg_ent_get_layer_name((const dwg_obj_ent *)o->tio.entity, &err);
+  const char *s = (l && !err) ? l : "0"; size_t i = 0;
+  for (const char *p = s; *p && i + 1 < n; p++) { char c = *p; out[i++] = (c == '\t' || c == '\n' || c == '\r') ? ' ' : c; }
+  out[i] = 0;
+}
+
+/* Vertices of an old-style POLYLINE_2D/3D being collected until its SEQEND. */
+typedef struct { double x, y, z; int hasZ; } Vtx;
+typedef struct { Vtx *v; size_t n, cap; char layer[256]; int closed, active; } Poly;
+static void poly_flush(Buf *B, Poly *P) {
+  if (!P->active) return;
+  P->active = 0;
+  if (P->n < 2) return;
+  int anyZ = 0; for (size_t k = 0; k < P->n; k++) if (P->v[k].hasZ) anyZ = 1;
+  put(B, anyZ ? "W3\t" : "W\t"); put(B, "%s", P->layer); put(B, "\t%d\t%u", P->closed, (unsigned)P->n);
+  for (size_t k = 0; k < P->n; k++) {
+    put(B, "\t%.6f\t%.6f", P->v[k].x, P->v[k].y);
+    if (anyZ) { if (P->v[k].hasZ) put(B, "\t%.6f", P->v[k].z); else put(B, "\tnan"); }
+  }
+  put(B, "\n");
+}
+static void poly_add(Poly *P, double x, double y, double z, int hasZ) {
+  if (!P->active) return;
+  if (P->n + 1 > P->cap) { P->cap = (P->cap + 32) * 2; P->v = realloc(P->v, P->cap * sizeof(Vtx)); }
+  P->v[P->n].x = x; P->v[P->n].y = y; P->v[P->n].z = z; P->v[P->n].hasZ = hasZ; P->n++;
+}
 /* returns malloc'd text, caller frees with free(); NULL on out-of-memory */
 char *dwgtext(const char *path) {
   Buf B = {0}; Dwg_Data dwg; memset(&dwg, 0, sizeof dwg);
   int err = dwg_read_file(path, &dwg);
   if (err >= DWG_ERR_CRITICAL || dwg.num_objects == 0) { put(&B, "E\t%d\n", err); return B.b; }
   put(&B, "V\t%d\n", (int)dwg.header.version);
-  unsigned skipped = 0;
+  unsigned skipped = 0; Poly P = {0}; double poly2d_elev = 0;
   for (BITCODE_BL i = 0; i < dwg.num_objects; i++) {
     Dwg_Object *o = &dwg.object[i];
     if (o->supertype != DWG_SUPERTYPE_ENTITY || !o->tio.entity) continue;
@@ -41,20 +71,37 @@ char *dwgtext(const char *path) {
       case DWG_TYPE_LINE: { Dwg_Entity_LINE *l = o->tio.entity->tio.LINE; if (!l) break;
         put(&B, "L\t"); layer(&B, o); put(&B, "\t%.6f\t%.6f\t%.6f\t%.6f\n", l->start.x, l->start.y, l->end.x, l->end.y); break; }
       case DWG_TYPE_LWPOLYLINE: { Dwg_Entity_LWPOLYLINE *w = o->tio.entity->tio.LWPOLYLINE; if (!w || !w->points) break;
+        if (w->elevation != 0) { // flat LWPOLYLINE keeps 2D record; non-zero elevation becomes per-vertex Z
+          put(&B, "W3\t"); layer(&B, o); put(&B, "\t%d\t%u", (w->flag & 512) ? 1 : 0, (unsigned)w->num_points);
+          for (BITCODE_BL k = 0; k < w->num_points; k++) put(&B, "\t%.6f\t%.6f\t%.6f", w->points[k].x, w->points[k].y, w->elevation);
+          put(&B, "\n"); break; }
         put(&B, "W\t"); layer(&B, o); put(&B, "\t%d\t%u", (w->flag & 512) ? 1 : 0, (unsigned)w->num_points);
         for (BITCODE_BL k = 0; k < w->num_points; k++) put(&B, "\t%.6f\t%.6f", w->points[k].x, w->points[k].y);
         put(&B, "\n"); break; }
+      case DWG_TYPE_POLYLINE_2D: case DWG_TYPE_POLYLINE_3D: { // old-style polyline: vertices follow as separate objects until SEQEND
+        poly_flush(&B, &P);
+        P.active = 1; P.n = 0; layer_str(o, P.layer, sizeof P.layer);
+        if (o->fixedtype == DWG_TYPE_POLYLINE_2D) { Dwg_Entity_POLYLINE_2D *w = o->tio.entity->tio.POLYLINE_2D; P.closed = (w && (w->flag & 1)) ? 1 : 0; poly2d_elev = w ? w->elevation : 0; }
+        else { Dwg_Entity_POLYLINE_3D *w = o->tio.entity->tio.POLYLINE_3D; P.closed = (w && (w->flag & 1)) ? 1 : 0; poly2d_elev = 0; }
+        break; }
+      case DWG_TYPE_VERTEX_2D: { if (!P.active) break; Dwg_Entity_VERTEX_2D *v = o->tio.entity->tio.VERTEX_2D; if (!v) break;
+        poly_add(&P, v->point.x, v->point.y, poly2d_elev, poly2d_elev != 0); break; }
+      case DWG_TYPE_VERTEX_3D: { if (!P.active) break; Dwg_Entity_VERTEX_3D *v = o->tio.entity->tio.VERTEX_3D; if (!v) break;
+        poly_add(&P, v->point.x, v->point.y, v->point.z, 1); break; }
+      case DWG_TYPE_SEQEND: poly_flush(&B, &P); break;
       case DWG_TYPE_TEXT: { Dwg_Entity_TEXT *t = o->tio.entity->tio.TEXT; if (!t || !t->text_value) break;
         put(&B, "T\t"); layer(&B, o); put(&B, "\t%.6f\t%.6f\t%.6f\t", t->ins_pt.x, t->ins_pt.y, t->height); txt(&B, (const char *)t->text_value); put(&B, "\n"); break; }
       case DWG_TYPE_ATTRIB: { Dwg_Entity_ATTRIB *t = o->tio.entity->tio.ATTRIB; if (!t || !t->text_value) break;
         put(&B, "T\t"); layer(&B, o); put(&B, "\t%.6f\t%.6f\t%.6f\t", t->ins_pt.x, t->ins_pt.y, t->height); txt(&B, (const char *)t->text_value); put(&B, "\n"); break; }
       case DWG_TYPE_MTEXT: { Dwg_Entity_MTEXT *t = o->tio.entity->tio.MTEXT; if (!t || !t->text) break;
         put(&B, "T\t"); layer(&B, o); put(&B, "\t%.6f\t%.6f\t%.6f\t", t->ins_pt.x, t->ins_pt.y, t->text_height); txt(&B, (const char *)t->text); put(&B, "\n"); break; }
-      case DWG_TYPE_ENDBLK: case DWG_TYPE_BLOCK: case DWG_TYPE_SEQEND: case DWG_TYPE_ATTDEF: case DWG_TYPE_VIEWPORT:
-      case DWG_TYPE_VERTEX_2D: case DWG_TYPE_VERTEX_3D: case DWG_TYPE_VERTEX_MESH: case DWG_TYPE_VERTEX_PFACE: case DWG_TYPE_VERTEX_PFACE_FACE: break;
+      case DWG_TYPE_ENDBLK: case DWG_TYPE_BLOCK: case DWG_TYPE_ATTDEF: case DWG_TYPE_VIEWPORT:
+      case DWG_TYPE_VERTEX_MESH: case DWG_TYPE_VERTEX_PFACE: case DWG_TYPE_VERTEX_PFACE_FACE: break;
       default: skipped++; break;
     }
   }
+  poly_flush(&B, &P);
+  free(P.v);
   put(&B, "S\t%u\n", skipped);
   dwg_free(&dwg);
   return B.b;

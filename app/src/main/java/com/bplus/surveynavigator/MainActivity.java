@@ -62,6 +62,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        setTaskDescription(new android.app.ActivityManager.TaskDescription("B+ Advanced Survey"));
         store = new Store(this); ui = new Ui(this, store);
         store.onProblem = k -> runOnUiThread(() -> problemNotice(k));
         if (store.badProject) { store.badProject = false; new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> problemNotice("bad"), 900); }
@@ -482,7 +483,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (guiding || (cad != null && (cad.drawing() || cad.selKind != 0)) || selected < 0 || selected >= store.points.size()) { selCard.setVisibility(View.GONE); return; }
         Store.SPoint p = store.points.get(selected);
         selTitle.setText(p.name);
-        String s = fmtCoord(p).replaceAll("\\s+Z .*$", ""); double[] d = distTo(p);
+        String s = fmtCoord(p).replaceAll("\\s+Z .*$", "");
+        if (p.hasZ) s += "\nZ " + String.format(Locale.US, "%.2f", p.z);
+        if (p.code != null && !p.code.isEmpty()) s += "\n" + ui.t("Code: ", "الكود: ") + p.code;
+        double[] d = distTo(p);
         if (d != null) s += "\n" + ui.t("Distance ", "المسافة ") + fmtDist(d[0]) + " · " + ui.t("bearing ", "اتجاه ") + String.format(Locale.US, "%.0f°", d[1]);
         selSub.setText(s); selCard.setVisibility(View.VISIBLE);
     }
@@ -578,7 +582,12 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 boolean sel = i == selected;
                 pp.setStyle(Paint.Style.FILL); pp.setColor(Color.WHITE); c.drawCircle(tmp.x, tmp.y, sel ? 17 : 13, pp);
                 pp.setColor(sel ? 0xFFD9480F : (store.points.get(i).reached ? 0xFF2F9E44 : 0xFF14532D)); c.drawCircle(tmp.x, tmp.y, sel ? 12 : 9, pp);
-                if (showNames || sel) { String n = store.points.get(i).name; c.drawText(n, tmp.x + 20, tmp.y - 12, halo); c.drawText(n, tmp.x + 20, tmp.y - 12, tp); }
+                if (showNames || sel) {
+                    Store.SPoint sp = store.points.get(i);
+                    if (MapLabels.vertical(store.prefs)) { List<String> parts = MapLabels.parts(sp, store.prefs);
+                        for (int k = 0; k < parts.size(); k++) { float ly = tmp.y - 12 - (parts.size() - 1 - k) * 34; c.drawText(parts.get(k), tmp.x + 20, ly, halo); c.drawText(parts.get(k), tmp.x + 20, ly, tp); } }
+                    else { String n = MapLabels.horizontal(sp, store.prefs); c.drawText(n, tmp.x + 20, tmp.y - 12, halo); c.drawText(n, tmp.x + 20, tmp.y - 12, tp); }
+                }
             }
         }
         @Override public boolean onSingleTapConfirmed(MotionEvent e, MapView mv) {
@@ -857,6 +866,16 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         ui.dlg(this).setTitle(ui.t("File name", "اسم الملف")).setView(box).setPositiveButton(ui.t("OK", "حسنًا"), (d, w) -> {
             String nm = v.getText().toString().trim(); if (!nm.isEmpty()) c.name = safeName(nm); after.run();
         }).setNegativeButton(ui.t("Cancel", "إلغاء"), (d, w) -> after.run()).show();
+    }
+
+    /** Multi-select chip for the Map labels card: toggles a pref and redraws the map. */
+    private View labelChip(String label, String key, boolean def) {
+        boolean on = store.prefs.getBoolean(key, def);
+        TextView t = ui.label(label, 14, on ? Color.WHITE : ui.sub, true);
+        t.setBackground(ui.round(on ? ui.primary : ui.bg, 19)); t.setPadding(ui.dp(16), ui.dp(9), ui.dp(16), ui.dp(9));
+        t.setOnClickListener(v -> { store.prefs.edit().putBoolean(key, !store.prefs.getBoolean(key, def)).apply(); recreate(); });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2); lp.setMarginEnd(ui.dp(8)); t.setLayoutParams(lp);
+        return t;
     }
 
     private View switchRow(String label, String sub, boolean on, Runnable flip) {
@@ -1571,6 +1590,22 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         ce.addView(switchRow("search", ui.t("Magnifier loupe", "العدسة المكبرة"), ui.t("Shows above your finger while dragging", "تظهر فوق إصبعك أثناء السحب"), lup, v -> { store.prefs.edit().putBoolean("loupe", !lup).apply(); recreate(); }));
         ce.addView(ui.divider());
         ce.addView(valueRow(ui.t("Map button position", "موضع أزرار الخريطة"), ui.t("Right side · long-press to drag · tap to reset", "الجهة اليمنى · اضغط مطولًا للسحب · المس لإعادة الضبط"), ui.t("Reset", "إعادة"), v -> { store.prefs.edit().remove("railX").remove("railY").apply(); recreate(); }));
+        // Map labels card: which parts a point label shows + layout (approved mockup, Dec 8)
+        LinearLayout cl = ui.cardBox(); col.addView(cl);
+        cl.addView(ui.label(ui.t("Map labels", "تسميات النقاط على الخريطة"), 13, ui.sub, true), ui.lp(-2, -2, 0, 4, 0, 4));
+        cl.addView(ui.label(ui.t("Show next to each point", "تظهر بجانب كل نقطة"), 15, ui.text, true), ui.lp(-2, -2, 0, 8, 0, 6));
+        LinearLayout chips = ui.hbox();
+        chips.addView(labelChip(ui.t("Number", "الرقم"), "labNum", true));
+        chips.addView(labelChip(ui.t("Elevation", "المنسوب"), "labZ", false));
+        chips.addView(labelChip(ui.t("Code", "الكود"), "labCode", false));
+        cl.addView(chips, ui.lp(-2, -2, 0, 2, 0, 4));
+        cl.addView(ui.divider());
+        cl.addView(ui.label(ui.t("Label layout", "شكل التسمية"), 15, ui.text, true), ui.lp(-2, -2, 0, 8, 0, 6));
+        int lay = MapLabels.vertical(store.prefs) ? 1 : 0;
+        LinearLayout lseg = segmented(new String[]{ui.t("Horizontal", "أفقي"), ui.t("Vertical", "رأسي")}, lay, i -> { store.prefs.edit().putBoolean("labVertical", i == 1).apply(); recreate(); });
+        cl.addView(lseg, ui.lp(-1, -2, 0, 2, 0, 4));
+        cl.addView(ui.divider());
+        cl.addView(ui.label(ui.t("Labels appear when zoomed in. Anything a point does not have (elevation or code) is left out, never 0.", "تظهر التسميات عند التقريب الكافي، وما لا تملكه النقطة من منسوب أو كود يُترك تلقائيًا ولا يُكتب صفر أبدًا"), 12, ui.sub, false), ui.lp(-1, -2, 0, 6, 0, 4));
         // Elevation and geoid card (approved mockup, Dec 8)
         LinearLayout cg = ui.cardBox(); col.addView(cg);
         cg.addView(ui.label(ui.t("Elevation and geoid", "المنسوب والجيود"), 13, ui.sub, true), ui.lp(-2, -2, 0, 4, 0, 4));
