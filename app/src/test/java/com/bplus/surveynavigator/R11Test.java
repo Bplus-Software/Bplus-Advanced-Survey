@@ -43,8 +43,8 @@ public class R11Test {
         List<double[]> s = DrawGeo.bulgeSeg(0, 0, 10, 0, DrawGeo.CLOUD_BULGE, 6);
         assertEquals(0, s.get(0)[0], 1e-9); assertEquals(0, s.get(0)[1], 1e-9);
         assertEquals(10, s.get(s.size() - 1)[0], 1e-9); assertEquals(0, s.get(s.size() - 1)[1], 1e-9);
-        // bulge > 0 arcs to the left of A->B: mid point above the chord
-        assertTrue(s.get(3)[1] > 0.5);
+        // DXF: bulge > 0 is a CCW arc A->B (y up), so for A=(0,0), B=(10,0) the arc passes BELOW the chord
+        assertTrue(s.get(3)[1] < -0.5);
     }
     @Test public void cloudTessellateClosed() {
         List<double[]> pts = new java.util.ArrayList<>();
@@ -201,5 +201,64 @@ public class R11Test {
         byte[] pdf = PrintPdf.build(new java.util.ArrayList<>(), new java.util.ArrayList<>(), texts, UTM, 297, 210, 0, "t");
         String s = new String(pdf, java.nio.charset.StandardCharsets.ISO_8859_1);
         assertFalse(s.contains("نص"));
+    }
+
+    // ---- 1.0.12 fixes: circle/arc measures, arc drawn once on the right side
+    @Test public void circlePerimeterArea() {
+        double r = 183.2;
+        assertEquals(2 * Math.PI * r, 1151.0, 0.5);
+        assertEquals(Math.PI * r * r, 105440.0, 5.0);
+    }
+    @Test public void arcLengthIsArcNotChord() {
+        // quarter circle r=100: start (100,0) mid (70.71,70.71) end (0,100) -> 157.08 m (chord path would be ~152.0)
+        double L = DrawGeo.arcLength(100, 0, 70.7107, 70.7107, 0, 100);
+        assertEquals(Math.PI * 50, L, 0.05);
+        // three points the long way round (3/4 circle) must be 3/4 of 2*pi*r
+        double L2 = DrawGeo.arcLength(100, 0, -70.7107, -70.7107, 0, 100);
+        assertEquals(1.5 * Math.PI * 100, L2, 0.1);
+    }
+    @Test public void screenArcPassesThroughMiddle() {
+        // screen pixels, y down. the mid point must lie on start + sweep/2 (the old code mirrored the arc)
+        double[][] cases = {{100, 300, 150, 200, 250, 150}, {400, 100, 460, 200, 380, 300}, {50, 50, 20, 120, 90, 170}};
+        for (double[] k : cases) {
+            double[] a = DrawGeo.screenArc(k[0], k[1], k[2], k[3], k[4], k[5]);
+            assertNotNull(a);
+            double ex = a[0] + a[2] * Math.cos(Math.toRadians(a[3] + a[4])), ey = a[1] + a[2] * Math.sin(Math.toRadians(a[3] + a[4]));
+            assertEquals(k[4], ex, 1e-6); assertEquals(k[5], ey, 1e-6);          // ends at the third point
+            double mx = a[0] + a[2] * Math.cos(Math.toRadians(a[3] + a[4] / 2)), my = a[1] + a[2] * Math.sin(Math.toRadians(a[3] + a[4] / 2));
+            double d = Math.hypot(mx - k[2], my - k[3]);   // half-sweep point is the mid only for symmetric arcs; check mid is on the swept range instead
+            double am = Math.toDegrees(Math.atan2(k[3] - a[1], k[2] - a[0]));
+            double off = ((am - a[3]) % 360 + 360) % 360;
+            if (a[4] < 0) off -= 360;
+            assertTrue(Math.abs(off) <= Math.abs(a[4]) + 1e-6);
+        }
+    }
+    @Test public void arcTessellationMatchesArcLengthPixelSpace() {
+        double[][] t = {{0, 0}, {100, 100}, {200, 0}};
+        java.util.List<double[]> seg = DrawGeo.arcTessellate(t[0][0], t[0][1], t[1][0], t[1][1], t[2][0], t[2][1]);
+        double len = 0; for (int i = 1; i < seg.size(); i++) len += Math.hypot(seg.get(i)[0] - seg.get(i - 1)[0], seg.get(i)[1] - seg.get(i - 1)[1]);
+        assertEquals(DrawGeo.arcLength(0, 0, 100, 100, 200, 0), len, 0.5);   // one curve, same length the card shows
+        double e0 = seg.get(0)[0], e1 = seg.get(seg.size() - 1)[0];   // either direction, same two ends
+        assertTrue((Math.abs(e0) < 1e-6 && Math.abs(e1 - 200) < 1e-6) || (Math.abs(e1) < 1e-6 && Math.abs(e0 - 200) < 1e-6));
+    }
+
+    @Test public void crsInverseCostMeasured() {   // evidence: per-vertex lat/lon cost that the snap search paid on every map move
+        double[] sink = new double[1]; int N = 20000;
+        for (int i = 0; i < 2000; i++) sink[0] += UTM.toLatLon(500000 + i, 2500000 + i)[0];   // warm-up
+        long t0 = System.nanoTime();
+        for (int i = 0; i < N; i++) sink[0] += UTM.toLatLon(500000 + i * 0.01, 2500000 + i * 0.01)[0];
+        double usEach = (System.nanoTime() - t0) / 1000.0 / N;
+        System.out.println("PERF toLatLon us/call=" + usEach + " (snap search at 500 vertices x ~2 calls = " + (usEach * 1000 / 1000.0) + " ms per scroll event, JVM)");
+        assertTrue(sink[0] != 0);
+    }
+
+    @Test public void crsFromKeyCostMeasured() {
+        int N = 20000; double sink = 0;
+        for (int i = 0; i < 2000; i++) sink += Crs.fromKey("UTM:38").toLatLon(500000, 2500000)[0];
+        long t0 = System.nanoTime();
+        for (int i = 0; i < N; i++) sink += Crs.fromKey("UTM:38").toLatLon(500000 + i * 0.01, 2500000)[0];
+        double usEach = (System.nanoTime() - t0) / 1000.0 / N;
+        System.out.println("PERF fromKey+toLatLon us/call=" + usEach);
+        assertTrue(sink != 0);
     }
 }

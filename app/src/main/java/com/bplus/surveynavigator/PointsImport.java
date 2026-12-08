@@ -121,4 +121,21 @@ public final class PointsImport {
         o.points.addAll(r.points); o.skipped = r.skipped;
         return o;
     }
+
+    /** True only when the file holds nothing importable: no points, no lines/polylines/circles/arcs and no texts. A drawing without points is still a valid drawing. */
+    public static boolean nothingToImport(Importer.Result r) { return r.points.isEmpty() && r.lines.isEmpty() && r.texts.isEmpty(); }
+
+    /** One new point per vertex. Z is copied only when the vertex has one; a vertex without Z gets no elevation (hasZ false), never 0. Names do not clash with existing ones. */
+    public static java.util.List<Store.SPoint> verticesToPoints(Store.SLine l, java.util.Set<String> existingNames) {
+        java.util.Set<String> names = new java.util.HashSet<>(existingNames);
+        String base = l.layer == null || l.layer.isEmpty() ? "V" : l.layer + "-"; int n = 0;
+        java.util.List<Store.SPoint> out = new java.util.ArrayList<>();
+        for (double[] d : l.pts) {
+            String nm; do { n++; nm = base + n; } while (names.contains(nm)); names.add(nm);
+            Store.SPoint p = new Store.SPoint(); p.name = nm; p.e = d[0]; p.n = d[1]; p.crs = l.crs; p.layer = "";
+            if (d.length > 2 && !Double.isNaN(d[2])) { p.z = d[2]; p.hasZ = true; }
+            out.add(p);
+        }
+        return out;
+    }
 }

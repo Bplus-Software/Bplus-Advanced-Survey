@@ -45,11 +45,11 @@ public final class DrawGeo {
         double mx = (ax + bx) / 2, my = (ay + by) / 2;
         double h = r * Math.cos(theta / 2);              // signed distance from chord mid to center
         double ux = (bx - ax) / chord, uy = (by - ay) / chord;
-        // DXF convention: bulge > 0 is a CCW arc, which lies to the LEFT of A->B.
-        double cx = mx + uy * h, cy = my - ux * h;
+        // DXF convention (y up): bulge > 0 is a CCW arc from A to B; its centre is on the LEFT of A->B, so the arc bulges to the RIGHT.
+        double cx = mx - uy * h, cy = my + ux * h;
         double a0 = Math.atan2(ay - cy, ax - cx);
         for (int i = 0; i <= steps; i++) {
-            double a = a0 - theta * i / steps;
+            double a = a0 + theta * i / steps;
             out.add(new double[]{cx + Math.abs(r) * Math.cos(a), cy + Math.abs(r) * Math.sin(a)});
         }
         return out;
@@ -80,6 +80,60 @@ public final class DrawGeo {
         for (int i = 0; i <= steps; i++) {
             double a = a1 + span * i / steps;
             out.add(new double[]{g[0] + g[2] * Math.cos(a), g[1] + g[2] * Math.sin(a)});
+        }
+        return out;
+    }
+
+    /** Length of the 3-point arc (start, on-arc, end) in the units of the inputs; 0 when collinear. */
+    public static double arcLength(double ax, double ay, double mx, double my, double bx, double by) {
+        double[] g = arc3(ax, ay, mx, my, bx, by);
+        if (g == null) return Math.hypot(bx - ax, by - ay);
+        double span = ((g[4] - g[3]) % 360 + 360) % 360;
+        if (span < 1e-9) span = 360;
+        return g[2] * Math.toRadians(span);
+    }
+
+    /** Canvas.drawArc parameters for the 3-point arc in screen pixels (y down, angles clockwise from +x):
+        {cx, cy, r, startDeg, sweepDeg}. The sweep passes through the middle point. null when collinear. */
+    public static double[] screenArc(double ax, double ay, double mx, double my, double bx, double by) {
+        double[] cc = circle3(ax, ay, mx, my, bx, by);
+        if (cc == null) return null;
+        double a0 = Math.toDegrees(Math.atan2(ay - cc[1], ax - cc[0]));
+        double am = Math.toDegrees(Math.atan2(my - cc[1], mx - cc[0]));
+        double a2 = Math.toDegrees(Math.atan2(by - cc[1], bx - cc[0]));
+        double sweep = ((a2 - a0) % 360 + 360) % 360, mid = ((am - a0) % 360 + 360) % 360;
+        if (mid > sweep) sweep -= 360;
+        return new double[]{cc[0], cc[1], cc[2], a0, sweep};
+    }
+
+    /** Signed area of a polygon (E/N): positive = counter-clockwise. */
+    public static double signedArea(List<double[]> p) {
+        double a = 0; int n = p.size();
+        for (int i = 0; i < n; i++) { double[] u = p.get(i), v = p.get((i + 1) % n); a += u[0] * v[1] - v[0] * u[1]; }
+        return a / 2;
+    }
+
+    /** Arc count targets for the cloud size choices (0 small, 1 medium, 2 large): the boundary is cut into about this many arcs. */
+    public static final int[] CLOUD_ARCS = {40, 24, 14};
+
+    /**
+     * Boundary vertices for a revision cloud. Every original corner is kept and each edge is cut into equal parts of about perimeter/arcs.
+     * Vertex order is normalised so that the positive bulge (DXF: arc on the right of A to B for a CCW loop) points OUTWARD (outward = true)
+     * or INWARD, whatever order the source shape was drawn in. Z is carried over on original corners only.
+     */
+    public static List<double[]> cloudBoundary(List<double[]> src, int sizeIdx, boolean outward) {
+        List<double[]> p = new ArrayList<>(src);
+        boolean ccw = signedArea(p) >= 0;
+        if (ccw != outward) java.util.Collections.reverse(p);   // outward needs CCW, inward needs CW (with a positive bulge)
+        int n = p.size(); double per = 0;
+        for (int i = 0; i < n; i++) { double[] u = p.get(i), v = p.get((i + 1) % n); per += Math.hypot(v[0] - u[0], v[1] - u[1]); }
+        double target = per / CLOUD_ARCS[Math.max(0, Math.min(2, sizeIdx))];
+        List<double[]> out = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            double[] u = p.get(i), v = p.get((i + 1) % n); double len = Math.hypot(v[0] - u[0], v[1] - u[1]);
+            int parts = target <= 0 ? 1 : Math.max(1, (int) Math.round(len / target));
+            out.add(u.clone());
+            for (int k = 1; k < parts; k++) { double t = k / (double) parts; out.add(new double[]{u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t}); }
         }
         return out;
     }

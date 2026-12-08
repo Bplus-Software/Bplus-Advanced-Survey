@@ -313,7 +313,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (emptyCard != null) emptyCard.setVisibility(!guiding && store.points.isEmpty() ? View.VISIBLE : View.GONE);
     }
 
-    private void refreshAll() { refreshMap(); refreshPoints(); updateGuide(); }
+    void refreshAll() { refreshMap(); refreshPoints(); updateGuide(); }
 
     // ------------------------------------------------------------ map screen
     private View buildMap() {
@@ -555,6 +555,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 lines.add(g); closed.add(l.closed);
             }
         }
+        private final java.util.IdentityHashMap<List<GeoPoint>, Object[]> cloudCache = new java.util.IdentityHashMap<>();
         @Override public void draw(Canvas c, MapView mv, boolean shadow) {
             if (shadow) return;
             Projection pr = mv.getProjection();
@@ -569,24 +570,26 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 if (sl.isArc() && g.size() >= 3) {   // three-point arc through start / on-arc / end
                     Point pa = new Point(), pm = new Point(), pb = new Point();
                     pr.toPixels(g.get(0), pa); pr.toPixels(g.get(1), pm); pr.toPixels(g.get(2), pb);
-                    double[] cc = DrawGeo.circle3(pa.x, pa.y, pm.x, pm.y, pb.x, pb.y);
-                    if (cc != null) {
-                        float rr = (float) cc[2]; RectF ov = new RectF((float) cc[0] - rr, (float) cc[1] - rr, (float) cc[0] + rr, (float) cc[1] + rr);
-                        double a0 = -Math.toDegrees(Math.atan2(pa.y - cc[1], pa.x - cc[0]));
-                        double am = -Math.toDegrees(Math.atan2(pm.y - cc[1], pm.x - cc[0]));
-                        double a2 = -Math.toDegrees(Math.atan2(pb.y - cc[1], pb.x - cc[0]));
-                        double sweep = ((a2 - a0) % 360 + 360) % 360, mid = ((am - a0) % 360 + 360) % 360;
-                        if (mid > sweep) sweep -= 360;
-                        c.drawArc(ov, (float) a0, (float) sweep, false, lp); continue;
+                    double[] sa = DrawGeo.screenArc(pa.x, pa.y, pm.x, pm.y, pb.x, pb.y);   // angles clockwise from +x, as Canvas.drawArc expects
+                    if (sa != null) {
+                        float rr = (float) sa[2]; RectF ov = new RectF((float) sa[0] - rr, (float) sa[1] - rr, (float) sa[0] + rr, (float) sa[1] + rr);
+                        c.drawArc(ov, (float) sa[3], (float) sa[4], false, lp); continue;
                     }
                 }
                 if (sl.isCloud() && g.size() >= 2) {   // revision cloud: bulged arcs between the boundary vertices
-                    int n = g.size(); Point p0 = new Point(), p1 = new Point();
-                    for (int k = 0; k < n; k++) {
-                        pr.toPixels(g.get(k), p0); pr.toPixels(g.get((k + 1) % n), p1);
-                        List<double[]> seg = DrawGeo.bulgeSeg(p0.x, p0.y, p1.x, p1.y, sl.param != 0 ? sl.param : DrawGeo.CLOUD_BULGE, 6);
-                        for (double[] q : seg) { if (first) { path.moveTo((float) q[0], (float) q[1]); first = false; } else path.lineTo((float) q[0], (float) q[1]); } }
-                    path.close(); c.drawPath(path, lp); continue;
+                    // Arc geometry is built once per shape and zoom level (relative to the first vertex) and only translated while panning.
+                    double zoom = mv.getZoomLevelDouble(); Point o = new Point(); pr.toPixels(g.get(0), o);
+                    Object[] ce = cloudCache.get(g);
+                    if (ce == null || ((Double) ce[0]) != zoom || ((Double) ce[2]) != sl.param) {
+                        int n = g.size(); Point p0 = new Point(), p1 = new Point(); Path cp = new Path(); boolean f1 = true;
+                        for (int k = 0; k < n; k++) {
+                            pr.toPixels(g.get(k), p0); pr.toPixels(g.get((k + 1) % n), p1);
+                            List<double[]> seg = DrawGeo.bulgeSeg(p0.x - o.x, p0.y - o.y, p1.x - o.x, p1.y - o.y, -(sl.param != 0 ? sl.param : DrawGeo.CLOUD_BULGE), 6);   // pixel y points down, so the bulge sign flips to keep the cloud outward on screen
+                            for (double[] q : seg) { if (f1) { cp.moveTo((float) q[0], (float) q[1]); f1 = false; } else cp.lineTo((float) q[0], (float) q[1]); } }
+                        cp.close(); ce = new Object[]{zoom, cp, sl.param}; cloudCache.put(g, ce);
+                        if (cloudCache.size() > 400) { cloudCache.clear(); cloudCache.put(g, ce); }
+                    }
+                    c.save(); c.translate(o.x, o.y); c.drawPath((Path) ce[1], lp); c.restore(); continue;
                 }
                 for (GeoPoint q : g) { pr.toPixels(q, tmp); if (first) { path.moveTo(tmp.x, tmp.y); first = false; } else path.lineTo(tmp.x, tmp.y); }
                 if (closed.get(i)) path.close();
@@ -824,9 +827,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         return root;
     }
 
+    private final java.util.HashMap<Integer, CheckBoxView> msChecks = new java.util.HashMap<>();
+
     private void refreshPoints() {
         if (pointsList == null) return;
-        pointsList.removeAllViews();
+        pointsList.removeAllViews(); msChecks.clear();
         if (store.points.isEmpty()) {
             LinearLayout e = ui.cardBox(); e.addView(ui.label(ui.t("No points yet. Tap + to import a file or add a point.", "لا توجد نقاط. اضغط + لاستيراد ملف أو إضافة نقطة."), 14, ui.sub, false));
             pointsList.addView(e); return;
@@ -840,9 +845,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             LinearLayout row = ui.hbox(); row.setPadding(0, ui.dp(10), 0, ui.dp(10)); row.setGravity(Gravity.CENTER_VERTICAL);
             if (msMode) {
                 boolean on = msSel.contains(k);
-                TextView ck = ui.label(on ? "\u2713" : "", 14, Color.WHITE, true); ck.setGravity(Gravity.CENTER);
-                if (on) ck.setBackground(ui.round(ui.primary, 5));
-                else { android.graphics.drawable.GradientDrawable g = ui.round(Color.TRANSPARENT, 5); g.setStroke(ui.dp(2), ui.sub); ck.setBackground(g); }
+                CheckBoxView ck = new CheckBoxView(this, ui.primary, ui.sub, Color.WHITE, ui.dp(5), ui.dp(2)); ck.setChecked(on); msChecks.put(k, ck);
                 LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)); cl.setMarginEnd(ui.dp(14)); row.addView(ck, cl);
             } else {
                 View dot = new View(this); dot.setBackground(ui.round(p.reached ? 0xFF2F9E44 : (i == selected ? 0xFFD9480F : ui.primary), 6));
@@ -856,7 +859,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
             double[] d = distTo(p); if (d != null && !msMode) row.addView(ui.label(fmtDist(d[0]), 13, ui.primary, true));
             if (msMode) {
-                row.setOnClickListener(v -> { if (msSel.contains(k)) msSel.remove(k); else msSel.add(k); refreshPoints(); });
+                row.setOnClickListener(v -> { boolean now = !msSel.contains(k); if (now) msSel.add(k); else msSel.remove(k); CheckBoxView cv = msChecks.get(k); if (cv != null) cv.setChecked(now); refreshMsBar(); });
             } else {
                 Icon pen = new Icon(this, "edit", ui.sub);
                 LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)); pl.setMarginStart(ui.dp(10));
@@ -892,7 +895,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         boolean all = false;
         for (int i = 0; i < store.points.size(); i++) if (pointVisible(store.points.get(i))) { if (!msSel.contains(i)) { all = false; break; } all = true; }
         for (int i = 0; i < store.points.size(); i++) if (pointVisible(store.points.get(i))) { if (all) msSel.remove(i); else msSel.add(i); }
-        refreshPoints();
+        for (java.util.Map.Entry<Integer, CheckBoxView> e : msChecks.entrySet()) e.getValue().setChecked(msSel.contains(e.getKey()));
+        refreshMsBar();
     }
 
     /** Shared shaped destructive button: filled red, white text (point sheet, multi-select bar). */
@@ -925,7 +929,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         bar.addView(top);
         LinearLayout actions = ui.hbox(); actions.setGravity(Gravity.CENTER_VERTICAL);
         actions.addView(dangerChip(ui.t("Delete", "حذف"), v -> msDelete()));
-        actions.addView(chipView(ui.t("Edit code", "تعديل الكود"), false, v -> msCode()));
+        actions.addView(chipView(ui.t("Edit code", "تعديل الكود"), true, v -> msCode()));
         actions.addView(chipView(ui.t("Export", "تصدير"), true, v -> msExport()));
         bar.addView(actions);
         msBar.addView(bar, ui.lp(-1, -2, 10, 4, 10, 8));
@@ -1375,7 +1379,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 else if (lower.endsWith(".gsi") || Importer.looksLikeGsi(text)) r = Importer.parseGsi(text);
                 else if (lower.endsWith(".sdr") || Importer.looksLikeSdr(text)) r = Importer.parseSdr(text);
                 else { final String tt = text; final String nn = name; runOnUiThread(() -> pointsDialog(tt, nn)); return; }
-                if (r.points.isEmpty() && r.lines.isEmpty()) throw new IOException(ui.t("No points found in this file", "لم يتم العثور على نقاط في الملف"));
+                if (PointsImport.nothingToImport(r)) throw new IOException(ui.t("Nothing to import in this file", "لا يوجد ما يُستورد في الملف"));
                 final Importer.Result rr = r; final String nm = name; pendingSrcName = lower.endsWith(".dxf") ? name : null;
                 final String kbb = (bytes.length / 1024 + 1) + ui.t(" KB", " ك.ب"); final boolean isDxf = lower.endsWith(".dxf");
                 runOnUiThread(() -> { if (isDxf) cadSheet(rr, nm, kbb, false); else chooseLayers(rr, nm); });
@@ -1432,7 +1436,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         r.setLayoutParams(ui.lp(-1, -2, 0, 0, 0, 8)); return r;
     }
 
-    private TextView textButton(String s, View.OnClickListener cb) {
+    TextView textButton(String s, View.OnClickListener cb) {
         TextView t = ui.label(s, 15, ui.primary, true); t.setGravity(Gravity.CENTER); t.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); t.setPadding(0, ui.dp(12), 0, ui.dp(4)); t.setOnClickListener(cb); return t;
     }
 
@@ -1447,13 +1451,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         final Runnable[] draw = new Runnable[1];
         draw[0] = () -> {
             b.removeAllViews();
-            b.addView(optionRow("pin", ui.t("Import points", "استيراد النقاط"), ui.t("Only the points go to your list", "النقاط فقط تُضاف إلى قائمتك"), v -> {
+            if (!r.points.isEmpty()) b.addView(optionRow("pin", ui.t("Import points", "استيراد النقاط"), ui.t("Only the points go to your list", "النقاط فقط تُضاف إلى قائمتك"), v -> {
                 h[0].dismiss(); Importer.scale(r, feet[0] ? PointsImport.FOOT : 1);
                 Importer.Result o = PointsImport.pointsOnly(r);
-                if (o.points.isEmpty()) toast(ui.t("No points found in this file", "لم يتم العثور على نقاط في الملف")); else chooseCrsFor(o, name, null); }));
+                if (o.points.isEmpty()) toast(ui.t("Nothing to import in this file", "لا يوجد ما يُستورد في الملف")); else chooseCrsFor(o, name, null); }));
             b.addView(optionRow("layers", ui.t("Open the whole drawing", "فتح الرسم كاملًا"), ui.t("Points, lines and layers", "النقاط والخطوط والطبقات"), v -> {
                 h[0].dismiss(); Importer.scale(r, feet[0] ? PointsImport.FOOT : 1);
-                if (r.points.isEmpty() && r.lines.isEmpty()) toast(ui.t("No points found in this file", "لم يتم العثور على نقاط في الملف")); else chooseLayers(r, name); }));
+                if (PointsImport.nothingToImport(r)) toast(ui.t("Nothing to import in this file", "لا يوجد ما يُستورد في الملف")); else chooseLayers(r, name); }));
             b.addView(valueRow(ui.t("Units in the file", "وحدة الملف"), feet[0] ? ui.t("Feet (converted to metres)", "قدم (يتحول إلى متر)") : ui.t("Metres", "متر"), v -> unitsChooser(feet, draw[0])));
             if (dwg && dwgSkipped > 0) b.addView(ui.label(ui.t("Other objects skipped: ", "كائنات أخرى تم تخطيها: ") + dwgSkipped + ui.t(" (some may be inside blocks)", " (بعضها قد يكون داخل بلوكات)"), 12, ui.sub, false), ui.lp(-1, -2, 2, 2, 2, 2));
             if (dwg) b.addView(ui.label(ui.t("Only points, lines and polylines are read. Other objects are skipped. Not yet tested with every AutoCAD version.", "تتم قراءة النقاط والخطوط فقط. باقي الكائنات يتم تخطيها. لم تُختبر مع كل إصدارات أوتوكاد بعد."), 12, ui.sub, false), ui.lp(-1, -2, 2, 2, 2, 4));
@@ -1477,7 +1481,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             cadSheet(r, name, kb, false);
             return;
         }
-        if (lower.endsWith(".kml")) { Importer.Result r = Importer.parseKml(text); if (r.points.isEmpty() && r.lines.isEmpty()) toast(ui.t("No points found in this file", "لم يتم العثور على نقاط في الملف")); else chooseLayers(r, name); return; }
+        if (lower.endsWith(".kml")) { Importer.Result r = Importer.parseKml(text); if (PointsImport.nothingToImport(r)) toast(ui.t("Nothing to import in this file", "لا يوجد ما يُستورد في الملف")); else chooseLayers(r, name); return; }
         pointsDialog(text, name);
     }
 
@@ -1492,7 +1496,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 try (java.io.FileOutputStream fo = new java.io.FileOutputStream(tmp)) { fo.write(bytes); }
                 DwgReader.Out o = DwgReader.read(tmp);
                 tmp.delete();
-                if (o.error != 0 && o.r.points.isEmpty() && o.r.lines.isEmpty()) err = ui.t("This DWG could not be read (code " + o.error + ").", "تعذرت قراءة ملف DWG (الرمز " + o.error + ").");
+                if (o.error != 0 && PointsImport.nothingToImport(o.r)) err = ui.t("This DWG could not be read (code " + o.error + ").", "تعذرت قراءة ملف DWG (الرمز " + o.error + ").");
                 else { res = o.r; skippedObjs = o.skippedObjects; }
             } catch (IllegalStateException e) {
                 err = ui.t("DWG reading is not available on this phone type. In AutoCAD use SAVEAS and pick DXF.", "قراءة DWG غير متاحة على هذا النوع من الهواتف. من أوتوكاد احفظ بصيغة DXF.");
@@ -1514,7 +1518,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
 
-    private TextView chipView(String label, boolean on, View.OnClickListener cb) {
+    TextView chipView(String label, boolean on, View.OnClickListener cb) {
         TextView t = ui.label(label, 13, on ? ui.onPrimary : ui.primary, false);
         t.setBackground(on ? ui.round(ui.primary, 16) : ui.round(ui.chip, 16));
         t.setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6));
@@ -1593,12 +1597,12 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         for (int i = 0; i < keys.length; i++) {
             final int k = i; int[] c = layers.get(keys[i]);
             LinearLayout row = ui.hbox(); row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(ui.dp(14), ui.dp(11), ui.dp(14), ui.dp(11)); row.setBackground(ui.round(ui.chip, 14));
-            TextView cb = ui.label("", 14, Color.WHITE, true); cb.setGravity(Gravity.CENTER);
+            CheckBoxView cb = new CheckBoxView(this, ui.primary, ui.sub, Color.WHITE, ui.dp(5), ui.dp(2));
             LinearLayout t = ui.vbox(); t.setPaddingRelative(ui.dp(12), 0, ui.dp(8), 0);
             t.addView(ui.label(keys[i].isEmpty() ? "-" : keys[i], 15, ui.text, true));
             t.addView(ui.label(c[0] + " " + ui.t("points", "نقطة") + " · " + c[1] + " " + ui.t("lines", "خط"), 12, ui.sub, false));
             row.addView(cb, new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22))); row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
-            Runnable paint = () -> { if (on[k]) { cb.setText("✓"); cb.setBackground(ui.round(ui.primary, 5)); } else { cb.setText(""); android.graphics.drawable.GradientDrawable g = ui.round(Color.TRANSPARENT, 5); g.setStroke(ui.dp(2), ui.sub); cb.setBackground(g); } };
+            Runnable paint = () -> cb.setChecked(on[k]);
             paint.run();
             row.setOnClickListener(v -> { on[k] = !on[k]; paint.run(); if (upd[0] != null) upd[0].run(); });
             row.setLayoutParams(ui.lp(-1, -2, 0, 0, 0, 8)); body.addView(row);
@@ -1872,7 +1876,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             for (Store.SLayout lo : store.layouts) {
                 LinearLayout r = ui.hbox(); r.setGravity(Gravity.CENTER_VERTICAL); r.setPadding(0, ui.dp(6), 0, ui.dp(6));
                 r.addView(icon("print", 22, ui.sub));
-                String size = lo.paperW > 0 && lo.paperH > 0 ? String.format(java.util.Locale.US, "%.0f x %.0f mm", lo.paperW, lo.paperH)
+                String size = lo.paperW > 0 && lo.paperH > 0 ? String.format(java.util.Locale.US, "%.0f x %.0f " + ui.t("mm", "مم"), lo.paperW, lo.paperH)
                         : (lo.paperName == null || lo.paperName.isEmpty() ? "" : lo.paperName.replace('_', ' '));
                 LinearLayout col2 = ui.vbox(); col2.setPaddingRelative(ui.dp(12), 0, 0, 0);
                 col2.addView(ui.label(lo.name, 14, ui.text, false));
