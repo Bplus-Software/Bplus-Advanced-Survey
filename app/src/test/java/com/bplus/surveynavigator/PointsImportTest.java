@@ -21,6 +21,19 @@ public class PointsImportTest {
         assertEquals("P2", r.points.get(1).name);
         assertEquals("MH", r.points.get(0).code); assertEquals("CB", r.points.get(1).code);
     }
+    @Test public void noHeaderTrailingTextColumnDefaultsToCode() {
+        PointsImport p = PointsImport.parse("P1,2734102.4,672310.8,95.1,FEN\nP2,2734110.9,672318.2,96.0,CB\n", ",");
+        assertFalse(p.header);
+        assertEquals(PointsImport.CODE, p.roles[4]);
+        PointsImport.Result r = p.build(1);
+        assertEquals("FEN", r.points.get(0).code); assertEquals("CB", r.points.get(1).code);
+        // a trailing NUMERIC column is not a code (could be another measurement)
+        PointsImport q = PointsImport.parse("P1,2734102.4,672310.8,95.1,7\nP2,2734110.9,672318.2,96.0,8\n", ",");
+        assertEquals(PointsImport.IGNORE, q.roles[4]);
+        // four columns stay exactly as before: no code guessed
+        PointsImport f = PointsImport.parse("P1,2734102.4,672310.8,95.1\n", ",");
+        assertEquals(4, f.roles.length); for (int role : f.roles) assertTrue(role != PointsImport.CODE);
+    }
     @Test public void spacesTabsSemicolons() {
         assertEquals("\t", PointsImport.detectDelimiter("a\t1\t2\nb\t3\t4"));
         assertEquals(";", PointsImport.detectDelimiter("a;1;2\nb;3;4"));

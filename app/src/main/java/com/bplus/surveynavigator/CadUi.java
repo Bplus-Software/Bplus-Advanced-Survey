@@ -5,6 +5,7 @@ package com.bplus.surveynavigator;
 import android.app.Dialog;
 import android.graphics.*;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.Window;
 import android.view.MotionEvent;
@@ -339,6 +340,7 @@ final class CadUi {
         card.setVisibility(View.VISIBLE);
         LinearLayout h = ui.hbox(); View dot = new View(a); dot.setBackground(ui.round(layerColor(l.layer), 2)); h.addView(dot, new LinearLayout.LayoutParams(ui.dp(10), ui.dp(10)));
         TextView tt = t(l.closed ? ui.t("Area shape", "شكل مغلق") : ui.t("Line", "خط"), 15, ui.text, true); tt.setPaddingRelative(ui.dp(8), 0, 0, 0); h.addView(tt, new LinearLayout.LayoutParams(0, -2, 1f));
+        h.addView(colorDot(Aci.lineColor(l, ui.dark), v -> colorDialog(false)), new LinearLayout.LayoutParams(ui.dp(34), ui.dp(34)));
         h.addView(a.fab("x", false, 30, v -> clearSel()), new LinearLayout.LayoutParams(ui.dp(30), ui.dp(30))); card.addView(h);
         LinearLayout r = ui.hbox();
         r.addView(col2(ui.t("Layer", "الطبقة"), l.layer == null || l.layer.isEmpty() ? "-" : l.layer, ui.text, 14), new LinearLayout.LayoutParams(0, -2, 1f));
@@ -357,14 +359,54 @@ final class CadUi {
         if (selIdx < 0 || selIdx >= store.texts.size()) { selKind = 0; card.setVisibility(View.GONE); return; }
         Store.SText x = store.texts.get(selIdx); card.setVisibility(View.VISIBLE);
         LinearLayout h = ui.hbox(); TextView tt = t(x.text, 16, ui.text, true); h.addView(tt, new LinearLayout.LayoutParams(0, -2, 1f));
+        h.addView(colorDot(Aci.textColor(x, ui.dark, 0xFF1B2733), v -> colorDialog(true)), new LinearLayout.LayoutParams(ui.dp(34), ui.dp(34)));
         h.addView(a.fab("x", false, 30, v -> clearSel()), new LinearLayout.LayoutParams(ui.dp(30), ui.dp(30))); card.addView(h);
         LinearLayout b = ui.hbox();
         Button e1 = btn(ui.t("Edit text", "تعديل النص"), true, v -> textDialog(x)); e1.setTextSize(13);
         Button e2 = btn(ui.t("Move here", "انقل هنا"), false, v -> { store.pushUndo(); double[] en = toCrs(center()); x.crs = store.crsKey(); x.e = en[0]; x.n = en[1]; store.edited(); changed(); }); e2.setTextSize(13);
-        Button e3 = btn(ui.t("Delete", "حذف"), false, v -> { store.pushUndo(); store.texts.remove(x); store.edited(); clearSel(); changed(); }); e3.setTextSize(13); e3.setTextColor(0xFFD64545);
+        Button e3 = btn(ui.t("Delete", "حذف"), false, v -> ui.confirmDelete(ui.t("Delete text", "حذف النص"), ui.t("Delete this text? You can undo until the project is closed.", "حذف النص؟ يمكن التراجع حتى إغلاق المشروع."), () -> { store.pushUndo(); store.texts.remove(x); store.edited(); clearSel(); changed(); })); e3.setTextSize(13); e3.setTextColor(0xFFD64545);
         b.addView(e1, new LinearLayout.LayoutParams(0, ui.dp(46), 1f)); b.addView(e2, ui.lp(0, ui.dp(46), 6, 0, 0, 0)); b.addView(e3, ui.lp(0, ui.dp(46), 6, 0, 0, 0));
         ((LinearLayout.LayoutParams) e2.getLayoutParams()).weight = 1; ((LinearLayout.LayoutParams) e3.getLayoutParams()).weight = 0.8f;
         card.addView(b, ui.lp(-1, -2, 0, 8, 0, 0));
+    }
+
+    private static final int[] SWATCH = {1, 2, 3, 4, 5, 6, 7, 8, 30};
+
+    private View colorDot(int argb, View.OnClickListener cb) {
+        FrameLayout f = new FrameLayout(a);
+        GradientDrawable g = new GradientDrawable(); g.setShape(GradientDrawable.OVAL); g.setColor(argb); g.setStroke(ui.dp(1.5f), ui.line);
+        View c = new View(a); c.setBackground(g); f.addView(c, new FrameLayout.LayoutParams(ui.dp(22), ui.dp(22), Gravity.CENTER));
+        f.setOnClickListener(cb); return f;
+    }
+
+    /** Color picker for the selected shape or text: Auto plus AutoCAD's standard colors, current marked. Applies with undo. */
+    private void colorDialog(boolean isText) {
+        final Store.SLine l = isText ? null : store.lines.get(selIdx);
+        final Store.SText x = isText ? store.texts.get(selIdx) : null;
+        final int cur = isText ? x.color : l.color;
+        final android.app.AlertDialog[] hd = new android.app.AlertDialog[1];
+        LinearLayout box = new LinearLayout(a); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(ui.dp(18), ui.dp(4), ui.dp(18), ui.dp(8));
+        View.OnClickListener pick = v -> { int aci = (Integer) v.getTag(); store.pushUndo(); if (isText) { x.color = aci; x.colorRgb = 0; } else { l.color = aci; l.colorRgb = 0; } store.edited(); changed(); hd[0].dismiss(); };
+        LinearLayout auto = ui.hbox(); auto.setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(8));
+        GradientDrawable half = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFFE03131, 0xFF2F9E44}); half.setShape(GradientDrawable.OVAL);
+        View adot = new View(a); adot.setBackground(half); auto.addView(adot, new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)));
+        TextView at = t(isText ? ui.t("Automatic (default text color)", "تلقائي (لون النص الافتراضي)") : ui.t("Automatic (red area / green line)", "تلقائي (أحمر للمساحة / أخضر للخط)"), 14, ui.text, false);
+        at.setPaddingRelative(ui.dp(10), 0, 0, 0); auto.addView(at, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView ack = t(cur == 0 ? "✓" : "", 16, ui.primary, true); auto.addView(ack, new LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)));
+        auto.setTag(0); auto.setOnClickListener(pick); box.addView(auto);
+        int[] sw = SWATCH;
+        if (cur != 0) { boolean in = false; for (int s : SWATCH) if (s == cur) in = true; if (!in) { sw = Arrays.copyOf(SWATCH, SWATCH.length + 1); sw[SWATCH.length] = cur; } }
+        LinearLayout row = null;
+        for (int i = 0; i < sw.length; i++) {
+            if (i % 5 == 0) { row = new LinearLayout(a); row.setGravity(Gravity.CENTER); box.addView(row, new LinearLayout.LayoutParams(-1, -2)); }
+            FrameLayout f = new FrameLayout(a);
+            GradientDrawable g = new GradientDrawable(); g.setShape(GradientDrawable.OVAL); g.setColor(Aci.rgb(sw[i], ui.dark)); g.setStroke(ui.dp(1), sw[i] == 7 && ui.dark ? 0xFFADB5BD : ui.line);
+            View c = new View(a); c.setBackground(g); f.addView(c, new FrameLayout.LayoutParams(ui.dp(34), ui.dp(34), Gravity.CENTER));
+            if (sw[i] == cur) { TextView k = t("✓", 18, (sw[i] == 7 || sw[i] == 2) ? 0xFF212529 : Color.WHITE, true); k.setGravity(Gravity.CENTER); f.addView(k, new FrameLayout.LayoutParams(-1, -1)); }
+            f.setTag(sw[i]); f.setOnClickListener(pick);
+            row.addView(f, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
+        }
+        hd[0] = ui.dlg(a).setTitle(isText ? ui.t("Text color", "لون النص") : ui.t("Line color", "لون الخط")).setView(box).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
     }
 
     private void verticesAsPoints(Store.SLine l) {
@@ -445,7 +487,7 @@ final class CadUi {
         Button ok = btn(ui.t("Done", "تم"), true, v -> { mode = SELECT; refreshBar(); moved(); refreshCard(); map.invalidate(); }); ok.setTextSize(13);
         // Insert after: new vertex exactly at the midpoint of the edge to the next vertex (wraps on closed shapes), selected and ready to drag.
         Button i = btn(ui.t("Insert after", "إدراج بعده"), false, v -> { store.pushUndo(); double[] cur = l.pts.get(vIdx), nxt = l.pts.get((vIdx + 1) % l.pts.size()); l.pts.add(vIdx + 1, midVertex(cur, nxt)); vIdx++; store.edited(); focusVertex(); changed(); }); i.setTextSize(13);
-        Button d = btn(ui.t("Delete", "حذف"), false, v -> { int min = l.closed ? 3 : 2; if (l.pts.size() <= min) { Toast.makeText(a, ui.t("Shape needs at least ", "الشكل يحتاج ") + min + ui.t(" vertices", " رؤوس على الأقل"), Toast.LENGTH_SHORT).show(); return; } store.pushUndo(); l.pts.remove(vIdx); if (vIdx >= l.pts.size()) vIdx = l.pts.size() - 1; store.edited(); changed(); }); d.setTextSize(13); d.setTextColor(0xFFD64545); android.graphics.drawable.GradientDrawable dg = ui.round(ui.card, 12); dg.setStroke(ui.dp(2), 0xFFD64545); d.setBackground(dg);
+        Button d = btn(ui.t("Delete", "حذف"), false, v -> { int min = l.closed ? 3 : 2; if (l.pts.size() <= min) { Toast.makeText(a, ui.t("Shape needs at least ", "الشكل يحتاج ") + min + ui.t(" vertices", " رؤوس على الأقل"), Toast.LENGTH_SHORT).show(); return; } ui.confirmDelete(ui.t("Delete vertex", "حذف الرأس"), ui.t("Delete this vertex? You can undo until the project is closed.", "حذف الرأس؟ يمكن التراجع حتى إغلاق المشروع."), () -> { store.pushUndo(); l.pts.remove(vIdx); if (vIdx >= l.pts.size()) vIdx = l.pts.size() - 1; store.edited(); changed(); }); }); d.setTextSize(13); d.setTextColor(0xFFD64545); android.graphics.drawable.GradientDrawable dg = ui.round(ui.card, 12); dg.setStroke(ui.dp(2), 0xFFD64545); d.setBackground(dg);
         boolean canAfter = l.closed || vIdx < l.pts.size() - 1; i.setEnabled(canAfter); i.setAlpha(canAfter ? 1f : 0.4f);
         r.addView(ok, new LinearLayout.LayoutParams(0, ui.dp(46), 1f)); r.addView(i, ui.lp(0, ui.dp(46), 6, 0, 0, 0)); r.addView(d, ui.lp(0, ui.dp(46), 6, 0, 0, 0));
         ((LinearLayout.LayoutParams) i.getLayoutParams()).weight = 1; ((LinearLayout.LayoutParams) d.getLayoutParams()).weight = 1;
@@ -662,7 +704,7 @@ final class CadUi {
                 Store.SText x = store.texts.get(i); if (store.hidden.contains(x.layer == null || x.layer.isEmpty() ? "TEXT" : x.layer)) continue;
                 double[] q = x.latLon(); pr.toPixels(new GeoPoint(q[0], q[1]), t0); boolean s = selKind == 2 && selIdx == i;
                 if (mv.getZoomLevelDouble() < 14 && !s) continue;
-                tx.setColor(s ? ORANGE : 0xFF1B2733); c.drawText(x.text, t0.x + 6, t0.y, halo); c.drawText(x.text, t0.x + 6, t0.y, tx);
+                tx.setColor(s ? ORANGE : Aci.textColor(x, ui.dark, 0xFF1B2733)); c.drawText(x.text, t0.x + 6, t0.y, halo); c.drawText(x.text, t0.x + 6, t0.y, tx);
             }
             if (selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) { Store.SLine l = store.lines.get(selIdx); draw(c, pr, lls(l), l.closed, ORANGE, mode != VERTEX, true);
                 if (mode == VERTEX) { handles(c, pr, l); midHandles(c, pr, l); } }
@@ -698,7 +740,7 @@ final class CadUi {
                 Store.SLine l = store.lines.get(i); if (store.hidden.contains(l.layer == null ? "" : l.layer)) continue;
                 boolean sel = selKind == 1 && i == selIdx;
                 Paint lp = new Paint(Paint.ANTI_ALIAS_FLAG); lp.setStyle(Paint.Style.STROKE); lp.setStrokeCap(Paint.Cap.ROUND);
-                lp.setColor(sel ? ORANGE : (l.closed ? 0xFFFF0000 : 0xFF00FF00)); lp.setStrokeWidth(sel ? 9 : 6);
+                lp.setColor(sel ? ORANGE : Aci.lineColor(l, ui.dark)); lp.setStrokeWidth(sel ? 9 : 6);
                 Path path = new Path();
                 for (int k = 0; k < l.pts.size(); k++) {
                     double[] q = ll(l, k); pr.toPixels(new GeoPoint(q[0], q[1]), t);

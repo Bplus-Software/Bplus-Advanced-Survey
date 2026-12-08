@@ -17,10 +17,14 @@ public final class Store {
     }
     public static final class SLine {
         public String crs, layer; public boolean closed; public List<double[]> pts = new ArrayList<>();
+        public int color;    // ACI 1-255, 0 = Auto (areas red / lines green)
+        public int colorRgb; // 0xRRGGBB true color, 0 = none
     }
 
     public static final class SText {
         public String crs, layer, text; public double e, n, h;
+        public int color;    // ACI 1-255, 0 = Auto
+        public int colorRgb; // 0xRRGGBB true color, 0 = none
         public double[] latLon() { return Crs.fromKey(crs).toLatLon(e, n); }
     }
 
@@ -157,6 +161,7 @@ public final class Store {
             for (int i = 0; la != null && i < la.length(); i++) {
                 JSONObject j = la.getJSONObject(i); SLine l = new SLine();
                 l.crs = j.optString("crs", "GEO"); l.layer = j.optString("layer"); l.closed = j.optBoolean("closed");
+                l.color = j.optInt("c", 0); l.colorRgb = j.optInt("crgb", 0);
                 JSONArray q = j.getJSONArray("p");
                 for (int k = 0; k < q.length(); k++) { JSONArray xy = q.getJSONArray(k); l.pts.add(xy.length() > 2 ? new double[]{xy.getDouble(0), xy.getDouble(1), xy.getDouble(2)} : new double[]{xy.getDouble(0), xy.getDouble(1)}); }
                 lines.add(l);
@@ -165,6 +170,7 @@ public final class Store {
             for (int i = 0; ta != null && i < ta.length(); i++) {
                 JSONObject j = ta.getJSONObject(i); SText t = new SText();
                 t.crs = j.optString("crs", "GEO"); t.layer = j.optString("layer", ""); t.text = j.optString("text"); t.e = j.getDouble("e"); t.n = j.getDouble("n"); t.h = j.optDouble("h", 0);
+                t.color = j.optInt("c", 0); t.colorRgb = j.optInt("crgb", 0);
                 texts.add(t);
             }
             JSONArray ha = o.optJSONArray("hidden");
@@ -185,10 +191,12 @@ public final class Store {
             JSONObject j = new JSONObject(); JSONArray q = new JSONArray();
             for (double[] d : l.pts) q.put(d.length > 2 ? new JSONArray().put(d[0]).put(d[1]).put(d[2]) : new JSONArray().put(d[0]).put(d[1]));
             j.put("crs", l.crs).put("layer", l.layer).put("closed", l.closed).put("p", q);
+            if (l.color != 0) j.put("c", l.color); if (l.colorRgb != 0) j.put("crgb", l.colorRgb);
             la.put(j);
         }
         JSONArray ta = new JSONArray();
-        for (SText t : texts) ta.put(new JSONObject().put("crs", t.crs).put("layer", t.layer == null ? "" : t.layer).put("text", t.text).put("e", t.e).put("n", t.n).put("h", t.h));
+        for (SText t : texts) { JSONObject j = new JSONObject().put("crs", t.crs).put("layer", t.layer == null ? "" : t.layer).put("text", t.text).put("e", t.e).put("n", t.n).put("h", t.h);
+            if (t.color != 0) j.put("c", t.color); if (t.colorRgb != 0) j.put("crgb", t.colorRgb); ta.put(j); }
         JSONArray ha = new JSONArray(); for (String h : hidden) ha.put(h);
         o.put("name", cur.name).put("crs", cur.crs).put("modified", cur.modified).put("points", pa).put("lines", la).put("texts", ta).put("hidden", ha).put("srcUri", srcUri).put("srcName", srcName);
         return o;

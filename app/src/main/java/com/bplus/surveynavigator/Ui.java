@@ -83,6 +83,14 @@ public final class Ui {
         };
     }
 
+    /** Shared destructive confirmation: title, one-line message, red filled Delete button. Undo stays available after. */
+    public void confirmDelete(String title, String body, Runnable onYes) {
+        android.app.AlertDialog d = dlg(ctx).setTitle(title).setView(msg(body))
+            .setPositiveButton(t("Delete", "حذف"), (x, w) -> onYes.run()).setNegativeButton(t("Cancel", "إلغاء"), null).show();
+        Button b = d.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
+        if (b != null) { b.setTextColor(Color.WHITE); b.setBackground(round(0xFFE03131, 10)); b.setPadding(dp(16), dp(8), dp(16), dp(8)); }
+    }
+
     /** Unicode isolates keep numbers and Latin fragments tidy inside RTL text. */
     public String iso(String s) { return "\u2066" + s + "\u2069"; }
 
