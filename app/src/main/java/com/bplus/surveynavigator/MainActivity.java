@@ -310,8 +310,16 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         mapGuideBottom.setVisibility(guiding ? View.VISIBLE : View.GONE);
         if (cad != null) cad.setVisible(!guiding);
         updateSelCard();
-        if (emptyCard != null) emptyCard.setVisibility(!guiding && store.points.isEmpty() ? View.VISIBLE : View.GONE);
+        updateEmptyCard();
     }
+
+    /** "No points yet" card: only for a truly empty project (no points, shapes or text), never while a drawing tool is active or guiding. */
+    void updateEmptyCard() {
+        if (emptyCard == null) return;
+        boolean empty = store.points.isEmpty() && store.lines.isEmpty() && store.texts.isEmpty();
+        emptyCard.setVisibility(!guiding && empty && !(cad != null && cad.drawing()) ? View.VISIBLE : View.GONE);
+    }
+    boolean emptyCardShown() { return emptyCard != null && emptyCard.getVisibility() == View.VISIBLE; }
 
     void refreshAll() { refreshMap(); refreshPoints(); updateGuide(); }
 
@@ -475,7 +483,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             fitted = true; final BoundingBox bb = BoundingBox.fromGeoPoints(mapOverlay.pts);
             map.post(() -> { if (mapOverlay.pts.size() == 1) { map.getController().setZoom(18.0); map.getController().setCenter(mapOverlay.pts.get(0)); } else map.zoomToBoundingBox(bb.increaseByScale(1.3f), false); });
         }
-        if (emptyCard != null) emptyCard.setVisibility(!guiding && store.points.isEmpty() ? View.VISIBLE : View.GONE);
+        updateEmptyCard();
         if (cad != null) cad.reorder();
         updateSelCard(); map.invalidate();
     }
@@ -839,12 +847,25 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     private final java.util.HashMap<Integer, CheckBoxView> msChecks = new java.util.HashMap<>();
 
+    /** Multi-select works on point positions, so it only lives while the point list is the very same list it started on. */
+    private java.util.List<Store.SPoint> msSnap;
+    void enterMultiSelect(int k) { msMode = true; msSel.clear(); msSel.add(k); msSnap = new java.util.ArrayList<>(store.points); refreshPoints(); }
+    boolean multiSelectActive() { return msMode; }
+    void msSelectForTest(int k) { msSel.add(k); }
+    private void dropStaleMultiSelect() {
+        if (!msMode) return;
+        boolean same = msSnap != null && msSnap.size() == store.points.size() && !store.points.isEmpty();
+        for (int i = 0; same && i < msSnap.size(); i++) if (msSnap.get(i) != store.points.get(i)) same = false;
+        if (!same) { msMode = false; msSel.clear(); msSnap = null; }
+    }
+
     private void refreshPoints() {
-        if (pointsList == null) return;
+        dropStaleMultiSelect();
+        if (pointsList == null) { refreshMsBar(); return; }
         pointsList.removeAllViews(); msChecks.clear();
         if (store.points.isEmpty()) {
             LinearLayout e = ui.cardBox(); e.addView(ui.label(ui.t("No points yet. Tap + to import a file or add a point.", "لا توجد نقاط. اضغط + لاستيراد ملف أو إضافة نقطة."), 14, ui.sub, false));
-            pointsList.addView(e); return;
+            pointsList.addView(e); refreshMsBar(); return;
         }
         LinearLayout card = ui.cardBox(); pointsList.addView(card);
         int shown = 0, matches = 0;
@@ -882,7 +903,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                                 if (w == 0) pointSheet(k);
                                 else if (w == 1) { select(k); setGuiding(true); }
                                 else if (w == 2) { p.reached = !p.reached; store.saveView(); refreshAll(); }
-                                else if (w == 3) { msMode = true; msSel.clear(); msSel.add(k); refreshPoints(); }
+                                else if (w == 3) enterMultiSelect(k);
                                 else ui.confirmDelete(ui.t("Delete point", "حذف النقطة"), ui.t("Delete ", "حذف ") + ui.iso(p.name) + ui.t("? You can undo until the project is closed.", "؟ يمكن التراجع حتى إغلاق المشروع."), () -> { store.pushUndo(); store.points.remove(k); if (selected == k) selected = -1; else if (selected > k) selected--; store.edited(); afterEdit(); });
                             }).show();
                     return true;
@@ -940,6 +961,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         LinearLayout actions = ui.hbox(); actions.setGravity(Gravity.CENTER_VERTICAL);
         actions.addView(dangerChip(ui.t("Delete", "حذف"), v -> msDelete()));
         actions.addView(chipView(ui.t("Edit code", "تعديل الكود"), true, v -> msCode()));
+        actions.addView(chipView(ui.t("Rename", "إعادة تسمية"), true, v -> msRename()));
         actions.addView(chipView(ui.t("Export", "تصدير"), true, v -> msExport()));
         bar.addView(actions);
         msBar.addView(bar, ui.lp(-1, -2, 10, 4, 10, 8));
@@ -978,6 +1000,80 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 for (Store.SPoint p : sel) p.code = c;
                 store.edited(); afterEdit();
             }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
+    }
+
+    // ---- rename: prefix + start number, in list order (or tap order)
+    java.util.List<Store.SPoint> msOrdered(boolean byTap) {
+        if (byTap) return msPoints();
+        java.util.List<Store.SPoint> out = new java.util.ArrayList<>(); java.util.TreeSet<Integer> idx = new java.util.TreeSet<>(msSel);
+        for (int k : idx) if (k >= 0 && k < store.points.size()) out.add(store.points.get(k));
+        return out;
+    }
+    /** New names: prefix + start, start+1, ... A start with leading zeros keeps its width (001, 002). Null when the start is not a whole number. */
+    static java.util.List<String> renameNames(int count, String prefix, String startTxt) {
+        String st = startTxt == null ? "" : startTxt.trim();
+        if (!st.matches("[0-9]{1,9}")) return null;
+        long start = Long.parseLong(st); int width = st.startsWith("0") ? st.length() : 0;
+        String pre = prefix == null ? "" : prefix.trim().replaceAll("[\\r\\n,]", " ");
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (int i = 0; i < count; i++) { String n = String.valueOf(start + i); while (n.length() < width) n = "0" + n; out.add(pre + n); }
+        return out;
+    }
+    /** How many new names equal the name of a point that is not being renamed. */
+    int renameConflicts(java.util.List<Store.SPoint> sel, java.util.List<String> names) {
+        java.util.Set<String> taken = new java.util.HashSet<>(); java.util.Set<Store.SPoint> in = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()); in.addAll(sel);
+        for (Store.SPoint p : store.points) if (!in.contains(p) && p.name != null) taken.add(p.name.toLowerCase(Locale.ROOT));
+        int c = 0; for (String n : names) if (taken.contains(n.toLowerCase(Locale.ROOT))) c++;
+        return c;
+    }
+    String renameFirstConflict(java.util.List<Store.SPoint> sel, java.util.List<String> names) {
+        java.util.Set<String> taken = new java.util.HashSet<>(); java.util.Set<Store.SPoint> in = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()); in.addAll(sel);
+        for (Store.SPoint p : store.points) if (!in.contains(p) && p.name != null) taken.add(p.name.toLowerCase(Locale.ROOT));
+        for (String n : names) if (taken.contains(n.toLowerCase(Locale.ROOT))) return n; return null;
+    }
+    void applyRename(java.util.List<Store.SPoint> ordered, java.util.List<String> names) {
+        store.pushUndo();
+        for (int i = 0; i < ordered.size(); i++) ordered.get(i).name = names.get(i);
+        store.edited(); afterEdit();
+    }
+    private boolean renameByTap = false;
+    void msRename() {
+        if (msPoints().isEmpty()) { Toast.makeText(this, ui.t("No points selected", "لا توجد نقاط محددة"), Toast.LENGTH_SHORT).show(); return; }
+        final int total = msPoints().size();
+        LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
+        box.addView(ui.label(ui.t("Applies to ", "ستُطبق على ") + total + ui.t(" points", " نقطة"), 12, ui.sub, false));
+        final EditText pre = edit(ui.t("Name", "اسم النقاط"), false), st = edit(ui.t("Start number", "رقم البداية"), false);
+        pre.setText("P"); st.setText("1"); st.setInputType(InputType.TYPE_CLASS_NUMBER);
+        box.addView(ui.label(ui.t("Name", "اسم النقاط"), 12, ui.sub, false), ui.lp(-1, -2, 0, 6, 0, 0)); box.addView(pre);
+        box.addView(ui.label(ui.t("Start number", "رقم البداية"), 12, ui.sub, false), ui.lp(-1, -2, 0, 6, 0, 0)); box.addView(st);
+        box.addView(ui.label(ui.t("Order", "الترتيب"), 12, ui.sub, false), ui.lp(-1, -2, 0, 6, 0, 0));
+        final LinearLayout chips = ui.hbox(); box.addView(chips);
+        final TextView prev = ui.label("", 15, ui.primary, true); prev.setTextDirection(View.TEXT_DIRECTION_LTR); box.addView(prev, ui.lp(-2, -2, 0, 8, 0, 0));
+        final TextView note = ui.label("", 12, 0xFFE03131, false); box.addView(note);
+        final AlertDialog[] dl = new AlertDialog[1]; final Runnable[] upd = new Runnable[1];
+        upd[0] = () -> {
+            chips.removeAllViews();
+            chips.addView(chipView(ui.t("List order", "حسب القائمة"), !renameByTap, v -> { renameByTap = false; upd[0].run(); }));
+            chips.addView(chipView(ui.t("Tap order", "حسب اللمس"), renameByTap, v -> { renameByTap = true; upd[0].run(); }));
+            java.util.List<Store.SPoint> ord = msOrdered(renameByTap); java.util.List<String> nn = renameNames(ord.size(), pre.getText().toString(), st.getText().toString());
+            boolean ok = nn != null && !ord.isEmpty(); String msg = "";
+            if (nn == null) { prev.setText(""); msg = ui.t("Type the start number (digits only)", "اكتب رقم البداية (أرقام فقط)"); }
+            else {
+                prev.setText(nn.size() <= 3 ? android.text.TextUtils.join(", ", nn) : nn.get(0) + ", " + nn.get(1) + " ... " + nn.get(nn.size() - 1));
+                int c = renameConflicts(ord, nn);
+                if (c > 0) { ok = false; msg = ui.t("Conflicts with a point that is not selected: ", "يوجد تعارض مع نقطة غير محددة: ") + ui.iso(renameFirstConflict(ord, nn)) + (c > 1 ? " +" + (c - 1) : "") + ui.t(". Change the name or the start number.", ". غيّر الاسم أو رقم البداية."); }
+            }
+            note.setText(msg); if (dl[0] != null) dl[0].getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(ok);
+        };
+        android.text.TextWatcher tw = new android.text.TextWatcher() { public void beforeTextChanged(CharSequence x, int y, int z, int w) { } public void onTextChanged(CharSequence x, int y, int z, int w) { upd[0].run(); } public void afterTextChanged(android.text.Editable x) { } };
+        pre.addTextChangedListener(tw); st.addTextChangedListener(tw);
+        dl[0] = ui.dlg(this).setTitle(ui.t("Rename points", "إعادة تسمية النقاط")).setView(box)
+            .setPositiveButton(ui.t("Apply", "تطبيق"), (dd, w) -> {
+                java.util.List<Store.SPoint> ord = msOrdered(renameByTap); java.util.List<String> nn = renameNames(ord.size(), pre.getText().toString(), st.getText().toString());
+                if (nn == null || ord.isEmpty() || renameConflicts(ord, nn) > 0) return;
+                applyRename(ord, nn);
+            }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).create();
+        dl[0].show(); upd[0].run();
     }
 
     private void msExport() {
