@@ -138,7 +138,7 @@ public class CoreTest {
         assertNull(UpdateRules.hashFor(sums, "missing.apk")); assertNull(UpdateRules.hashFor("short  x.apk", "x.apk"));
     }
 
-    private static Store.SPoint sp(String n, double e, double nn, double z, String crs) { Store.SPoint p = new Store.SPoint(); p.name = n; p.e = e; p.n = nn; p.z = z; p.crs = crs; return p; }
+    private static Store.SPoint sp(String n, double e, double nn, double z, String crs) { Store.SPoint p = new Store.SPoint(); p.name = n; p.e = e; p.n = nn; p.z = z; p.hasZ = true; p.crs = crs; return p; }
     @Test public void exportConvertsBetweenSystems() {
         Crs u38 = Crs.utm(38, true, "x"), u37 = Crs.utm(37, true, "x");
         double[] en = u38.fromLatLon(24.7136, 46.6753);

@@ -18,7 +18,7 @@ import java.lang.reflect.Method;
 
 /** Renders the conversion sheet: single point, point list, all project points (emulator render, not a device). */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 33, qualifiers = "w393dp-h851dp-xxhdpi")
+@Config(sdk = 33, qualifiers = "w360dp-h760dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class ConvShotTest {
     @Test public void shots() throws Exception { run("en", "light"); run("ar", "light"); run("en", "dark"); run("ar", "dark"); }

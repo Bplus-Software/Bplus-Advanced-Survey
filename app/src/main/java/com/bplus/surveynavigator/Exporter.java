@@ -13,7 +13,7 @@ public final class Exporter {
     public static final String[] ORDERS = {"PENZ", "PNEZ", "PENZD", "PNEZD"};
 
     private static String[] cols(Store.SPoint p, double[] en, boolean geo, String order, String sep) {
-        String name = csvName(p.name), e = num(en[0], geo), n = num(en[1], geo), z = String.format(Locale.US, "%.3f", p.z);
+        String name = csvName(p.name), e = num(en[0], geo), n = num(en[1], geo), z = p.hasZ ? String.format(Locale.US, "%.3f", p.z) : "";
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < order.length(); i++) {
             if (i > 0) sb.append(sep);
@@ -133,7 +133,7 @@ public final class Exporter {
                 sb.append("0\nPOLYLINE\n8\n").append(l.layer == null || l.layer.isEmpty() ? "LINES" : l.layer).append("\n62\n").append(col).append("\n66\n1\n70\n").append(l.closed ? 1 : 0).append('\n');
                 for (double[] d : l.pts) {
                     double[] ll = c.toLatLon(d[0], d[1]); double[] en = target.fromLatLon(ll[0], ll[1]);
-                    sb.append("0\nVERTEX\n8\n").append(l.layer == null || l.layer.isEmpty() ? "LINES" : l.layer).append("\n62\n").append(col).append("\n10\n").append(num(en[0], g)).append("\n20\n").append(num(en[1], g)).append("\n30\n0\n");
+                    sb.append("0\nVERTEX\n8\n").append(l.layer == null || l.layer.isEmpty() ? "LINES" : l.layer).append("\n62\n").append(col).append("\n10\n").append(num(en[0], g)).append("\n20\n").append(num(en[1], g)).append("\n30\n").append(d.length > 2 ? String.format(Locale.US, "%.3f", d[2]) : "0").append("\n");
                 }
                 sb.append("0\nSEQEND\n");
             }

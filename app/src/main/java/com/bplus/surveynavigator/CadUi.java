@@ -28,16 +28,20 @@ final class CadUi {
     private final MainActivity a; private final Store store; private final Ui ui; private final MapView map;
     int mode = SELECT;
     private final List<double[]> draft = new ArrayList<>();
-    private boolean snapOn = true, measured = false; private int areaUnit = 0;
-    private double[] snapTo; private String snapLabel;
+    private boolean snapOn, measured = false; private int areaUnit = 0;
+    private double[] snapTo; private String snapLabel; private double snapZ = Double.NaN;
+    private boolean loupeOn; private int snapTolPx;
+    private float dragX, dragY; private boolean dragSnap;   // live vertex-drag state for the loupe
     int selKind = 0, selIdx = -1; private int vIdx = 0; private boolean vDrag, vUndo;
     private LinearLayout bar, card; private View cross; private final List<LinearLayout> toolBtns = new ArrayList<>();
     private FrameLayout undoB, redoB;
     private DraftOverlay overlay;
+    private LoupeView loupe;
     private static final int ORANGE = 0xFFE8590C;
     private static final int[] PAL = {0xFF0B7285, 0xFF7048E8, 0xFF2F9E44, 0xFFC2255C, 0xFF1971C2, 0xFFF08C00, 0xFF5F3DC4};
 
-    CadUi(MainActivity act) { a = act; store = act.store; ui = act.ui; map = act.map; }
+    CadUi(MainActivity act) { a = act; store = act.store; ui = act.ui; map = act.map;
+        snapOn = store.prefs.getBoolean("snap", true); loupeOn = store.prefs.getBoolean("loupe", true); snapTolPx = ui.dp(store.prefs.getInt("snapTol", 24)); }
 
     static int layerColor(String layer) {
         if (layer == null || layer.isEmpty()) return PAL[0];
@@ -70,6 +74,8 @@ final class CadUi {
         };
         cross.setClickable(false); cross.setVisibility(View.GONE);
         f.addView(cross, new FrameLayout.LayoutParams(-1, -1));
+        loupe = new LoupeView(); loupe.setClickable(false); loupe.setVisibility(View.GONE);
+        f.addView(loupe, new FrameLayout.LayoutParams(-1, -1));
         // bottom tool bar
         bar = ui.hbox(); bar.setBackground(ui.round(ui.card, 18)); bar.setElevation(ui.dp(5)); bar.setPadding(ui.dp(4), 0, ui.dp(4), 0);
         String[] ic = {"sel", "pin", "line", "poly", "ruler"};
@@ -91,7 +97,7 @@ final class CadUi {
         undoB = a.fab("undo", false, 40, v -> { if (store.undo()) { clearSel(); changed(); } });
         redoB = a.fab("redo", false, 40, v -> { if (store.redo()) { clearSel(); changed(); } });
         ur.addView(undoB, ui.lp(ui.dp(40), ui.dp(40), 0, 0, 0, 8)); ur.addView(redoB, new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)));
-        FrameLayout.LayoutParams up = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START); up.setMargins(ui.dp(15), ui.dp(268), ui.dp(15), 0);
+        FrameLayout.LayoutParams up = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END); up.setMargins(ui.dp(15), ui.dp(268), ui.dp(15), 0);
         f.addView(ur, up); undoRedoBox = ur;
         refreshBar(); updateUndo();
     }
@@ -121,7 +127,7 @@ final class CadUi {
     // ------------------------------------------------------------ state
     void setMode(int m) {
         if (m == mode && m != SELECT) m = SELECT;
-        mode = m; draft.clear(); measured = false; snapTo = null;
+        mode = m; draft.clear(); measured = false; snapTo = null; snapZ = Double.NaN;
         if (m != SELECT && m != VERTEX) clearSel();
         if (m == SELECT) { /* keep selection */ }
         refreshBar(); moved(); refreshCard(); map.invalidate();
@@ -138,26 +144,27 @@ final class CadUi {
     private List<double[]> lls(Store.SLine l) { List<double[]> o = new ArrayList<>(); Crs c = Crs.fromKey(l.crs); for (double[] d : l.pts) o.add(c.toLatLon(d[0], d[1])); return o; }
     private double[] toCrs(double[] ll) { return Crs.fromKey(store.crsKey()).fromLatLon(ll[0], ll[1]); }
     private void writeBack(Store.SLine l, List<double[]> pts) {
-        Crs c = Crs.fromKey(l.crs); l.pts = new ArrayList<>();
-        for (double[] p : pts) l.pts.add(c.fromLatLon(p[0], p[1]));
+        Crs c = Crs.fromKey(l.crs); List<double[]> old = l.pts; l.pts = new ArrayList<>();
+        for (int i = 0; i < pts.size(); i++) { double[] en = c.fromLatLon(pts.get(i)[0], pts.get(i)[1]);
+            if (i < old.size() && old.get(i).length > 2) l.pts.add(new double[]{en[0], en[1], old.get(i)[2]}); else l.pts.add(en); }
     }
 
     void moved() {
-        if (!drawing() || map.getWidth() == 0) { if (snapTo != null) { snapTo = null; } if (cross != null) cross.setVisibility(drawing() && mode != VERTEX ? View.VISIBLE : View.GONE); return; }
-        snapTo = null; snapLabel = null;
+        if (!drawing() || map.getWidth() == 0) { if (snapTo != null) { snapTo = null; snapZ = Double.NaN; } if (cross != null) cross.setVisibility(drawing() && mode != VERTEX ? View.VISIBLE : View.GONE); return; }
+        snapTo = null; snapLabel = null; snapZ = Double.NaN;
         if (snapOn && mode != VERTEX) {
-            Projection pr = map.getProjection(); float cx = map.getWidth() / 2f, cy = map.getHeight() / 2f; double best = ui.dp(24); Point t = new Point();
+            Projection pr = map.getProjection(); float cx = map.getWidth() / 2f, cy = map.getHeight() / 2f; double best = snapTolPx; Point t = new Point();
             for (int i = 0; i < store.points.size(); i++) {
                 Store.SPoint p = store.points.get(i); if (store.hidden.contains(layerOf(p))) continue;
                 double[] q = p.latLon(); pr.toPixels(new GeoPoint(q[0], q[1]), t); double d = Math.hypot(t.x - cx, t.y - cy);
-                if (d < best) { best = d; snapTo = q; snapLabel = p.name; }
+                if (d < best) { best = d; snapTo = q; snapLabel = p.name; snapZ = p.hasZ ? p.z : Double.NaN; }
             }
             for (int li = 0; li < store.lines.size(); li++) {
                 Store.SLine l = store.lines.get(li); if (store.hidden.contains(l.layer == null ? "" : l.layer)) continue;
                 for (int k = 0; k < l.pts.size(); k++) {
                     if (mode == VERTEX && selKind == 1 && li == selIdx && k == vIdx) continue;
                     double[] q = ll(l, k); pr.toPixels(new GeoPoint(q[0], q[1]), t); double d = Math.hypot(t.x - cx, t.y - cy);
-                    if (d < best) { best = d; snapTo = q; snapLabel = ui.t("vertex", "رأس"); }
+                    if (d < best) { best = d; snapTo = q; snapLabel = ui.t("vertex", "رأس"); snapZ = l.pts.get(k).length > 2 ? l.pts.get(k)[2] : Double.NaN; }
                 }
             }
             for (int k = 0; k < draft.size(); k++) {
@@ -197,7 +204,7 @@ final class CadUi {
             double[] en = toCrs(tg); Crs c = Crs.fromKey(store.crsKey());
             String co = c.geographic ? String.format(Locale.US, "%.6f, %.6f", en[1], en[0]) : String.format(Locale.US, "E %.2f  N %.2f", en[0], en[1]);
             LinearLayout r = ui.hbox(); TextView hint = t(snapTo != null ? ui.t("Snap: ", "التقاط: ") + snapLabel : ui.t("Move the map, then tap Add point", "حرّك الخريطة ثم اضغط إضافة نقطة"), 12, snapTo != null ? 0xFF2F9E44 : ui.sub, false);
-            r.addView(hint, new LinearLayout.LayoutParams(0, -2, 1f)); r.addView(sq("magnet", snapOn, v -> { snapOn = !snapOn; moved(); refreshCard(); }), new LinearLayout.LayoutParams(ui.dp(40), ui.dp(34)));
+            r.addView(hint, new LinearLayout.LayoutParams(0, -2, 1f)); r.addView(sq("magnet", snapOn, v -> { snapOn = !snapOn; store.prefs.edit().putBoolean("snap", snapOn).apply(); moved(); refreshCard(); }), new LinearLayout.LayoutParams(ui.dp(40), ui.dp(34)));
             card.addView(r);
             TextView cv = t(co, 15, ui.text, true); cv.setTextDirection(View.TEXT_DIRECTION_LTR); card.addView(cv, ui.lp(-2, -2, 0, 2, 0, 8));
             card.addView(btn(ui.t("Add point", "إضافة نقطة"), true, v -> addPointAtTarget()), new LinearLayout.LayoutParams(-1, ui.dp(48)));
@@ -238,7 +245,7 @@ final class CadUi {
         LinearLayout r = ui.hbox();
         r.addView(sq("undo", false, v -> { if (!draft.isEmpty()) { draft.remove(draft.size() - 1); moved(); refreshCard(); map.invalidate(); } }), ui.lp(ui.dp(50), ui.dp(48), 0, 0, 8, 0));
         Button add = btn(ui.t("Add point", "إضافة نقطة"), true, v -> addVertex()); r.addView(add, new LinearLayout.LayoutParams(0, ui.dp(48), 1f));
-        r.addView(sq("magnet", snapOn, v -> { snapOn = !snapOn; moved(); refreshCard(); }), ui.lp(ui.dp(50), ui.dp(48), 8, 0, 0, 0));
+        r.addView(sq("magnet", snapOn, v -> { snapOn = !snapOn; store.prefs.edit().putBoolean("snap", snapOn).apply(); moved(); refreshCard(); }), ui.lp(ui.dp(50), ui.dp(48), 8, 0, 0, 0));
         r.addView(sq("check", false, v -> done()), ui.lp(ui.dp(50), ui.dp(48), 8, 0, 0, 0));
         card.addView(r);
     }
@@ -246,9 +253,9 @@ final class CadUi {
     /** Tap-to-connect (Settings): add a stored point to the draft, or a free vertex at the tapped spot. */
     void tapPoint(int storeIdx) {
         if (storeIdx < 0 || storeIdx >= store.points.size()) return;
-        double[] q = store.points.get(storeIdx).latLon();
+        Store.SPoint sp = store.points.get(storeIdx); double[] q = sp.latLon();
         if (!draft.isEmpty()) { double[] l = draft.get(draft.size() - 1); if (Geo.length(Arrays.asList(l, q), false) < 0.01) return; }
-        draft.add(q); snapTo = q; snapLabel = store.points.get(storeIdx).name;
+        draft.add(sp.hasZ ? new double[]{q[0], q[1], sp.z} : q); snapTo = q; snapLabel = sp.name; snapZ = sp.hasZ ? sp.z : Double.NaN;
         refreshCard(); map.invalidate();
     }
     void tapFree(double lat, double lon) {
@@ -260,7 +267,7 @@ final class CadUi {
     void addVertex() {
         double[] t = target().clone();
         if (!draft.isEmpty()) { double[] l = draft.get(draft.size() - 1); if (Geo.length(Arrays.asList(l, t), false) < 0.01) return; }
-        draft.add(t); moved(); refreshCard(); map.invalidate();
+        draft.add(snapTo != null && !Double.isNaN(snapZ) ? new double[]{t[0], t[1], snapZ} : t); moved(); refreshCard(); map.invalidate();
     }
 
     void addPointAtTarget() {
@@ -281,7 +288,7 @@ final class CadUi {
     void finishDraft(boolean closed) {
         store.pushUndo();
         Store.SLine l = new Store.SLine(); l.crs = store.crsKey(); l.layer = DRAW; l.closed = closed;
-        for (double[] p : draft) l.pts.add(toCrs(p));
+        for (double[] p : draft) { double[] en = toCrs(p); l.pts.add(p.length > 2 ? new double[]{en[0], en[1], p[2]} : en); }
         store.lines.add(l); store.edited(); draft.clear(); measured = false; mode = SELECT; refreshBar();
         selKind = 1; selIdx = store.lines.size() - 1; cross.setVisibility(View.GONE); a.deselectPoint();
         Toast.makeText(a, ui.t("Saved in the project", "تم الحفظ في المشروع"), Toast.LENGTH_SHORT).show(); changed();
@@ -290,9 +297,13 @@ final class CadUi {
     // ------------------------------------------------------------ select
     boolean pick(MotionEvent e) {
         if (mode != SELECT && mode != VERTEX) return false;
-        if (mode == VERTEX && selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) {
-            int hit = hitVertex(store.lines.get(selIdx), e.getX(), e.getY());
-            if (hit >= 0) { vIdx = hit; refreshCard(); map.invalidate(); return true; }
+        if (mode == VERTEX) {
+            // Vertex editing: only the handles react; an empty tap keeps the mode alive (approved mockup, Dec 8).
+            if (selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) {
+                int hit = hitVertex(store.lines.get(selIdx), e.getX(), e.getY());
+                if (hit >= 0) { vIdx = hit; refreshCard(); map.invalidate(); return true; }
+            }
+            return false;
         }
         Projection pr = map.getProjection(); Point p0 = new Point(), p1 = new Point(); double best = ui.dp(28); int bk = 0, bi = -1;
         for (int i = 0; i < store.lines.size(); i++) {
@@ -361,7 +372,7 @@ final class CadUi {
         String base = l.layer == null || l.layer.isEmpty() ? "V" : l.layer + "-"; int n = 0, added = 0;
         for (double[] d : l.pts) {
             String nm; do { n++; nm = base + n; } while (names.contains(nm)); names.add(nm);
-            Store.SPoint p = new Store.SPoint(); p.name = nm; p.e = d[0]; p.n = d[1]; p.crs = l.crs; p.layer = ""; store.points.add(p); added++;
+            Store.SPoint p = new Store.SPoint(); p.name = nm; p.e = d[0]; p.n = d[1]; if (d.length > 2) { p.z = d[2]; p.hasZ = true; } p.crs = l.crs; p.layer = ""; store.points.add(p); added++;
         }
         store.edited(); Toast.makeText(a, added + " " + ui.t("points added", "نقطة تمت إضافتها"), Toast.LENGTH_SHORT).show(); changed();
     }
@@ -390,7 +401,7 @@ final class CadUi {
                 ui.dlg(a).setTitle(act.equals("move") ? ui.t("Move", "تحريك") : ui.t("Copy", "نسخ")).setView(box).setPositiveButton(ui.t("OK", "حسنًا"), (d, w) -> {
                     try { double e = Double.parseDouble(de.getText().toString()), n = Double.parseDouble(dn.getText().toString());
                         store.pushUndo(); List<double[]> m = Geo.move(lls(l), e, n);
-                        if (act.equals("move")) writeBack(l, m); else { Store.SLine c = new Store.SLine(); c.crs = l.crs; c.layer = l.layer; c.closed = l.closed; writeBack(c, m); store.lines.add(c); selIdx = store.lines.size() - 1; }
+                        if (act.equals("move")) writeBack(l, m); else { Store.SLine c = new Store.SLine(); c.crs = l.crs; c.layer = l.layer; c.closed = l.closed; c.pts = new ArrayList<>(l.pts); writeBack(c, m); store.lines.add(c); selIdx = store.lines.size() - 1; }
                         store.edited(); changed();
                     } catch (Exception ex) { Toast.makeText(a, ui.t("Invalid values", "قيم غير صحيحة"), Toast.LENGTH_SHORT).show(); }
                 }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show(); break; }
@@ -413,6 +424,12 @@ final class CadUi {
         }
     }
 
+    /** Midpoint of two line-CRS vertices; Z is interpolated only when both ends carry one. */
+    static double[] midVertex(double[] a, double[] b) {
+        if (a.length > 2 && b.length > 2) return new double[]{(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2};
+        return new double[]{(a[0] + b[0]) / 2, (a[1] + b[1]) / 2};
+    }
+
     private void focusVertex() { if (selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) { Store.SLine l = store.lines.get(selIdx); double[] q = ll(l, vIdx); map.getController().animateTo(new GeoPoint(q[0], q[1])); } }
 
     /** Vertex edit card: tap a numbered handle to select, drag it to move (approved mockup, Dec 8). */
@@ -423,14 +440,15 @@ final class CadUi {
         double[] q = ll(l, vIdx); Crs vc = Crs.fromKey(store.crsKey()); double[] en = vc.fromLatLon(q[0], q[1]);
         String coords = vc.geographic ? String.format(java.util.Locale.US, "%.6f, %.6f", en[1], en[0]) : String.format(java.util.Locale.US, "E %.3f · N %.3f", en[0], en[1]);
         TextView cs = t(coords, 12, ui.sub, false); cs.setTextDirection(View.TEXT_DIRECTION_LTR); card.addView(cs, ui.lp(-2, -2, 0, 2, 0, 0));
-        card.addView(t(ui.t("Tap a handle to select it. Drag the selected handle to move it.", "المس مقبضًا لاختياره. اسحب المقبض المحدد لتحريكه."), 12, ui.sub, false), ui.lp(-2, -2, 0, 6, 0, 0));
+        card.addView(t(ui.t("Drag a handle to move it. Tap + on any edge to add a vertex right there.", "اسحب مقبضًا لتحريكه. المس + على أي ضلع لإضافة رأس جديد في مكانه."), 12, ui.sub, false), ui.lp(-2, -2, 0, 6, 0, 0));
         LinearLayout r = ui.hbox();
-        Button d = btn(ui.t("Delete", "حذف"), true, v -> { int min = l.closed ? 3 : 2; if (l.pts.size() <= min) { Toast.makeText(a, ui.t("Shape needs at least ", "الشكل يحتاج ") + min + ui.t(" vertices", " رؤوس على الأقل"), Toast.LENGTH_SHORT).show(); return; } store.pushUndo(); l.pts.remove(vIdx); if (vIdx >= l.pts.size()) vIdx = l.pts.size() - 1; store.edited(); changed(); }); d.setTextSize(13); d.setBackground(ui.round(0xFFD64545, 12));
-        Button i = btn(ui.t("Insert after", "إدراج بعده"), false, v -> { store.pushUndo(); double[] cur = l.pts.get(vIdx), nxt = l.pts.get(vIdx + 1); l.pts.add(vIdx + 1, new double[]{(cur[0] + nxt[0]) / 2, (cur[1] + nxt[1]) / 2}); vIdx++; store.edited(); changed(); }); i.setTextSize(13);
         Button ok = btn(ui.t("Done", "تم"), true, v -> { mode = SELECT; refreshBar(); moved(); refreshCard(); map.invalidate(); }); ok.setTextSize(13);
+        // Insert after: new vertex exactly at the midpoint of the edge to the next vertex (wraps on closed shapes), selected and ready to drag.
+        Button i = btn(ui.t("Insert after", "إدراج بعده"), false, v -> { store.pushUndo(); double[] cur = l.pts.get(vIdx), nxt = l.pts.get((vIdx + 1) % l.pts.size()); l.pts.add(vIdx + 1, midVertex(cur, nxt)); vIdx++; store.edited(); focusVertex(); changed(); }); i.setTextSize(13);
+        Button d = btn(ui.t("Delete", "حذف"), false, v -> { int min = l.closed ? 3 : 2; if (l.pts.size() <= min) { Toast.makeText(a, ui.t("Shape needs at least ", "الشكل يحتاج ") + min + ui.t(" vertices", " رؤوس على الأقل"), Toast.LENGTH_SHORT).show(); return; } store.pushUndo(); l.pts.remove(vIdx); if (vIdx >= l.pts.size()) vIdx = l.pts.size() - 1; store.edited(); changed(); }); d.setTextSize(13); d.setTextColor(0xFFD64545); android.graphics.drawable.GradientDrawable dg = ui.round(ui.card, 12); dg.setStroke(ui.dp(2), 0xFFD64545); d.setBackground(dg);
         boolean canAfter = l.closed || vIdx < l.pts.size() - 1; i.setEnabled(canAfter); i.setAlpha(canAfter ? 1f : 0.4f);
-        r.addView(d, new LinearLayout.LayoutParams(0, ui.dp(46), 1f)); r.addView(i, ui.lp(0, ui.dp(46), 6, 0, 0, 0)); r.addView(ok, ui.lp(0, ui.dp(46), 6, 0, 0, 0));
-        ((LinearLayout.LayoutParams) i.getLayoutParams()).weight = 1; ((LinearLayout.LayoutParams) ok.getLayoutParams()).weight = 1;
+        r.addView(ok, new LinearLayout.LayoutParams(0, ui.dp(46), 1f)); r.addView(i, ui.lp(0, ui.dp(46), 6, 0, 0, 0)); r.addView(d, ui.lp(0, ui.dp(46), 6, 0, 0, 0));
+        ((LinearLayout.LayoutParams) i.getLayoutParams()).weight = 1; ((LinearLayout.LayoutParams) d.getLayoutParams()).weight = 1;
         card.addView(r, ui.lp(-1, -2, 0, 8, 0, 0));
     }
 
@@ -541,6 +559,19 @@ final class CadUi {
                     if (Math.hypot(t1.x - t0.x, t1.y - t0.y) > 90) label(c, (t0.x + t1.x) / 2f, (t0.y + t1.y) / 2f, Geo.fmt(Geo.segment(p, i)) + (ui.ar ? " م" : " m")); }
             }
         }
+        /** Small "+" handles at edge midpoints: tap to insert a vertex there. */
+        void midHandles(Canvas c, Projection pr, Store.SLine l) {
+            Paint ring = new Paint(pillS); ring.setStrokeWidth(ui.dp(1.6f));
+            Paint plus = new Paint(pillS); plus.setStrokeWidth(ui.dp(2)); plus.setStrokeCap(Paint.Cap.ROUND);
+            int n = l.pts.size(); int segs = l.closed ? n : n - 1; float r = ui.dp(11);
+            for (int k = 0; k < segs; k++) {
+                double[] A = ll(l, k), B = ll(l, (k + 1) % n); pr.toPixels(new GeoPoint(A[0], A[1]), t0); pr.toPixels(new GeoPoint(B[0], B[1]), t1);
+                if (Math.hypot(t1.x - t0.x, t1.y - t0.y) < ui.dp(48)) continue;
+                float mx = (t0.x + t1.x) / 2f, my = (t0.y + t1.y) / 2f;
+                dot.setStyle(Paint.Style.FILL); dot.setColor(Color.WHITE); c.drawCircle(mx, my, r, dot); c.drawCircle(mx, my, r, ring);
+                c.drawLine(mx - r * 0.45f, my, mx + r * 0.45f, my, plus); c.drawLine(mx, my - r * 0.45f, mx, my + r * 0.45f, plus);
+            }
+        }
         /** Numbered vertex handles for edit mode: white with an accent ring, the selected one filled. */
         void handles(Canvas c, Projection pr, Store.SLine l) {
             Paint ring = new Paint(pillS); ring.setStrokeWidth(ui.dp(1.8f));
@@ -553,7 +584,43 @@ final class CadUi {
                 c.drawText(String.valueOf(i + 1), t0.x, t0.y + ui.dp(4), selV ? numW : num);
             }
         }
-        /** Drag a vertex handle to move it. One undo step covers the whole drag. */
+        /** Mid-edge "+" handles: tap inserts a vertex right there, ready to drag (approved mockup, Dec 8). */
+        int hitMid(Store.SLine l, float x, float y) {
+            Projection pr = map.getProjection(); int n = l.pts.size(); int segs = l.closed ? n : n - 1;
+            for (int k = 0; k < segs; k++) {
+                double[] A = ll(l, k), B = ll(l, (k + 1) % n); pr.toPixels(new GeoPoint(A[0], A[1]), t0); pr.toPixels(new GeoPoint(B[0], B[1]), t1);
+                if (Math.hypot(t1.x - t0.x, t1.y - t0.y) < ui.dp(48)) continue;   // short edges get no handle
+                double mx = (t0.x + t1.x) / 2.0, my = (t0.y + t1.y) / 2.0;
+                if (Math.hypot(x - mx, y - my) < ui.dp(18)) return k;
+            }
+            return -1;
+        }
+        /** Insert a new vertex at the midpoint of edge k, select it. */
+        void insertAtEdge(Store.SLine l, int k) {
+            double[] cur = l.pts.get(k), nxt = l.pts.get((k + 1) % l.pts.size());
+            l.pts.add(k + 1, midVertex(cur, nxt));
+            vIdx = k + 1;
+        }
+        /** Nearest snap target (points and vertices, except the dragged one) within the snap distance of screen x,y, or null. */
+        private double[] snapNear(float x, float y) {
+            if (!snapOn) return null;
+            Projection pr = map.getProjection(); double best = snapTolPx; double[] hit = null;
+            for (int i = 0; i < store.points.size(); i++) {
+                Store.SPoint p = store.points.get(i); if (store.hidden.contains(layerOf(p))) continue;
+                double[] q = p.latLon(); pr.toPixels(new GeoPoint(q[0], q[1]), t0); double d = Math.hypot(t0.x - x, t0.y - y);
+                if (d < best) { best = d; hit = p.hasZ ? new double[]{q[0], q[1], p.z} : q; }
+            }
+            for (int li = 0; li < store.lines.size(); li++) {
+                Store.SLine l = store.lines.get(li); if (store.hidden.contains(l.layer == null ? "" : l.layer)) continue;
+                for (int k = 0; k < l.pts.size(); k++) {
+                    if (selKind == 1 && li == selIdx && k == vIdx) continue;   // not onto itself
+                    double[] q = ll(l, k); pr.toPixels(new GeoPoint(q[0], q[1]), t0); double d = Math.hypot(t0.x - x, t0.y - y);
+                    if (d < best) { best = d; hit = l.pts.get(k).length > 2 ? new double[]{q[0], q[1], l.pts.get(k)[2]} : q; }
+                }
+            }
+            return hit;
+        }
+        /** Drag a vertex handle to move it (snap + loupe while dragging). One undo step covers insert-plus-drag or the whole drag. */
         @Override public boolean onTouchEvent(MotionEvent e, MapView mv) {
             if (mode == VERTEX && selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) {
                 Store.SLine l = store.lines.get(selIdx);
@@ -561,19 +628,27 @@ final class CadUi {
                     case MotionEvent.ACTION_DOWN: {
                         int hit = hitVertex(l, e.getX(), e.getY());
                         if (hit >= 0) { vDrag = true; vUndo = false; if (hit != vIdx) { vIdx = hit; refreshCard(); } mv.invalidate(); return true; }
+                        int mid = hitMid(l, e.getX(), e.getY());
+                        if (mid >= 0) { store.pushUndo(); insertAtEdge(l, mid); vDrag = true; vUndo = true; refreshCard(); mv.invalidate(); return true; }
                         break;
                     }
                     case MotionEvent.ACTION_MOVE:
                         if (vDrag) {
                             if (!vUndo) { store.pushUndo(); vUndo = true; }
-                            GeoPoint g = (GeoPoint) mv.getProjection().fromPixels((int) e.getX(), (int) e.getY());
+                            double[] sn = snapNear(e.getX(), e.getY());
+                            dragSnap = sn != null; dragX = e.getX(); dragY = e.getY();
+                            GeoPoint g;
+                            if (sn != null) g = new GeoPoint(sn[0], sn[1]);
+                            else g = (GeoPoint) mv.getProjection().fromPixels((int) e.getX(), (int) e.getY());
                             double[] en = Crs.fromKey(l.crs).fromLatLon(g.getLatitude(), g.getLongitude());
-                            double[] pt = l.pts.get(vIdx); pt[0] = en[0]; pt[1] = en[1];
+                            if (sn != null && sn.length > 2) l.pts.set(vIdx, new double[]{en[0], en[1], sn[2]});
+                            else { double[] pt = l.pts.get(vIdx); pt[0] = en[0]; pt[1] = en[1]; }
+                            if (loupe != null) { loupe.setVisibility(loupeOn ? View.VISIBLE : View.GONE); loupe.invalidate(); }
                             mv.invalidate(); return true;
                         }
                         break;
                     case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL:
-                        if (vDrag) { vDrag = false; if (vUndo) { store.edited(); changed(); } else { refreshCard(); mv.invalidate(); } return true; }
+                        if (vDrag) { vDrag = false; if (loupe != null) loupe.setVisibility(View.GONE); if (vUndo) { store.edited(); changed(); } else { refreshCard(); mv.invalidate(); } return true; }
                         break;
                     default: break;
                 }
@@ -590,11 +665,76 @@ final class CadUi {
                 tx.setColor(s ? ORANGE : 0xFF1B2733); c.drawText(x.text, t0.x + 6, t0.y, halo); c.drawText(x.text, t0.x + 6, t0.y, tx);
             }
             if (selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) { Store.SLine l = store.lines.get(selIdx); draw(c, pr, lls(l), l.closed, ORANGE, mode != VERTEX, true);
-                if (mode == VERTEX) handles(c, pr, l); }
+                if (mode == VERTEX) { handles(c, pr, l); midHandles(c, pr, l); } }
             if (drawing() && mode != VERTEX && !draft.isEmpty()) {
                 List<double[]> p = new ArrayList<>(draft); boolean live = !measured; if (live) p.add(target());
                 draw(c, pr, p, mode == AREA, ORANGE, false, true);
             }
+        }
+    }
+
+    // ------------------------------------------------------------ loupe
+    /** Magnifier above the finger while a vertex handle is dragged: x3 vector content around the finger spot,
+     *  crosshair (green when snap has caught a target), clamped clear of the button rail (approved mockup, Dec 8). */
+    private final class LoupeView extends View {
+        LoupeView() { super(a); }
+        @Override protected void onDraw(Canvas c) {
+            if (!vDrag) return;
+            float R = ui.dp(56), Z = 3f;
+            float w = getWidth();
+            float cx = dragX, cy = dragY - R - ui.dp(70);
+            float minCx = R + ui.dp(8), maxCx = w - R - ui.dp(8);
+            float rl = a.railLeftPx(), rr = a.railRightPx();
+            if (rl > w / 2f) maxCx = Math.min(maxCx, rl - R - ui.dp(10));        // rail on the right: stay left of it
+            else if (rr > 0) minCx = Math.max(minCx, rr + R + ui.dp(10));        // rail on the left: stay right of it
+            if (cx < minCx) cx = minCx; if (cx > maxCx) cx = maxCx;
+            if (cy < R + ui.dp(8)) cy = R + ui.dp(8);
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setStyle(Paint.Style.FILL); p.setColor(0xCC12171C); c.drawCircle(cx, cy, R, p);
+            c.save();
+            Path clip = new Path(); clip.addCircle(cx, cy, R, Path.Direction.CW); c.clipPath(clip);
+            Projection pr = map.getProjection(); Point t = new Point();
+            for (int i = 0; i < store.lines.size(); i++) {
+                Store.SLine l = store.lines.get(i); if (store.hidden.contains(l.layer == null ? "" : l.layer)) continue;
+                boolean sel = selKind == 1 && i == selIdx;
+                Paint lp = new Paint(Paint.ANTI_ALIAS_FLAG); lp.setStyle(Paint.Style.STROKE); lp.setStrokeCap(Paint.Cap.ROUND);
+                lp.setColor(sel ? ORANGE : (l.closed ? 0xFFFF0000 : 0xFF00FF00)); lp.setStrokeWidth(sel ? 9 : 6);
+                Path path = new Path();
+                for (int k = 0; k < l.pts.size(); k++) {
+                    double[] q = ll(l, k); pr.toPixels(new GeoPoint(q[0], q[1]), t);
+                    float x = cx + (t.x - dragX) * Z, y = cy + (t.y - dragY) * Z;
+                    if (k == 0) path.moveTo(x, y); else path.lineTo(x, y);
+                }
+                if (l.closed) path.close();
+                c.drawPath(path, lp);
+            }
+            for (int i = 0; i < store.points.size(); i++) {
+                Store.SPoint sp = store.points.get(i); if (store.hidden.contains(layerOf(sp))) continue;
+                double[] q = sp.latLon(); pr.toPixels(new GeoPoint(q[0], q[1]), t);
+                float x = cx + (t.x - dragX) * Z, y = cy + (t.y - dragY) * Z;
+                p.setColor(Color.WHITE); c.drawCircle(x, y, 12, p);
+                p.setColor(0xFF14532D); c.drawCircle(x, y, 8, p);
+            }
+            if (selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) {
+                Store.SLine l = store.lines.get(selIdx); Paint hp = new Paint(Paint.ANTI_ALIAS_FLAG);
+                for (int k = 0; k < l.pts.size(); k++) {
+                    double[] q = ll(l, k); pr.toPixels(new GeoPoint(q[0], q[1]), t);
+                    float x = cx + (t.x - dragX) * Z, y = cy + (t.y - dragY) * Z;
+                    boolean selV = k == vIdx;
+                    hp.setStyle(Paint.Style.FILL); hp.setColor(selV ? 0xFF4C88C8 : Color.WHITE); c.drawCircle(x, y, selV ? 15 : 11, hp);
+                    hp.setStyle(Paint.Style.STROKE); hp.setStrokeWidth(ui.dp(1.5f)); hp.setColor(0xFF4C88C8); c.drawCircle(x, y, selV ? 15 : 11, hp);
+                }
+            }
+            c.restore();
+            Paint xh = new Paint(Paint.ANTI_ALIAS_FLAG); xh.setStyle(Paint.Style.STROKE); xh.setStrokeWidth(ui.dp(1.6f));
+            xh.setColor(dragSnap ? 0xFF2F9E44 : Color.WHITE);
+            float r1 = ui.dp(14);
+            c.drawLine(cx - r1 * 1.6f, cy, cx - r1 * 0.5f, cy, xh); c.drawLine(cx + r1 * 0.5f, cy, cx + r1 * 1.6f, cy, xh);
+            c.drawLine(cx, cy - r1 * 1.6f, cx, cy - r1 * 0.5f, xh); c.drawLine(cx, cy + r1 * 0.5f, cx, cy + r1 * 1.6f, xh);
+            if (dragSnap) { xh.setStrokeWidth(ui.dp(2.4f)); c.drawRect(cx - r1 * 0.55f, cy - r1 * 0.55f, cx + r1 * 0.55f, cy + r1 * 0.55f, xh); }
+            Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG); ring.setStyle(Paint.Style.STROKE);
+            ring.setColor(Color.WHITE); ring.setStrokeWidth(ui.dp(3)); c.drawCircle(cx, cy, R, ring);
+            ring.setColor(dragSnap ? 0xFF2F9E44 : 0xFF4C88C8); ring.setStrokeWidth(ui.dp(1.5f)); c.drawCircle(cx, cy, R - ui.dp(2), ring);
         }
     }
 }

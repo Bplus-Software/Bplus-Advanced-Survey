@@ -13,7 +13,7 @@ import org.robolectric.annotation.Config;
 @Config(sdk = 33)
 public class ExportFormatsTest {
     private static Store.SPoint pt(String name, double e, double n, double z) {
-        Store.SPoint p = new Store.SPoint(); p.name = name; p.crs = "UTM:38"; p.e = e; p.n = n; p.z = z; return p;
+        Store.SPoint p = new Store.SPoint(); p.name = name; p.crs = "UTM:38"; p.e = e; p.n = n; p.z = z; p.hasZ = true; return p;
     }
     private static List<Store.SPoint> pts() { List<Store.SPoint> l = new ArrayList<>(); l.add(pt("P1", 553000.5, 2734000.25, 612.5)); l.add(pt("B2", 553100, 2734100, 0)); return l; }
     private static List<Store.SLine> lines() {

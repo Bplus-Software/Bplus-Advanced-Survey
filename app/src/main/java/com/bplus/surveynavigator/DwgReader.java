@@ -21,7 +21,7 @@ public final class DwgReader {
                     case "S": o.skippedObjects = Integer.parseInt(c[1].trim()); break;
                     case "E": o.error = Integer.parseInt(c[1].trim()); break;
                     case "P": {
-                        Importer.Pt p = new Importer.Pt("P" + (o.r.points.size() + 1), Double.parseDouble(c[2]), Double.parseDouble(c[3]), Double.parseDouble(c[4]));
+                        Importer.Pt p = new Importer.Pt("P" + (o.r.points.size() + 1), Double.parseDouble(c[2]), Double.parseDouble(c[3]), Double.parseDouble(c[4])).hasZ(true);
                         p.layer = c[1]; o.r.points.add(p); break; }
                     case "L": {
                         Importer.Line l = new Importer.Line(); l.layer = c[1];
