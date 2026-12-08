@@ -96,4 +96,25 @@ public class ZPropagationTest {
         assertTrue(dxf.contains("30\n101.250"));
         assertTrue(dxf.contains("30\n0"));
     }
+
+    @Test public void dwgW3KeepsPerVertexZAndNan() {
+        String t = "V\t25\nW3\tROAD\t0\t3\t0\t0\t10.25\t5\t5\tnan\t10\t0\t12.75\nW\tFLAT\t0\t2\t0\t0\t1\t1\nS\t0\n";
+        DwgReader.Out o = DwgReader.parse(t);
+        assertEquals(2, o.r.lines.size());
+        double[] a = o.r.lines.get(0).pts.get(0), b = o.r.lines.get(0).pts.get(1), c = o.r.lines.get(0).pts.get(2);
+        assertEquals(3, a.length); assertEquals(10.25, a[2], 1e-9);
+        assertEquals(2, b.length);
+        assertEquals(12.75, c[2], 1e-9);
+        assertEquals(2, o.r.lines.get(1).pts.get(0).length);
+    }
+
+    @Test public void dwgSpecEmitsW3OnlyWhenAVertexHasZ() {
+        Store.SLine z = new Store.SLine(); z.crs = "EPSG:4326"; z.layer = "A"; z.pts.add(new double[]{46.0, 24.0, 600.5}); z.pts.add(new double[]{46.001, 24.001});
+        Store.SLine f = new Store.SLine(); f.crs = "EPSG:4326"; f.layer = "B"; f.pts.add(new double[]{46.0, 24.0}); f.pts.add(new double[]{46.001, 24.001});
+        List<Store.SLine> ls = new ArrayList<>(); ls.add(z); ls.add(f);
+        String spec = Exporter.dwgSpec(new ArrayList<>(), ls, new ArrayList<>(), Crs.fromKey("EPSG:4326"), false, true);
+        String[] rows = spec.split("\n");
+        assertTrue(rows[0].startsWith("W3\tA\t0\t2\t")); assertTrue(rows[0].contains("600.500")); assertTrue(rows[0].endsWith("nan"));
+        assertTrue(rows[1].startsWith("W\tB\t"));
+    }
 }

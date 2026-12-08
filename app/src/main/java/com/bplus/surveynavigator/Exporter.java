@@ -167,8 +167,11 @@ public final class Exporter {
         for (Store.SLine l : lines) {
             Crs c = Crs.fromKey(l.crs);
             if (l.pts.size() < 2) continue;
-            sb.append("W\t").append(tx(l.layer == null || l.layer.isEmpty() ? "LINES" : l.layer)).append('\t').append(l.closed ? 1 : 0).append('\t').append(l.pts.size());
-            for (double[] d : l.pts) { double[] ll = c.toLatLon(d[0], d[1]); double[] en = target.fromLatLon(ll[0], ll[1]); sb.append('\t').append(num(en[0], g)).append('\t').append(num(en[1], g)); }
+            boolean anyZ = false;
+            for (double[] d : l.pts) if (d.length >= 3) { anyZ = true; break; }
+            sb.append(anyZ ? "W3\t" : "W\t").append(tx(l.layer == null || l.layer.isEmpty() ? "LINES" : l.layer)).append('\t').append(l.closed ? 1 : 0).append('\t').append(l.pts.size());
+            for (double[] d : l.pts) { double[] ll = c.toLatLon(d[0], d[1]); double[] en = target.fromLatLon(ll[0], ll[1]); sb.append('\t').append(num(en[0], g)).append('\t').append(num(en[1], g));
+                if (anyZ) sb.append('\t').append(d.length >= 3 ? String.format(Locale.US, "%.3f", d[2]) : "nan"); }
             sb.append('\n');
         }
         for (Store.SText t : texts) {

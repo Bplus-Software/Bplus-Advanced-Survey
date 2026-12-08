@@ -2,7 +2,9 @@
    Spec lines (tab separated, same shapes dwgtext prints):
      P layer x y z            point
      L layer x1 y1 x2 y2      line
-     W layer closed n x y ... lwpolyline
+     W layer closed n x y ... lwpolyline (2D)
+     W3 layer closed n x y z ... polyline with elevations; z "nan" = vertex without one.
+       All-equal z becomes an LWPOLYLINE with elevation (stays readable everywhere); varying z a 3D POLYLINE.
      T layer x y h text       text (left aligned)
    Returns 0 on success, else a nonzero error code. Metric (imperial=0). */
 #include <stdio.h>
@@ -60,7 +62,35 @@ int dwgwrite_v(const char *path, const char *spec, int ver) {
       dwg_point_3d a = { atof(tk[2]), atof(tk[3]), 0 }, b = { atof(tk[4]), atof(tk[5]), 0 };
       if (!dwg_add_LINE(hdr, &a, &b)) continue;
       entcolor = 3;
-    } else if (tk[0][0] == 'W' && n >= 4) {
+    } else if (tk[0][0] == 'W' && tk[0][1] == '3' && n >= 4) {
+      int k = atoi(tk[3]); if (k < 2 || n < 4 + 3 * k) continue;
+      dwg_point_3d *pts = malloc(sizeof(dwg_point_3d) * k); if (!pts) continue;
+      int allz = 1; double z0 = 0;
+      for (int i = 0; i < k; i++) {
+        pts[i].x = atof(tk[4 + 3 * i]); pts[i].y = atof(tk[5 + 3 * i]);
+        if (!strcmp(tk[6 + 3 * i], "nan")) { allz = 0; pts[i].z = 0; }
+        else { pts[i].z = atof(tk[6 + 3 * i]); if (i == 0) z0 = pts[i].z; else if (pts[i].z != z0) allz = 0; }
+      }
+      if (allz) {
+        dwg_point_2d *p2 = malloc(sizeof(dwg_point_2d) * k);
+        if (!p2) { free(pts); continue; }
+        for (int i = 0; i < k; i++) { p2[i].x = pts[i].x; p2[i].y = pts[i].y; }
+        Dwg_Entity_LWPOLYLINE *w = dwg_add_LWPOLYLINE(hdr, k, p2); free(p2); free(pts);
+        if (!w) continue;
+        w->elevation = z0;
+        if (z0 != 0) w->flag |= 8; /* flag bit: elevation field present */
+        if (atoi(tk[2])) { w->flag |= 512; entcolor = 1; } else entcolor = 3;
+      } else {
+        BITCODE_BL before3 = dwg->num_objects;
+        Dwg_Entity_POLYLINE_3D *w = dwg_add_POLYLINE_3D(hdr, k, pts); free(pts);
+        if (!w) continue;
+        if (atoi(tk[2])) { w->flag |= 1; entcolor = 1; } else entcolor = 3;
+        for (BITCODE_BL i = before3; i < dwg->num_objects; i++) { // vertices share the polyline's layer
+          Dwg_Object *o = &dwg->object[i];
+          if (o->supertype == DWG_SUPERTYPE_ENTITY) setlayer(dwg, o, tk[1]);
+        }
+      }
+    } else if (tk[0][0] == 'W' && tk[0][1] == 0 && n >= 4) {
       int k = atoi(tk[3]); if (k < 2 || n < 4 + 2 * k) continue;
       dwg_point_2d *pts = malloc(sizeof(dwg_point_2d) * k); if (!pts) continue;
       for (int i = 0; i < k; i++) { pts[i].x = atof(tk[4 + 2 * i]); pts[i].y = atof(tk[5 + 2 * i]); }
@@ -74,9 +104,9 @@ int dwgwrite_v(const char *path, const char *spec, int ver) {
     /* the entity just added is the last entity object; find it */
     for (BITCODE_BL i = dwg->num_objects; i > before; i--) {
       Dwg_Object *o = &dwg->object[i - 1];
-      if (o->supertype == DWG_SUPERTYPE_ENTITY && o->fixedtype != DWG_TYPE_SEQEND) {
+      if (o->supertype == DWG_SUPERTYPE_ENTITY && o->fixedtype != DWG_TYPE_SEQEND && o->fixedtype != DWG_TYPE_VERTEX_2D && o->fixedtype != DWG_TYPE_VERTEX_3D && o->fixedtype != DWG_TYPE_VERTEX_MESH && o->fixedtype != DWG_TYPE_VERTEX_PFACE) {
         setlayer(dwg, o, tk[1]);
-        if (entcolor && (o->fixedtype == DWG_TYPE_LINE || o->fixedtype == DWG_TYPE_LWPOLYLINE)) o->tio.entity->color.index = entcolor;
+        if (entcolor && (o->fixedtype == DWG_TYPE_LINE || o->fixedtype == DWG_TYPE_LWPOLYLINE || o->fixedtype == DWG_TYPE_POLYLINE_3D)) o->tio.entity->color.index = entcolor;
         entcolor = 0;
         if (nents == capents) { capents = capents ? capents * 2 : 64; Dwg_Object **ne = realloc(ents, capents * sizeof *ents); if (!ne) break; ents = ne; }
         ents[nents++] = o; break; }

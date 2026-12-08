@@ -33,6 +33,14 @@ public final class DwgReader {
                         for (int k = 0; k < n && 4 + 2 * k + 1 < c.length; k++) l.pts.add(new double[]{Double.parseDouble(c[4 + 2 * k]), Double.parseDouble(c[5 + 2 * k])});
                         if (l.pts.size() >= 2) o.r.lines.add(l); else o.r.skipped++;
                         break; }
+                    case "W3": { // polyline with per-vertex Z; "nan" = vertex without an elevation
+                        Importer.Line l = new Importer.Line(); l.layer = c[1]; l.closed = "1".equals(c[2]);
+                        int n3 = Integer.parseInt(c[3]);
+                        for (int k = 0; k < n3 && 4 + 3 * k + 2 < c.length; k++) {
+                            double x = Double.parseDouble(c[4 + 3 * k]), y = Double.parseDouble(c[5 + 3 * k]);
+                            if ("nan".equals(c[6 + 3 * k])) l.pts.add(new double[]{x, y}); else l.pts.add(new double[]{x, y, Double.parseDouble(c[6 + 3 * k])}); }
+                        if (l.pts.size() >= 2) o.r.lines.add(l); else o.r.skipped++;
+                        break; }
                     case "T": {
                         if (c.length < 6 || c[5].trim().isEmpty()) break;
                         Importer.Txt t = new Importer.Txt(); t.layer = c[1]; t.e = Double.parseDouble(c[2]); t.n = Double.parseDouble(c[3]); t.h = Double.parseDouble(c[4]); t.text = c[5].trim();
