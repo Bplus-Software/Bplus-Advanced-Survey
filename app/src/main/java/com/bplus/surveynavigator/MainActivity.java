@@ -567,6 +567,16 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     pr.toPixels(pts0(sl), tmp); c.drawCircle(tmp.x, tmp.y, pr.metersToPixels((float) sl.param), lp); continue;
                 }
                 List<GeoPoint> g = lines.get(i); Path path = new Path(); boolean first = true;
+                if (sl.isLeader() && g.size() >= 3) {   // leader: line to the bend and the landing, filled arrowhead at the tip, text at the end
+                    Point p0 = new Point(), p1 = new Point(), p2 = new Point(); pr.toPixels(g.get(0), p0); pr.toPixels(g.get(1), p1); pr.toPixels(g.get(2), p2);
+                    path.moveTo(p0.x, p0.y); path.lineTo(p1.x, p1.y); path.lineTo(p2.x, p2.y); c.drawPath(path, lp);
+                    double dx = p1.x - p0.x, dy = p1.y - p0.y, d = Math.hypot(dx, dy);
+                    if (d > 1) { double ux = dx / d, uy = dy / d, L = Math.min(26, d * 0.9), W = 9; float bx = (float) (p0.x + ux * L), by = (float) (p0.y + uy * L);
+                        Path ah = new Path(); ah.moveTo(p0.x, p0.y); ah.lineTo((float) (bx - uy * W), (float) (by + ux * W)); ah.lineTo((float) (bx + uy * W), (float) (by - ux * W)); ah.close();
+                        Paint.Style st = lp.getStyle(); lp.setStyle(Paint.Style.FILL); c.drawPath(ah, lp); lp.setStyle(st); }
+                    if (sl.text != null && !sl.text.isEmpty() && mv.getZoomLevelDouble() >= 14) { c.drawText(sl.text, p2.x + 6, p2.y - 8, halo); c.drawText(sl.text, p2.x + 6, p2.y - 8, tp); }
+                    continue;
+                }
                 if (sl.isArc() && g.size() >= 3) {   // three-point arc through start / on-arc / end
                     Point pa = new Point(), pm = new Point(), pb = new Point();
                     pr.toPixels(g.get(0), pa); pr.toPixels(g.get(1), pm); pr.toPixels(g.get(2), pb);

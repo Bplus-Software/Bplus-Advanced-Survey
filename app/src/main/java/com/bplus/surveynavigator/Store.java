@@ -22,10 +22,20 @@ public final class Store {
         /** "" plain polyline; "C" circle (pts[0] center, param radius); "A" arc (3 points: start, on-arc, end); "R" revision cloud (boundary vertices, param bulge). */
         public String kind = "";
         public double param;
+        /** Leader text ("L" kind only). */
+        public String text = "";
         public boolean isCircle() { return "C".equals(kind); }
         public boolean isArc() { return "A".equals(kind); }
         public boolean isCloud() { return "R".equals(kind); }
+        /** "L" leader: pts = arrow point, bend, text end; the arrowhead and text travel with it as one shape. */
+        public boolean isLeader() { return "L".equals(kind); }
         public boolean isPlain() { return kind == null || kind.isEmpty(); }
+    }
+
+    /** The text of a leader as a normal text at the end of its landing line (used by PDF print). */
+    public static SText leaderText(SLine l) {
+        SText t = new SText(); t.crs = l.crs; t.layer = l.layer; t.text = l.text == null ? "" : l.text; t.color = l.color; t.colorRgb = l.colorRgb;
+        double[] p = l.pts.get(l.pts.size() - 1); t.e = p[0]; t.n = p[1]; return t;
     }
 
     public static final class SText {
@@ -181,7 +191,7 @@ public final class Store {
                 JSONObject j = la.getJSONObject(i); SLine l = new SLine();
                 l.crs = j.optString("crs", "GEO"); l.layer = j.optString("layer"); l.closed = j.optBoolean("closed");
                 l.color = j.optInt("c", 0); l.colorRgb = j.optInt("crgb", 0);
-                l.kind = j.optString("k", ""); l.param = j.optDouble("pr", 0);
+                l.kind = j.optString("k", ""); l.param = j.optDouble("pr", 0); l.text = j.optString("tx", "");
                 JSONArray q = j.getJSONArray("p");
                 for (int k = 0; k < q.length(); k++) { JSONArray xy = q.getJSONArray(k); l.pts.add(xy.length() > 2 ? new double[]{xy.getDouble(0), xy.getDouble(1), xy.getDouble(2)} : new double[]{xy.getDouble(0), xy.getDouble(1)}); }
                 lines.add(l);
@@ -212,7 +222,7 @@ public final class Store {
             for (double[] d : l.pts) q.put(d.length > 2 ? new JSONArray().put(d[0]).put(d[1]).put(d[2]) : new JSONArray().put(d[0]).put(d[1]));
             j.put("crs", l.crs).put("layer", l.layer).put("closed", l.closed).put("p", q);
             if (l.color != 0) j.put("c", l.color); if (l.colorRgb != 0) j.put("crgb", l.colorRgb);
-            if (!l.isPlain()) { j.put("k", l.kind); if (l.param != 0) j.put("pr", l.param); }
+            if (!l.isPlain()) { j.put("k", l.kind); if (l.param != 0) j.put("pr", l.param); if (l.text != null && !l.text.isEmpty()) j.put("tx", l.text); }
             la.put(j);
         }
         JSONArray ta = new JSONArray();

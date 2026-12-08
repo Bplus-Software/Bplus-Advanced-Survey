@@ -35,6 +35,7 @@ public final class PrintPdf {
         List<double[]> pc = new ArrayList<>();
         for (Store.SPoint p : pts) { double[] ll = p.latLon(); double[] en = target.fromLatLon(ll[0], ll[1]); pc.add(en);
             minx = Math.min(minx, en[0]); maxx = Math.max(maxx, en[0]); miny = Math.min(miny, en[1]); maxy = Math.max(maxy, en[1]); }
+        texts = new ArrayList<>(texts); for (Store.SLine l0 : lines) if (l0.isLeader() && l0.pts.size() >= 3 && l0.text != null && !l0.text.isEmpty()) texts.add(Store.leaderText(l0));
         List<List<double[]>> lc = new ArrayList<>(); List<int[]> lcol = new ArrayList<>(); List<Boolean> lclosed = new ArrayList<>();
         for (Store.SLine l : lines) {
             Crs c = Crs.fromKey(l.crs); List<double[]> xy = new ArrayList<>();

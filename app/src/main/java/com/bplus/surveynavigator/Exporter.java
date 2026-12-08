@@ -7,7 +7,7 @@ import java.util.Locale;
 
 /** Writes points (and lines) converted to a chosen coordinate system. */
 public final class Exporter {
-    private static String num(double v, boolean geo) { return String.format(Locale.US, geo ? "%.9f" : "%.3f", v); }
+    static String num(double v, boolean geo) { return String.format(Locale.US, geo ? "%.9f" : "%.3f", v); }
     private static String csvName(String n) { return n.replace(',', ' ').replace('\n', ' '); }
 
     /** Column orders for text exports: P name, E easting, N northing, Z height, D point code (empty when the point has none). */
@@ -132,6 +132,7 @@ public final class Exporter {
             for (Store.SLine l : lines) {
                 Crs c = Crs.fromKey(l.crs); int col = l.color != 0 ? l.color : (l.colorRgb != 0 ? Aci.nearest(l.colorRgb) : (l.closed ? 1 : 3));
                 String lay = l.layer == null || l.layer.isEmpty() ? "LINES" : l.layer;
+                if (l.isLeader() && l.pts.size() >= 3) { leaderDxf(sb, l, target, g, h, lay, col, 0, false); continue; }
                 if (l.isCircle() && !l.pts.isEmpty()) {   // CIRCLE and ARC are native R12 entities
                     double[] ll = c.toLatLon(l.pts.get(0)[0], l.pts.get(0)[1]); double[] en = target.fromLatLon(ll[0], ll[1]);
                     sb.append("0\nCIRCLE\n8\n").append(lay).append("\n62\n").append(col).append("\n10\n").append(num(en[0], g)).append("\n20\n").append(num(en[1], g)).append("\n30\n0\n40\n").append(num(l.param, g)).append('\n');
@@ -179,6 +180,32 @@ public final class Exporter {
         return sb.toString();
     }
 
+
+    /** Leader geometry in target coordinates: {tip, bend, end} for the line, then the arrowhead {tip, a, b}. Arrow size follows the text height h. */
+    private static double[][] leaderGeo(Store.SLine l, Crs target, double h) {
+        Crs c = Crs.fromKey(l.crs); double[][] p = new double[3][];
+        for (int i = 0; i < 3; i++) { double[] ll = c.toLatLon(l.pts.get(i)[0], l.pts.get(i)[1]); p[i] = target.fromLatLon(ll[0], ll[1]); }
+        double[][] ar = DrawGeo.arrowHead(p[0], p[1], 1.5 * h, 0.4 * h);
+        if (ar == null) ar = new double[][]{p[0], p[0], p[0]};
+        return new double[][]{p[0], p[1], p[2], ar[0], ar[1], ar[2]};
+    }
+
+    /** Leader as DXF entities: POLYLINE (tip, bend, end), a filled SOLID arrowhead and a TEXT at the end. true color only when rgbMode. */
+    private static void leaderDxf(StringBuilder sb, Store.SLine l, Crs target, boolean g, double h, String lay, int aci, int rgb, boolean rgbMode) {
+        double[][] q = leaderGeo(l, target, h);
+        sb.append("0\nPOLYLINE\n8\n").append(lay); if (rgbMode) col(sb, aci, rgb); else sb.append("\n62\n").append(aci); sb.append("\n66\n1\n70\n0\n");
+        for (int i = 0; i < 3; i++) { sb.append("0\nVERTEX\n8\n").append(lay); if (rgbMode) col(sb, aci, rgb); else sb.append("\n62\n").append(aci); sb.append("\n10\n").append(num(q[i][0], g)).append("\n20\n").append(num(q[i][1], g)).append("\n30\n0\n"); }
+        sb.append("0\nSEQEND\n");
+        sb.append("0\nSOLID\n8\n").append(lay); if (rgbMode) col(sb, aci, rgb); else sb.append("\n62\n").append(aci);
+        String[] k1 = {"10", "11", "12", "13"}, k2 = {"20", "21", "22", "23"}, k3 = {"30", "31", "32", "33"}; int[] ix = {3, 4, 5, 5};   // a triangle: the fourth corner repeats the third
+        for (int i = 0; i < 4; i++) sb.append('\n').append(k1[i]).append('\n').append(num(q[ix[i]][0], g)).append('\n').append(k2[i]).append('\n').append(num(q[ix[i]][1], g)).append('\n').append(k3[i]).append("\n0");
+        sb.append('\n');
+        if (l.text != null && !l.text.isEmpty()) {
+            sb.append("0\nTEXT\n8\n").append(lay); if (rgbMode) col(sb, aci, rgb); else sb.append("\n62\n").append(aci);
+            sb.append("\n10\n").append(num(q[2][0] + 0.2 * h, g)).append("\n20\n").append(num(q[2][1] + 0.2 * h, g)).append("\n30\n0\n40\n").append(String.format(Locale.US, g ? "%.6f" : "%.2f", h)).append("\n1\n").append(l.text.replace('\n', ' ')).append('\n');
+        }
+    }
+
     /** "62 nearest ACI" plus, for AC1018, "420 exact 24-bit color" (AutoCAD prefers 420 when both exist). */
     private static void col(StringBuilder sb, int aci, int rgb) {
         if (aci != 0) sb.append("\n62\n").append(aci);
@@ -214,6 +241,7 @@ public final class Exporter {
                 String lay = l.layer == null || l.layer.isEmpty() ? "LINES" : l.layer;
                 int aci = l.color != 0 ? l.color : (l.colorRgb != 0 ? Aci.nearest(l.colorRgb) : (l.closed ? 1 : 3));
                 int rgb = l.colorRgb;
+                if (l.isLeader() && l.pts.size() >= 3) { leaderDxf(sb, l, target, g, h, lay, aci, rgb, true); continue; }
                 if (l.isCircle() && !l.pts.isEmpty()) {
                     double[] ll = c.toLatLon(l.pts.get(0)[0], l.pts.get(0)[1]); double[] en = target.fromLatLon(ll[0], ll[1]);
                     sb.append("0\nCIRCLE\n8\n").append(lay); col(sb, aci, rgb);
@@ -282,6 +310,15 @@ public final class Exporter {
         if (!withLines) return sb.toString();
         for (Store.SLine l : lines) {
             Crs c = Crs.fromKey(l.crs);
+            if (l.isLeader() && l.pts.size() >= 3) {   // the DWG writer has no SOLID record: line, a closed triangle for the arrowhead, and the text
+                double[][] q = leaderGeo(l, target, h); String ly = tx(l.layer == null || l.layer.isEmpty() ? "LINES" : l.layer); int ac = dwgAci(l.color, l.colorRgb);
+                sb.append("W\t").append(ly).append('\t').append(ac).append("\t0\t0\t3");
+                for (int i = 0; i < 3; i++) sb.append('\t').append(num(q[i][0], g)).append('\t').append(num(q[i][1], g)); sb.append('\n');
+                sb.append("W\t").append(ly).append('\t').append(ac).append("\t0\t1\t3");
+                for (int i = 3; i < 6; i++) sb.append('\t').append(num(q[i][0], g)).append('\t').append(num(q[i][1], g)); sb.append('\n');
+                if (l.text != null && !l.text.isEmpty()) sb.append("T\t").append(ly).append('\t').append(ac).append("\t0\t").append(num(q[2][0] + 0.2 * h, g)).append('\t').append(num(q[2][1] + 0.2 * h, g)).append('\t').append(String.format(Locale.US, g ? "%.6f" : "%.2f", h)).append('\t').append(tx(l.text)).append('\n');
+                continue;
+            }
             if (l.isCircle() && !l.pts.isEmpty()) {   // native CIRCLE record
                 double[] ll = c.toLatLon(l.pts.get(0)[0], l.pts.get(0)[1]); double[] en = target.fromLatLon(ll[0], ll[1]);
                 sb.append("C\t").append(tx(l.layer == null || l.layer.isEmpty() ? "LINES" : l.layer)).append('\t').append(dwgAci(l.color, l.colorRgb)).append("\t0\t")

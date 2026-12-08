@@ -26,8 +26,6 @@ public class R11ShotTest {
         MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
         invoke(a.cad, "snapSheet");
         shot(org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView(), lang + "-" + theme + "-r11-snap", 1080, 2000);
-        invoke(a.cad, "drawSheet");
-        shot(org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView(), lang + "-" + theme + "-r11-draw", 1080, 1600);
         Method m = MainActivity.class.getDeclaredMethod("layoutsSheet"); m.setAccessible(true); m.invoke(a);
         shot(org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView(), lang + "-" + theme + "-r11-layouts", 1080, 1800);
     }
