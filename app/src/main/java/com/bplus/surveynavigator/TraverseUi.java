@@ -206,6 +206,7 @@ final class TraverseUi {
         List<double[]> en = new ArrayList<>();
         for (Store.SPoint p : picked) { double[] ll = p.latLon(); en.add(c.fromLatLon(ll[0], ll[1])); }
         obs.clear();
+        boolean mirror = type == 0 && Traverse.ringArea(en) > 0;   // closed loop picked counterclockwise
         for (int i = 0; i < n; i++) {
             double[] cur = en.get(i);
             double ang;
@@ -216,6 +217,7 @@ final class TraverseUi {
                 double azBack = Math.toDegrees(Math.atan2(prev[0] - cur[0], prev[1] - cur[1]));
                 double azFwd = Math.toDegrees(Math.atan2(next[0] - cur[0], next[1] - cur[1]));
                 ang = ((azBack - azFwd + 360) % 360) * 3600.0;   // interior angle, right-hand
+                if (mirror) ang = (360.0 * 3600.0 - ang) % (360.0 * 3600.0);   // points picked counterclockwise: interior is on the left
             }
             double dist = 0;
             if (i < n - 1 || type == 0) { double[] nx = en.get((i + 1) % n); dist = Math.hypot(nx[0] - cur[0], nx[1] - cur[1]); }

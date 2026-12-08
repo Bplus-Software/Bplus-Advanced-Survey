@@ -251,7 +251,7 @@ final class ConvertUi {
         }
     }
 
-    private TextView lhead(String s, float w) { TextView tv = ui.label(s, 12, ui.primary, true); tv.setLayoutParams(new LinearLayout.LayoutParams(0, -2, w)); return tv; }
+    private TextView lhead(String s, float w) { TextView tv = ui.label(s, 12, ui.primary, true); tv.setTextDirection(View.TEXT_DIRECTION_LTR); tv.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); tv.setLayoutParams(new LinearLayout.LayoutParams(0, -2, w)); return tv; }
     private TextView lcell(String s, float w) { TextView tv = ui.label(s, 13, ui.text, false); tv.setTextDirection(View.TEXT_DIRECTION_LTR); tv.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); tv.setLayoutParams(new LinearLayout.LayoutParams(0, -2, w)); return tv; }
 
     private void paste() {

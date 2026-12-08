@@ -42,6 +42,13 @@ public final class Traverse {
     // ------------------------------------------------------------ DMS helpers
     public static double dmsToSec(int d, int m, double s) { return d * 3600.0 + m * 60.0 + s; }
 
+    /** Signed ring area in square metres for {E,N} pairs; positive means the points run counterclockwise. */
+    public static double ringArea(List<double[]> en) {
+        double s = 0;
+        for (int i = 0; i < en.size(); i++) { double[] a = en.get(i), b = en.get((i + 1) % en.size()); s += a[0] * b[1] - b[0] * a[1]; }
+        return s / 2;
+    }
+
     /** Seconds of arc to "+dd°mm'ss\"" (sign when negative, or always when sign=true). Degrees padded to 2. */
     public static String fmtDms(double sec, boolean sign) {
         String sgn = sec < 0 ? "-" : (sign ? "+" : "");

@@ -83,6 +83,16 @@ public final class Ui {
         };
     }
 
+    /** Unicode isolates keep numbers and Latin fragments tidy inside RTL text. */
+    public String iso(String s) { return "\u2066" + s + "\u2069"; }
+
+    /** Body for a plain message dialog: padded so text never touches the dialog edges. */
+    public TextView msg(CharSequence s) {
+        TextView t = new TextView(ctx); t.setText(s); t.setTextSize(15); t.setTextColor(text);
+        t.setPadding(dp(22), dp(14), dp(22), dp(4));
+        return t;
+    }
+
     public LinearLayout.LayoutParams lp(int w, int h, int l, int t, int r, int b) {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h); p.setMargins(dp(l), dp(t), dp(r), dp(b)); return p;
     }

@@ -210,7 +210,7 @@ final class CadUi {
             card.addView(btn(ui.t("Add point", "إضافة نقطة"), true, v -> addPointAtTarget()), new LinearLayout.LayoutParams(-1, ui.dp(48)));
             return;
         }
-        List<double[]> withT = new ArrayList<>(pts); if (!measured && snapTo == null && false) withT.add(tg);
+        List<double[]> withT = new ArrayList<>(pts);
         boolean closedShape = mode == AREA;
         if (mode == AREA) {
             double ar = pts.size() >= 3 ? Geo.area(pts) : 0, per = pts.size() >= 2 ? Geo.length(pts, true) : 0;
@@ -420,7 +420,7 @@ final class CadUi {
                 ui.dlg(a).setTitle(ui.t("Change layer", "تغيير الطبقة")).setView(box).setPositiveButton(ui.t("OK", "حسنًا"), (d, w) -> {
                     String nm = v.getText().toString().trim().replaceAll("[\\r\\n]", " "); if (nm.isEmpty()) return; store.pushUndo(); l.layer = nm; store.edited(); changed(); }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show(); break; }
             case "del":
-                ui.dlg(a).setMessage(ui.t("Delete this shape?", "حذف هذا الشكل؟")).setPositiveButton(ui.t("Delete", "حذف"), (d, w) -> { store.pushUndo(); store.lines.remove(l); store.edited(); clearSel(); changed(); }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show(); break;
+                ui.dlg(a).setView(ui.msg(ui.t("Delete this shape?", "حذف هذا الشكل؟"))).setPositiveButton(ui.t("Delete", "حذف"), (d, w) -> { store.pushUndo(); store.lines.remove(l); store.edited(); clearSel(); changed(); }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show(); break;
         }
     }
 
