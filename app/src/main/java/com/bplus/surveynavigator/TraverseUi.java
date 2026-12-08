@@ -17,6 +17,8 @@ final class TraverseUi {
     private final MainActivity a; private final Ui ui; private final Store store;
     private int type = 0;                 // 0 closed loop, 1 between two known points
     private int inputMode = 0;            // 0 angles + lengths, 1 station coordinates
+    private boolean ccw = false;          // manual mode: walking counterclockwise (angles read on the left)
+    private boolean pickedCcw = false;    // coordinates mode: stations picked counterclockwise (angles derived on the left)
     private final List<Traverse.Obs> obs = new ArrayList<>();
     private final List<Store.SPoint> picked = new ArrayList<>();   // coordinates mode, tap order
     private double startE = 0, startN = 0, startAz = 0;
@@ -84,6 +86,12 @@ final class TraverseUi {
             addRow(body, pickRow(startName + "   E " + f3(startE) + " N " + f3(startN), v -> pickPoint(0, null)));
             addRow(body, ui.label(t("Start azimuth", "اتجاه البداية"), 11, ui.sub, false));
             addRow(body, pickRow(Traverse.fmtAz(startAz), v -> azDialog(0, null)));
+            addRow(body, ui.label(t("Walking direction", "اتجاه المشي"), 11, ui.sub, false));
+            LinearLayout dc = ui.hbox();
+            dc.addView(chip(t("Clockwise", "مع عقارب الساعة"), !ccw, v -> { ccw = false; redraw.run(); }));
+            dc.addView(chip(t("Counterclockwise", "عكس عقارب الساعة"), ccw, v -> { ccw = true; redraw.run(); }));
+            addRow(body, dc);
+            addRow(body, ui.label(t("Angles are read to the right of this direction.", "الزوايا تُقرأ على يمين هذا الاتجاه."), 11, ui.sub, false));
             if (type == 1) {
                 addRow(body, ui.label(t("End point (known)", "نقطة النهاية (معلومة)"), 11, ui.sub, false));
                 addRow(body, pickRow(endName + "   E " + f3(endE) + " N " + f3(endN), v -> pickPoint(1, null)));
@@ -191,8 +199,9 @@ final class TraverseUi {
     private void compute() {
         if (inputMode == 1 && !fromCoordinates()) return;
         if (obs.size() < (type == 0 ? 3 : 2)) { Toast.makeText(a, t("Add more stations first", "أضف محطات أكثر أولًا"), Toast.LENGTH_SHORT).show(); return; }
-        res = type == 0 ? Traverse.closed(obs, startE, startN, startAz, method)
-                        : Traverse.linked(obs, startE, startN, startAz, endE, endN, endAz, method);
+        boolean cc = inputMode == 0 ? ccw : pickedCcw;
+        res = type == 0 ? Traverse.closed(obs, startE, startN, startAz, method, cc)
+                        : Traverse.linked(obs, startE, startN, startAz, endE, endN, endAz, method, cc);
         if (!res.ok) { Toast.makeText(a, t("Check the stations and distances", "راجع المحطات والأطوال"), Toast.LENGTH_SHORT).show(); return; }
         if (current != null) current.dismiss();
         results();
@@ -207,6 +216,7 @@ final class TraverseUi {
         for (Store.SPoint p : picked) { double[] ll = p.latLon(); en.add(c.fromLatLon(ll[0], ll[1])); }
         obs.clear();
         boolean mirror = type == 0 && Traverse.ringArea(en) > 0;   // closed loop picked counterclockwise
+        pickedCcw = mirror;
         for (int i = 0; i < n; i++) {
             double[] cur = en.get(i);
             double ang;
@@ -217,7 +227,7 @@ final class TraverseUi {
                 double azBack = Math.toDegrees(Math.atan2(prev[0] - cur[0], prev[1] - cur[1]));
                 double azFwd = Math.toDegrees(Math.atan2(next[0] - cur[0], next[1] - cur[1]));
                 ang = ((azBack - azFwd + 360) % 360) * 3600.0;   // interior angle, right-hand
-                if (mirror) ang = (360.0 * 3600.0 - ang) % (360.0 * 3600.0);   // points picked counterclockwise: interior is on the left
+                if (mirror) ang = Traverse.mirrorAngle(ang);   // points picked counterclockwise: interior is on the left
             }
             double dist = 0;
             if (i < n - 1 || type == 0) { double[] nx = en.get((i + 1) % n); dist = Math.hypot(nx[0] - cur[0], nx[1] - cur[1]); }
@@ -234,8 +244,9 @@ final class TraverseUi {
         return true;
     }
     private void recompute() {
-        res = type == 0 ? Traverse.closed(obs, startE, startN, startAz, method)
-                        : Traverse.linked(obs, startE, startN, startAz, endE, endN, endAz, method);
+        boolean cc = inputMode == 0 ? ccw : pickedCcw;
+        res = type == 0 ? Traverse.closed(obs, startE, startN, startAz, method, cc)
+                        : Traverse.linked(obs, startE, startN, startAz, endE, endN, endAz, method, cc);
     }
 
     // ------------------------------------------------------------ results screen

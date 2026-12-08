@@ -88,6 +88,41 @@ public class TraverseTest {
         assertFalse(Traverse.closed(o, 0, 0, 0, Traverse.COMPASS).ok);   // zero distance
     }
 
+    @Test public void mirrorAngle() {
+        assertEquals(0.0, Traverse.mirrorAngle(0.0), 1e-9);
+        assertEquals(270.0 * 3600.0, Traverse.mirrorAngle(90.0 * 3600.0), 1e-6);
+        assertEquals(90.0 * 3600.0, Traverse.mirrorAngle(270.0 * 3600.0), 1e-6);
+        assertEquals(180.0 * 3600.0, Traverse.mirrorAngle(180.0 * 3600.0), 1e-6);
+    }
+
+    @Test public void closedCounterclockwise() {
+        // Walking a 100 m square counterclockwise, interior angles read on the left are 90 deg;
+        // with ccw=true the loop must close on the same square (north of the first east leg).
+        List<Traverse.Obs> o = new ArrayList<>();
+        double a = 90.0 * 3600.0;
+        o.add(new Traverse.Obs("1", a, 100)); o.add(new Traverse.Obs("2", a, 100));
+        o.add(new Traverse.Obs("3", a, 100)); o.add(new Traverse.Obs("4", a, 100));
+        Traverse.Result r = Traverse.closed(o, 535000, 2734000, 90.0, Traverse.COMPASS, true);   // start azimuth 90 deg (east)
+        assertTrue(r.ok);
+        assertEquals(0.0, r.linMis, 1e-6);
+        assertEquals(535100.0, r.points.get(1).e, 0.001); assertEquals(2734000.0, r.points.get(1).n, 0.001);
+        assertEquals(535100.0, r.points.get(2).e, 0.001); assertEquals(2734100.0, r.points.get(2).n, 0.001);
+        assertEquals(535000.0, r.points.get(3).e, 0.001); assertEquals(2734100.0, r.points.get(3).n, 0.001);
+    }
+
+    @Test public void linkedCounterclockwise() {
+        // Linked traverse with a 90 deg left turn: (0,0) az 90 east 100 m, left 90, 100 m north to known (100,100), closing azimuth 0.
+        List<Traverse.Obs> o = new ArrayList<>();
+        o.add(new Traverse.Obs("A", 0, 100));
+        o.add(new Traverse.Obs("B", 90.0 * 3600.0, 100));
+        o.add(new Traverse.Obs("C", 180.0 * 3600.0, 0));
+        Traverse.Result r = Traverse.linked(o, 0, 0, 90.0, 100, 100, 0.0, Traverse.COMPASS, true);
+        assertTrue(r.ok);
+        assertEquals(0.0, r.angMisSec, 0.5);
+        assertEquals(100.0, r.points.get(1).e, 0.001); assertEquals(0.0, r.points.get(1).n, 0.001);
+        assertEquals(0.0, r.linMis, 1e-6);
+    }
+
     @Test public void ringAreaOrientation() {
         List<double[]> cw = new ArrayList<>();   // (0,0)->(0,100)->(100,100)->(100,0): clockwise in E/N
         cw.add(new double[]{0, 0}); cw.add(new double[]{0, 100}); cw.add(new double[]{100, 100}); cw.add(new double[]{100, 0});

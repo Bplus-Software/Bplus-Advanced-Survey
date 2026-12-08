@@ -49,6 +49,9 @@ public final class Traverse {
         return s / 2;
     }
 
+    /** Mirrors a right-hand angle to its left-hand complement (counterclockwise walking direction). */
+    public static double mirrorAngle(double sec) { return (360.0 * 3600.0 - sec) % (360.0 * 3600.0); }
+
     /** Seconds of arc to "+dd°mm'ss\"" (sign when negative, or always when sign=true). Degrees padded to 2. */
     public static String fmtDms(double sec, boolean sign) {
         String sgn = sec < 0 ? "-" : (sign ? "+" : "");
@@ -64,20 +67,22 @@ public final class Traverse {
 
     // ------------------------------------------------------------ closed loop
     /** n stations with interior angles; the leg leaving station i ends at station i+1 (n-1 -> 0). Start point and first-leg azimuth known. */
-    public static Result closed(List<Obs> obs, double startE, double startN, double startAzDeg, int method) {
+    public static Result closed(List<Obs> obs, double startE, double startN, double startAzDeg, int method) { return closed(obs, startE, startN, startAzDeg, method, false); }
+    /** ccw: angles were read on the LEFT of the walking direction (counterclockwise loop); otherwise right-hand. */
+    public static Result closed(List<Obs> obs, double startE, double startN, double startAzDeg, int method, boolean ccw) {
         Result r = new Result();
         int n = obs.size();
         if (n < 3) { r.error = "stations"; return r; }
         for (Obs o : obs) if (o.dist <= 0) { r.error = "dist"; return r; }
 
         double sumObs = 0; for (Obs o : obs) sumObs += o.angleSec;
-        r.angMisSec = sumObs - (n - 2) * 180.0 * 3600.0;
+        r.angMisSec = sumObs - (n - 2) * 180.0 * 3600.0;   // interior angles sum the same on either side
         r.angAllowSec = 30.0 * Math.sqrt(n);
         r.adjAngleSec = distribute(obs, r.angMisSec, 0, n - 1);
 
         double[] az = new double[n];   // azimuth of the leg leaving station i; angle at station i turns leg i-1 into leg i
         az[0] = startAzDeg * 3600.0;
-        for (int i = 1; i < n; i++) az[i] = az[i - 1] + 180.0 * 3600.0 - r.adjAngleSec[i];
+        for (int i = 1; i < n; i++) az[i] = ccw ? az[i - 1] - 180.0 * 3600.0 + r.adjAngleSec[i] : az[i - 1] + 180.0 * 3600.0 - r.adjAngleSec[i];
         Legs L = legs(obs, az, n);
         finish(obs, r, L, n, startE, startN, true, 0, 0, method, 0, n - 1);
         r.ok = true;
@@ -90,14 +95,16 @@ public final class Traverse {
      * (angle + dist of the leaving leg). obs[m]: known end station (closing angle, dist unused).
      * Start first-leg azimuth and end closing azimuth known.
      */
-    public static Result linked(List<Obs> obs, double startE, double startN, double startAzDeg, double endE, double endN, double endAzDeg, int method) {
+    public static Result linked(List<Obs> obs, double startE, double startN, double startAzDeg, double endE, double endN, double endAzDeg, int method) { return linked(obs, startE, startN, startAzDeg, endE, endN, endAzDeg, method, false); }
+    /** ccw: angles were read on the LEFT of the walking direction; otherwise right-hand. */
+    public static Result linked(List<Obs> obs, double startE, double startN, double startAzDeg, double endE, double endN, double endAzDeg, int method, boolean ccw) {
         Result r = new Result();
         int m = obs.size() - 1;   // legs
         if (m < 1) { r.error = "stations"; return r; }
         for (int i = 0; i < m; i++) if (obs.get(i).dist <= 0) { r.error = "dist"; return r; }
 
         double sumUsed = 0; for (int i = 1; i <= m; i++) sumUsed += obs.get(i).angleSec;
-        double diff = (startAzDeg - endAzDeg) * 3600.0 + m * 180.0 * 3600.0;
+        double diff = (ccw ? endAzDeg - startAzDeg : startAzDeg - endAzDeg) * 3600.0 + m * 180.0 * 3600.0;
         double theoretical = diff + Math.round((sumUsed - diff) / (360.0 * 3600.0)) * 360.0 * 3600.0;
         r.angMisSec = sumUsed - theoretical;
         r.angAllowSec = 30.0 * Math.sqrt(m);
@@ -106,7 +113,7 @@ public final class Traverse {
 
         double[] az = new double[m];
         az[0] = startAzDeg * 3600.0;
-        for (int i = 1; i < m; i++) az[i] = az[i - 1] + 180.0 * 3600.0 - r.adjAngleSec[i];
+        for (int i = 1; i < m; i++) az[i] = az[i - 1] + (ccw ? r.adjAngleSec[i] - 180.0 * 3600.0 : 180.0 * 3600.0 - r.adjAngleSec[i]);
         Legs L = legs(obs, az, m);
         finish(obs, r, L, m, startE, startN, false, endE, endN, method, 0, m - 1);
         // the known end point, fixed, with the distance the computed position missed it by
