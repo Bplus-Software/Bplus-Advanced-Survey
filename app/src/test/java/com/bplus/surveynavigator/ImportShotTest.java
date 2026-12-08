@@ -16,7 +16,7 @@ import java.lang.reflect.Method;
 
 /** Renders the import sheets (emulator render, not a device). Run alone: -Dshots=/path. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 33, qualifiers = "w393dp-h851dp-xxhdpi")
+@Config(sdk = 33, qualifiers = "w360dp-h760dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class ImportShotTest {
     @Test public void shots() throws Exception {

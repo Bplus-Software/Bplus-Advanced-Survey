@@ -16,7 +16,7 @@ import java.io.FileOutputStream;
 import java.lang.reflect.Method;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 33, qualifiers = "w393dp-h851dp-xxhdpi")
+@Config(sdk = 33, qualifiers = "w360dp-h760dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class AuditTest {
     @Test public void dialogs() throws Exception {

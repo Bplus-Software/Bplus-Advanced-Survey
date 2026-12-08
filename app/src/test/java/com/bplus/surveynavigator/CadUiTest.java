@@ -22,7 +22,7 @@ import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.shadows.ShadowDialog;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 33, qualifiers = "w393dp-h851dp-xxhdpi")
+@Config(sdk = 33, qualifiers = "w360dp-h760dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class CadUiTest {
     private File dir;

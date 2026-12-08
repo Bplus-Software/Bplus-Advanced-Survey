@@ -16,7 +16,7 @@ import java.lang.reflect.Method;
 
 /** Renders today's export dialogs (emulator render, not a device). */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 33, qualifiers = "w393dp-h851dp-xxhdpi")
+@Config(sdk = 33, qualifiers = "w360dp-h760dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class ExportShotTest {
     @Test public void shots() throws Exception { run("en", "light"); run("ar", "light"); run("en", "dark"); run("ar", "dark"); }

@@ -12,7 +12,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 33, qualifiers = "w393dp-h851dp-xxhdpi")
+@Config(sdk = 33, qualifiers = "w360dp-h760dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class IconSheetTest {
     @Test public void sheet() throws Exception {

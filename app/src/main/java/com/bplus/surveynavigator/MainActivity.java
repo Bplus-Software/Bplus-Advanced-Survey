@@ -38,7 +38,7 @@ import java.io.*;
 import java.util.*;
 
 public class MainActivity extends Activity implements LocationListener, SensorEventListener {
-    private static final int REQ_LOC = 11, REQ_IMPORT = 12, REQ_SAVE = 13, REQ_CONV_FILE = 14;
+    private static final int REQ_LOC = 11, REQ_IMPORT = 12, REQ_SAVE = 13, REQ_CONV_FILE = 14, REQ_GEOID_FILE = 15;
     private byte[] pendingBytes;
     private String pendingExport, pendingMime, pendingSrcUri, pendingSrcName;
     Store store; Ui ui;
@@ -333,12 +333,15 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         top.addView(styleSeg, ui.lp(-2, -2, 0, 10, 0, 0));
         rebuildStyleSeg();
         f.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP)); mapNormalTop = top;
-        // normal fabs
+        // normal fabs: the button rail. Right side by default; long-press drags it, position is remembered (approved mockup, Dec 8).
         LinearLayout fabs = ui.vbox();
         fabs.addView(fab("loc", false, 46, v -> locateMe()), ui.lp(ui.dp(46), ui.dp(46), 0, 0, 0, 10));
         fabs.addView(fab("plus", true, 46, v -> addMenu()), new LinearLayout.LayoutParams(ui.dp(46), ui.dp(46)));
         FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START); fp.setMargins(ui.dp(12), ui.dp(150), ui.dp(12), 0);
         f.addView(fabs, fp); mapNormalFabs = fabs;
+        makeRailMovable(f, fabs);
+        f.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> { if (r - l != orr - ol || b - t != ob - ot) applyRailPos(f, fabs); });
+        f.post(() -> applyRailPos(f, fabs));
         // selected card
         LinearLayout sc = ui.hbox(); sc.setBackground(ui.round(ui.card, 16)); sc.setElevation(ui.dp(4)); sc.setPadding(ui.dp(16), ui.dp(12), ui.dp(12), ui.dp(12));
         LinearLayout col = ui.vbox(); selTitle = ui.label("", 17, ui.text, true); selSub = ui.label("", 12, ui.sub, false); col.addView(selTitle); col.addView(selSub);
@@ -376,6 +379,45 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         return f;
     }
 
+
+    // ------------------------------------------------------------ movable button rail
+    private void applyRailPos(FrameLayout f, LinearLayout fabs) {
+        FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) fabs.getLayoutParams();
+        int rw = fabs.getWidth() > 0 ? fabs.getWidth() : ui.dp(46), rh = fabs.getHeight() > 0 ? fabs.getHeight() : ui.dp(102);
+        float fx = store.prefs.getFloat("railX", -1f), fy = store.prefs.getFloat("railY", -1f);
+        int x = fx < 0 ? f.getWidth() - rw - ui.dp(12) : Math.round(fx * f.getWidth());
+        int y = fy < 0 ? ui.dp(150) : Math.round(fy * f.getHeight());
+        x = Math.max(0, Math.min(x, Math.max(0, f.getWidth() - rw))); y = Math.max(0, Math.min(y, Math.max(0, f.getHeight() - rh)));
+        p.gravity = Gravity.TOP | Gravity.LEFT; p.leftMargin = x; p.topMargin = y; p.rightMargin = 0;
+        fabs.setLayoutParams(p);
+    }
+    private void makeRailMovable(FrameLayout f, LinearLayout fabs) {
+        final boolean[] drag = {false}; final float[] down = new float[4];
+        View.OnLongClickListener lc = v -> { drag[0] = true; v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); return true; };
+        View.OnTouchListener tl = (v, ev) -> {
+            FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) fabs.getLayoutParams();
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN: down[0] = ev.getRawX(); down[1] = ev.getRawY(); down[2] = p.leftMargin; down[3] = p.topMargin; break;
+                case MotionEvent.ACTION_MOVE:
+                    if (drag[0]) {
+                        int x = Math.round(down[2] + ev.getRawX() - down[0]), y = Math.round(down[3] + ev.getRawY() - down[1]);
+                        x = Math.max(0, Math.min(x, Math.max(0, f.getWidth() - fabs.getWidth()))); y = Math.max(0, Math.min(y, Math.max(0, f.getHeight() - fabs.getHeight())));
+                        p.gravity = Gravity.TOP | Gravity.LEFT; p.leftMargin = x; p.topMargin = y; fabs.setLayoutParams(p);
+                        return true;
+                    }
+                    break;
+                case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL:
+                    if (drag[0]) { drag[0] = false; store.prefs.edit().putFloat("railX", p.leftMargin / (float) Math.max(1, f.getWidth())).putFloat("railY", p.topMargin / (float) Math.max(1, f.getHeight())).apply(); return true; }
+                    break;
+                default: break;
+            }
+            return false;
+        };
+        for (int i = 0; i < fabs.getChildCount(); i++) { View ch = fabs.getChildAt(i); ch.setOnLongClickListener(lc); ch.setOnTouchListener(tl); }
+    }
+    /** Rail edges in map-container pixels, for keeping the loupe clear. -1 when unknown. */
+    float railLeftPx() { return mapNormalFabs == null || mapNormalFabs.getWidth() == 0 ? -1 : mapNormalFabs.getLeft(); }
+    float railRightPx() { return mapNormalFabs == null || mapNormalFabs.getWidth() == 0 ? -1 : mapNormalFabs.getRight(); }
 
     private View guideButton() {
         LinearLayout b = ui.hbox(); b.setBackground(ui.round(ui.primary, 12)); b.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(10));
@@ -572,7 +614,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 }
                 return true;
             }
-            if (cad != null && cad.drawing() && cad.mode != CadUi.VERTEX) return false;
+            if (cad != null && cad.mode == CadUi.VERTEX) return cad.pick(e);   // vertex edit owns taps; empty taps keep editing
+            if (cad != null && cad.drawing()) return false;
             Projection pr = mv.getProjection(); int best = -1; double bd = ui.dp(32);
             for (int i = 0; i < pts.size(); i++) {
                 if (store.hidden.contains(ptLayer(store.points.get(i)))) continue;
@@ -960,6 +1003,30 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     ConvertUi activeConvert;   // set while the conversion sheet is open (for the file picker result)
 
+    void openGeoidFile() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        startActivityForResult(i, REQ_GEOID_FILE);
+    }
+
+    private void importGeoid(Uri u) {
+        new Thread(() -> {
+            try {
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                try (InputStream in = getContentResolver().openInputStream(u)) {
+                    byte[] b = new byte[65536]; int k, tot = 0;
+                    while ((k = in.read(b)) > 0) { tot += k; if (tot > 120_000_000) throw new IOException(ui.t("File is too large", "الملف كبير جدًا")); bo.write(b, 0, k); }
+                }
+                String err = Geoid.importGra(this, bo.toByteArray());
+                runOnUiThread(() -> {
+                    if (err != null) ui.dlg(this).setTitle(ui.t("Could not read the grid", "تعذرت قراءة الشبكة")).setMessage(ui.t("Expected a Gravsoft (.gra) grid: limits line, spacing line, then the values.", "المتوقع شبكة Gravsoft (.gra): سطر الحدود، سطر الخطوة، ثم القيم.") + "\n" + err).setPositiveButton(ui.t("OK", "حسنًا"), null).show();
+                    else { Toast.makeText(this, ui.t("KSA-GEOID21 active · about 2 cm", "تم تفعيل KSA-GEOID21 · دقة حوالي 2 سم"), Toast.LENGTH_LONG).show(); recreate(); }
+                });
+            } catch (Exception ex) {
+                runOnUiThread(() -> ui.dlg(this).setMessage(ui.t("Could not read the file", "تعذرت قراءة الملف")).setPositiveButton(ui.t("OK", "حسنًا"), null).show());
+            }
+        }).start();
+    }
+
     void openConvertFile() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
         i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"text/*", "application/csv", "application/vnd.ms-excel"});
@@ -1041,6 +1108,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         super.onActivityResult(req, res, data);
         if (req == REQ_SAVE && res == RESULT_OK && data != null && data.getData() != null && pendingExport != null) { finishSave(data.getData()); return; }
         if (req == REQ_CONV_FILE && res == RESULT_OK && data != null && data.getData() != null) { if (activeConvert != null) activeConvert.onFile(data.getData()); return; }
+        if (req == REQ_GEOID_FILE && res == RESULT_OK && data != null && data.getData() != null) { importGeoid(data.getData()); return; }
         if (req != REQ_IMPORT || res != RESULT_OK || data == null || data.getData() == null) return;
         final Uri u = data.getData();
         pendingSrcUri = null;
@@ -1490,6 +1558,36 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         { final String[] cmv = {"cross", "tap", "both"}; String[] cmn = {ui.t("Crosshair", "مؤشر التصويب"), ui.t("Tap on points", "الضغط على النقاط"), ui.t("Both", "كلاهما")};
           String cm = store.prefs.getString("connect", "cross"); int ci0 = java.util.Arrays.asList(cmv).indexOf(cm); final int ci = ci0 < 0 ? 0 : ci0;
           c.addView(settingRow("magnet", ui.t("Connect points by", "ربط النقاط بـ"), cmn[ci], v -> optionSheet(ui.t("Connect points by", "ربط النقاط بـ"), cmv, cmn, cmv[ci], x -> { store.prefs.edit().putString("connect", x).apply(); recreate(); }))); }
+        // Editing card: snap, loupe, button rail (approved mockup, Dec 8)
+        LinearLayout ce = ui.cardBox(); col.addView(ce);
+        ce.addView(ui.label(ui.t("Editing", "التحرير"), 13, ui.sub, true), ui.lp(-2, -2, 0, 4, 0, 4));
+        boolean snp = store.prefs.getBoolean("snap", true);
+        ce.addView(switchRow("magnet", ui.t("Snap to nearby points", "التقاط النقاط القريبة"), ui.t("Magnet pulls to points and vertices while dragging", "المغناطيس يلتقط النقاط والرؤوس أثناء السحب"), snp, v -> { store.prefs.edit().putBoolean("snap", !snp).apply(); recreate(); }));
+        ce.addView(ui.divider());
+        int st = store.prefs.getInt("snapTol", 24);
+        ce.addView(valueRow(ui.t("Snap distance", "مسافة الالتقاط"), ui.t("About 2 mm on screen", "حوالي 2 ملم على الشاشة"), st + " px", v -> optionSheet(ui.t("Snap distance", "مسافة الالتقاط"), new String[]{"12", "16", "24", "32", "48"}, new String[]{"12 px", "16 px", "24 px", "32 px", "48 px"}, String.valueOf(st), x -> { store.prefs.edit().putInt("snapTol", Integer.parseInt(x)).apply(); recreate(); })));
+        ce.addView(ui.divider());
+        boolean lup = store.prefs.getBoolean("loupe", true);
+        ce.addView(switchRow("search", ui.t("Magnifier loupe", "العدسة المكبرة"), ui.t("Shows above your finger while dragging", "تظهر فوق إصبعك أثناء السحب"), lup, v -> { store.prefs.edit().putBoolean("loupe", !lup).apply(); recreate(); }));
+        ce.addView(ui.divider());
+        ce.addView(valueRow(ui.t("Map button position", "موضع أزرار الخريطة"), ui.t("Right side · long-press to drag · tap to reset", "الجهة اليمنى · اضغط مطولًا للسحب · المس لإعادة الضبط"), ui.t("Reset", "إعادة"), v -> { store.prefs.edit().remove("railX").remove("railY").apply(); recreate(); }));
+        // Elevation and geoid card (approved mockup, Dec 8)
+        LinearLayout cg = ui.cardBox(); col.addView(cg);
+        cg.addView(ui.label(ui.t("Elevation and geoid", "المنسوب والجيود"), 13, ui.sub, true), ui.lp(-2, -2, 0, 4, 0, 4));
+        Geoid gg = Geoid.active(this);
+        LinearLayout am = ui.hbox(); am.setPadding(0, ui.dp(10), 0, ui.dp(10));
+        View gd = new View(this); gd.setBackground(ui.round(0xFF2F9E44, 6)); am.addView(gd, new LinearLayout.LayoutParams(ui.dp(12), ui.dp(12)));
+        LinearLayout amc = ui.vbox();
+        amc.addView(ui.label(ui.t("Active model", "النموذج النشط"), 15, ui.text, true));
+        amc.addView(ui.label(gg.label(ui) + (gg.custom ? ui.t(" · imported grid · approx ±2 cm", " · ملف مستورد · تقريبي ±2 سم") : ui.t(" · Saudi subset · approx ±0.3 m", " · جزء السعودية · تقريبي ±0.3 م")), 12, ui.sub, false));
+        LinearLayout.LayoutParams amcp = new LinearLayout.LayoutParams(0, -2, 1f); amcp.setMarginStart(ui.dp(14)); am.addView(amc, amcp);
+        cg.addView(am);
+        cg.addView(ui.divider());
+        cg.addView(settingRow("imp", ui.t("Import geoid grid", "استيراد شبكة جيود"), null, v -> openGeoidFile()));
+        cg.addView(ui.divider());
+        TextView n1 = ui.label(ui.t("After import: ~2 cm accuracy instead of ±0.3 m", "بعد الاستيراد: دقة ~2 سم بدل ±0.3 م"), 12, 0xFF2F9E44, false); cg.addView(n1, ui.lp(-1, -2, 0, 8, 0, 2));
+        cg.addView(ui.label(ui.t("KSA-GEOID21 file from GEOSA, Gravsoft (.gra). Official file by email from GEOSA: info@geosa.gov.sa", "ملف KSA-GEOID21 من الهيئة العامة للمساحة، بصيغة Gravsoft (.gra). الملف الرسمي بالبريد من الهيئة: info@geosa.gov.sa"), 12, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 6));
+        if (gg.custom) { cg.addView(ui.divider()); cg.addView(settingRow("undo", ui.t("Restore default (EGM2008)", "استعادة الافتراضي (EGM2008)"), null, v -> { Geoid.restoreDefault(this); recreate(); })); }
         LinearLayout c2 = ui.cardBox(); col.addView(c2);
         c2.addView(settingRow("upd", ui.t("Check for updates", "التحقق من التحديثات"), null, v -> checkUpdates()));
         c2.addView(ui.divider());
@@ -1504,6 +1602,22 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 .setPositiveButton(ui.t("Delete", "حذف"), (d, w) -> { store.pushUndo(); store.points.clear(); store.lines.clear(); store.texts.clear(); selected = -1; store.edited(); fitted = false; afterEdit(); })
                 .setNegativeButton(ui.t("Cancel", "إلغاء"), null).show()));
         return root;
+    }
+
+    private LinearLayout switchRow(String ic, String title, String sub, boolean on, View.OnClickListener l) {
+        LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(10), 0, ui.dp(10));
+        if (ic != null) r.addView(icon(ic, 22, ui.primary));
+        LinearLayout cl = ui.vbox(); cl.addView(ui.label(title, 15, ui.text, true)); cl.addView(ui.label(sub, 12, ui.sub, false));
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f); cp.setMarginStart(ui.dp(14)); cp.setMarginEnd(ui.dp(8)); r.addView(cl, cp);
+        android.widget.Switch sw = new android.widget.Switch(this); sw.setChecked(on); sw.setOnClickListener(l); r.addView(sw);
+        r.setOnClickListener(l); return r;
+    }
+    private LinearLayout valueRow(String title, String sub, String value, View.OnClickListener l) {
+        LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(10), 0, ui.dp(10));
+        LinearLayout cl = ui.vbox(); cl.addView(ui.label(title, 15, ui.text, true)); cl.addView(ui.label(sub, 12, ui.sub, false));
+        r.addView(cl, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView tv = ui.label(value, 14, ui.primary, true); tv.setPaddingRelative(ui.dp(8), 0, 0, 0); r.addView(tv);
+        r.setOnClickListener(l); return r;
     }
 
     private String trimTol(float f) { return f == (int) f ? String.valueOf((int) f) : String.valueOf(f); }

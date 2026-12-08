@@ -92,8 +92,9 @@ public final class PointsImport {
             String[] c = rows.get(r);
             if (c.length <= Math.max(ei, ni) || !isNum(c[ei]) || !isNum(c[ni])) { out.skipped++; continue; }
             String name = ci >= 0 && ci < c.length && !c[ci].isEmpty() ? c[ci] : "P" + (out.points.size() + 1);
-            double h = hi >= 0 && hi < c.length && isNum(c[hi]) ? Double.parseDouble(c[hi]) * unitFactor : 0;
-            Importer.Pt pt = new Importer.Pt(name, Double.parseDouble(c[ei]) * unitFactor, Double.parseDouble(c[ni]) * unitFactor, h);
+            boolean hasH = hi >= 0 && hi < c.length && isNum(c[hi]);
+            double h = hasH ? Double.parseDouble(c[hi]) * unitFactor : 0;
+            Importer.Pt pt = new Importer.Pt(name, Double.parseDouble(c[ei]) * unitFactor, Double.parseDouble(c[ni]) * unitFactor, h).hasZ(hasH);
             if (ki >= 0 && ki < c.length) pt.code = c[ki];
             out.points.add(pt);
         }

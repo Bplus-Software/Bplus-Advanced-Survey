@@ -6,8 +6,9 @@ import java.util.*;
 /** Parsers for CSV/TXT, KML and DXF. Pure Java so they can be unit tested. */
 public final class Importer {
     public static final class Pt {
-        public String name; public double e, n, z; public String layer = ""; public String code = "";
+        public String name; public double e, n, z; public boolean hz; public String layer = ""; public String code = "";
         public Pt(String name, double e, double n, double z) { this.name = name; this.e = e; this.n = n; this.z = z; }
+        public Pt hasZ(boolean v) { hz = v; return this; }
     }
     public static final class Line {
         public String layer; public List<double[]> pts = new ArrayList<>(); public boolean closed;
@@ -42,13 +43,13 @@ public final class Importer {
             for (int i = 0; i < c.length; i++) c[i] = c[i].trim().replace("\"", "");
             try {
                 if (c.length >= 4 && isNum(c[1]) && isNum(c[2])) {
-                    r.points.add(new Pt(c[0], Double.parseDouble(c[1]), Double.parseDouble(c[2]), isNum(c[3]) ? Double.parseDouble(c[3]) : 0));
+                    r.points.add(new Pt(c[0], Double.parseDouble(c[1]), Double.parseDouble(c[2]), isNum(c[3]) ? Double.parseDouble(c[3]) : 0).hasZ(isNum(c[3])));
                 } else if (c.length == 3 && isNum(c[1]) && isNum(c[2])) {
                     r.points.add(new Pt(c[0], Double.parseDouble(c[1]), Double.parseDouble(c[2]), 0));
                 } else if (c.length == 2 && isNum(c[0]) && isNum(c[1])) {
                     r.points.add(new Pt("P" + (r.points.size() + 1), Double.parseDouble(c[0]), Double.parseDouble(c[1]), 0));
                 } else if (c.length >= 3 && isNum(c[0]) && isNum(c[1]) && isNum(c[2])) {
-                    r.points.add(new Pt("P" + (r.points.size() + 1), Double.parseDouble(c[0]), Double.parseDouble(c[1]), Double.parseDouble(c[2])));
+                    r.points.add(new Pt("P" + (r.points.size() + 1), Double.parseDouble(c[0]), Double.parseDouble(c[1]), Double.parseDouble(c[2])).hasZ(true));
                 } else if (!r.points.isEmpty()) r.skipped++;   // header lines before data are not counted
             } catch (NumberFormatException ex) { r.skipped++; }
         }
@@ -74,15 +75,16 @@ public final class Importer {
                 Line l = new Line(); l.layer = "KML"; l.closed = block.contains("<LinearRing") || block.contains("<Polygon");
                 for (String t : toks) {
                     String[] p = t.split(",");
-                    if (p.length >= 2 && isNum(p[0]) && isNum(p[1])) l.pts.add(new double[]{Double.parseDouble(p[0]), Double.parseDouble(p[1])});
+                    if (p.length >= 3 && isNum(p[0]) && isNum(p[1]) && isNum(p[2])) l.pts.add(new double[]{Double.parseDouble(p[0]), Double.parseDouble(p[1]), Double.parseDouble(p[2])});
+                    else if (p.length >= 2 && isNum(p[0]) && isNum(p[1])) l.pts.add(new double[]{Double.parseDouble(p[0]), Double.parseDouble(p[1])});
                 }
                 if (l.pts.size() >= 2) r.lines.add(l);
             } else {
                 String[] p = toks[0].split(",");
                 if (p.length >= 2 && isNum(p[0]) && isNum(p[1])) {
-                    idx++;
+                    idx++; boolean hz = p.length > 2 && isNum(p[2]);
                     r.points.add(new Pt(name == null || name.isEmpty() ? "P" + idx : name.trim(),
-                            Double.parseDouble(p[0]), Double.parseDouble(p[1]), p.length > 2 && isNum(p[2]) ? Double.parseDouble(p[2]) : 0));
+                            Double.parseDouble(p[0]), Double.parseDouble(p[1]), hz ? Double.parseDouble(p[2]) : 0).hasZ(hz));
                 }
             }
         }
@@ -112,6 +114,7 @@ public final class Importer {
         List<double[]> lw = new ArrayList<>();
         String textStr = null; int flags = 0;
         Line poly = null;
+        double lwElev = Double.NaN, polyZ = Double.NaN;   // LWPOLYLINE group 38 / POLYLINE group 30 elevation
         List<Object[]> texts = new ArrayList<>(); // {x,y,str}
         List<Pt> pts = new ArrayList<>();
         for (int i = 0; i <= pairs.size(); i++) {
@@ -123,24 +126,32 @@ public final class Importer {
                     switch (type) {
                         case "POINT":
                             if (g.containsKey("10") && g.containsKey("20")) {
-                                Pt p = new Pt("", g.get("10"), g.get("20"), g.getOrDefault("30", 0.0)); p.layer = layer; pts.add(p);
+                                Pt p = new Pt("", g.get("10"), g.get("20"), g.getOrDefault("30", 0.0)); p.hz = g.containsKey("30"); p.layer = layer; pts.add(p);
                             }
                             break;
                         case "LINE":
                             if (g.containsKey("10") && g.containsKey("11")) {
                                 Line l = new Line(); l.layer = layer;
-                                l.pts.add(new double[]{g.get("10"), g.get("20")}); l.pts.add(new double[]{g.get("11"), g.get("21")});
+                                l.pts.add(g.containsKey("30") ? new double[]{g.get("10"), g.get("20"), g.get("30")} : new double[]{g.get("10"), g.get("20")});
+                                l.pts.add(g.containsKey("31") ? new double[]{g.get("11"), g.get("21"), g.get("31")} : new double[]{g.get("11"), g.get("21")});
                                 r.lines.add(l);
                             }
                             break;
                         case "LWPOLYLINE":
-                            if (lw.size() >= 2) { Line l = new Line(); l.layer = layer; l.pts.addAll(lw); l.closed = (flags & 1) == 1; r.lines.add(l); }
+                            if (lw.size() >= 2) {
+                                Line l = new Line(); l.layer = layer; l.closed = (flags & 1) == 1;
+                                for (double[] v : lw) l.pts.add(Double.isNaN(lwElev) ? v : new double[]{v[0], v[1], lwElev});
+                                r.lines.add(l);
+                            }
                             break;
                         case "VERTEX":
-                            if (poly != null && g.containsKey("10")) poly.pts.add(new double[]{g.get("10"), g.get("20")});
+                            if (poly != null && g.containsKey("10")) poly.pts.add(g.containsKey("30") ? new double[]{g.get("10"), g.get("20"), g.get("30")} : new double[]{g.get("10"), g.get("20")});
                             break;
                         case "SEQEND":
-                            if (poly != null && poly.pts.size() >= 2) r.lines.add(poly);
+                            if (poly != null) {
+                                if (!Double.isNaN(polyZ)) for (int k2 = 0; k2 < poly.pts.size(); k2++) { double[] v = poly.pts.get(k2); if (v.length < 3) poly.pts.set(k2, new double[]{v[0], v[1], polyZ}); }
+                                if (poly.pts.size() >= 2) r.lines.add(poly);
+                            }
                             poly = null;
                             break;
                         case "TEXT": case "MTEXT":
@@ -148,17 +159,17 @@ public final class Importer {
                             break;
                         case "CIRCLE":
                             if (g.containsKey("10") && g.containsKey("20") && g.containsKey("40") && g.get("40") > 0) {
-                                Line l = new Line(); l.layer = layer; l.closed = true;
-                                for (int k = 0; k < 64; k++) { double a = 2 * Math.PI * k / 64; l.pts.add(new double[]{g.get("10") + g.get("40") * Math.cos(a), g.get("20") + g.get("40") * Math.sin(a)}); }
+                                Line l = new Line(); l.layer = layer; l.closed = true; double cz = g.getOrDefault("30", Double.NaN);
+                                for (int k = 0; k < 64; k++) { double a = 2 * Math.PI * k / 64; double x = g.get("10") + g.get("40") * Math.cos(a), y = g.get("20") + g.get("40") * Math.sin(a); l.pts.add(Double.isNaN(cz) ? new double[]{x, y} : new double[]{x, y, cz}); }
                                 r.lines.add(l);
                             }
                             break;
                         case "ARC":
                             if (g.containsKey("10") && g.containsKey("20") && g.containsKey("40") && g.get("40") > 0 && g.containsKey("50") && g.containsKey("51")) {
-                                double a0 = g.get("50"), a1 = g.get("51"); if (a1 <= a0) a1 += 360;
+                                double a0 = g.get("50"), a1 = g.get("51"); if (a1 <= a0) a1 += 360; double az = g.getOrDefault("30", Double.NaN);
                                 int n = Math.max(4, (int) Math.ceil((a1 - a0) / 5.0));
                                 Line l = new Line(); l.layer = layer;
-                                for (int k = 0; k <= n; k++) { double a = Math.toRadians(a0 + (a1 - a0) * k / n); l.pts.add(new double[]{g.get("10") + g.get("40") * Math.cos(a), g.get("20") + g.get("40") * Math.sin(a)}); }
+                                for (int k = 0; k <= n; k++) { double a = Math.toRadians(a0 + (a1 - a0) * k / n); double x = g.get("10") + g.get("40") * Math.cos(a), y = g.get("20") + g.get("40") * Math.sin(a); l.pts.add(Double.isNaN(az) ? new double[]{x, y} : new double[]{x, y, az}); }
                                 r.lines.add(l);
                             }
                             break;
@@ -171,7 +182,8 @@ public final class Importer {
                     type = val;
                     if (type.equals("POLYLINE")) { poly = new Line(); poly.layer = "0"; }
                 }
-                g.clear(); lw = type != null && type.equals("LWPOLYLINE") ? new ArrayList<>() : lw; textStr = null; flags = 0;
+                g.clear(); lw = type != null && type.equals("LWPOLYLINE") ? new ArrayList<>() : lw; textStr = null; flags = 0; lwElev = Double.NaN;
+                if (type != null && type.equals("POLYLINE")) polyZ = Double.NaN;
                 if (type != null && type.equals("LWPOLYLINE")) { lw = new ArrayList<>(); }
                 if (type != null && type.equals("POLYLINE")) layer = "0";
                 else if (!"VERTEX".equals(type) && !"SEQEND".equals(type)) layer = "0";
@@ -183,14 +195,16 @@ public final class Importer {
                 case "8": layer = val; if (poly != null && "POLYLINE".equals(type)) poly.layer = val; break;
                 case "1": textStr = val; break;
                 case "70": try { flags = Integer.parseInt(val); if (poly != null && "POLYLINE".equals(type)) poly.closed = (flags & 1) == 1; } catch (Exception ignored) {} break;
-                case "10": case "11": case "20": case "21": case "30": case "31": case "40": case "50": case "51":
+                case "10": case "11": case "20": case "21": case "30": case "31": case "38": case "40": case "50": case "51":
                     try {
                         double d = Double.parseDouble(val);
                         if ("LWPOLYLINE".equals(type)) {
                             if (code.equals("40") || code.equals("50") || code.equals("51")) { }
+                            else if (code.equals("38")) lwElev = d;
                             else if (code.equals("10")) lw.add(new double[]{d, 0});
                             else if (code.equals("20") && !lw.isEmpty()) lw.get(lw.size() - 1)[1] = d;
-                        } else g.put(code, d);
+                        } else if ("POLYLINE".equals(type) && code.equals("30")) polyZ = d;
+                        else g.put(code, d);
                     } catch (NumberFormatException ex) { r.skipped++; }
                     break;
                 default: break;
@@ -233,7 +247,7 @@ public final class Importer {
     public static void scale(Result r, double f) {
         if (f == 1.0) return;
         for (Pt p : r.points) { p.e *= f; p.n *= f; p.z *= f; }
-        for (Line l : r.lines) for (double[] d : l.pts) { d[0] *= f; d[1] *= f; }
+        for (Line l : r.lines) for (double[] d : l.pts) { d[0] *= f; d[1] *= f; if (d.length > 2) d[2] *= f; }
         for (Txt t : r.texts) { t.e *= f; t.n *= f; t.h *= f; }
     }
 
@@ -297,7 +311,7 @@ public final class Importer {
                 else if (wi.equals("83")) { z = gsiVal(w); hz = true; }
             }
             if (Double.isNaN(e) || Double.isNaN(n)) { r.skipped++; continue; }
-            r.points.add(new Pt(name == null ? "P" + (r.points.size() + 1) : name, e, n, hz ? z : 0));
+            r.points.add(new Pt(name == null ? "P" + (r.points.size() + 1) : name, e, n, hz ? z : 0).hasZ(hz));
         }
         return r;
     }
@@ -327,7 +341,7 @@ public final class Importer {
                 }
             }
             if (name == null || name.isEmpty() || Double.isNaN(e) || Double.isNaN(n)) { if (l.startsWith("08")) r.skipped++; continue; }
-            Pt pt = new Pt(name, e, n, z); pt.code = code; r.points.add(pt);
+            Pt pt = new Pt(name, e, n, z); pt.hz = true; pt.code = code; r.points.add(pt);
         }
         return r;
     }

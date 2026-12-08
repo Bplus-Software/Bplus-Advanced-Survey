@@ -19,11 +19,11 @@ import java.util.Locale;
 final class ConvertUi {
     private final MainActivity a; private final Ui ui; private final Store store;
     private String fromKey = "GEO", toKey;
-    private EditText f1, f2;                 // lat/lon or E/N input fields
+    private EditText f1, f2, f3;                 // lat/lon or E/N input fields + optional elevation (ellipsoidal h)
     private TextView f1l, f2l;
-    private double resE, resN; private boolean hasRes;
+    private double resE, resN, resZ; private boolean hasRes, hasZ;
     private int mode;                    // 0 single point, 1 point list (CSV), 2 all project points
-    private final List<String[]> listRows = new ArrayList<>();   // converted list rows: name, c1, c2
+    private final List<String[]> listRows = new ArrayList<>();   // converted list rows: name, c1, c2, z (z may be "")
     private int listTotal, listSkipped;
     private Dialog current;
 
@@ -65,6 +65,17 @@ final class ConvertUi {
         return r;
     }
 
+    /** Picker row with the height-type label under the system name (approved mockup, Dec 8). */
+    private LinearLayout pickRowH(String value, boolean inputSide, View.OnClickListener cb) {
+        LinearLayout r = ui.hbox(); r.setBackground(ui.round(ui.chip, 12)); r.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10));
+        LinearLayout col = ui.vbox();
+        col.addView(ui.label(value, 14, ui.text, true));
+        col.addView(ui.label(inputSide ? t("Height: ellipsoidal (GPS)", "المنسوب: إهليجي (GPS)") : t("Height: above sea level (geoid ", "المنسوب: فوق سطح البحر (جيود ") + (inputSide ? "" : Geoid.active(a).label(ui) + ")"), 11, ui.sub, false));
+        r.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        r.addView(a.icon(ui.ar ? "prev" : "next", 18, ui.sub)); r.setOnClickListener(cb);
+        return r;
+    }
+
     private void build(LinearLayout body) {
         LinearLayout mc = ui.hbox();
         mc.addView(chip(t("Single point", "نقطة واحدة"), mode == 0, v -> { mode = 0; redraw(); }));
@@ -76,13 +87,13 @@ final class ConvertUi {
 
         // from / to pickers with a swap row between
         addRow(body, ui.label(t("From (input system)", "من: نظام الإدخال"), 11, ui.sub, false));
-        addRow(body, pickRow(nameOf(fromKey), v -> pickSystem(true)));
+        addRow(body, pickRowH(nameOf(fromKey), true, v -> pickSystem(true)));
         LinearLayout sw = ui.hbox(); sw.setGravity(android.view.Gravity.CENTER);
         TextView s = ui.label("⇅", 22, ui.primary, true); s.setPadding(0, ui.dp(2), 0, ui.dp(2));
         s.setOnClickListener(v -> { String k = fromKey; fromKey = toKey; toKey = k; hasRes = false; redraw(); });
         sw.addView(s); addRow(body, sw);
         addRow(body, ui.label(t("To (output system)", "إلى: نظام الإخراج"), 11, ui.sub, false));
-        addRow(body, pickRow(nameOf(toKey), v -> pickSystem(false)));
+        addRow(body, pickRowH(nameOf(toKey), false, v -> pickSystem(false)));
 
         // input
         addRow(body, ui.label(t("Input", "الإدخال"), 11, ui.sub, false));
@@ -95,6 +106,10 @@ final class ConvertUi {
         fields.addView(c1, new LinearLayout.LayoutParams(0, -2, 1f));
         LinearLayout.LayoutParams c2p = new LinearLayout.LayoutParams(0, -2, 1f); c2p.setMarginStart(ui.dp(8)); fields.addView(c2, c2p);
         card.addView(fields);
+        LinearLayout ez = ui.hbox(); ez.setPadding(0, ui.dp(6), 0, 0);
+        f3 = a.edit("", true); f3.setTextDirection(View.TEXT_DIRECTION_LTR); ez.addView(f3, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView ezl = ui.label(t("Elevation (m, optional)", "المنسوب (م، اختياري)"), 11, ui.sub, false); ezl.setPaddingRelative(ui.dp(10), 0, 0, 0); ez.addView(ezl);
+        card.addView(ez);
         TextView pick = chip(t("or pick a project point", "أو اختر نقطة من المشروع"), false, v -> pickPoint());
         card.addView(pick);
         addRow(body, card);
@@ -109,6 +124,11 @@ final class ConvertUi {
             LinearLayout rc = ui.vbox(); rc.setBackground(ui.round(ui.chip, 12)); rc.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
             TextView sys = ui.label(nameOf(toKey), 13, ui.text, true); rc.addView(sys);
             TextView val = ui.label(resultText(), 16, ui.text, true); val.setTextDirection(View.TEXT_DIRECTION_LTR); val.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); rc.addView(val);
+            if (hasZ) {
+                TextView zv = ui.label("Z " + Geoid.fmt2(resZ) + t(" m above sea level", " م فوق سطح البحر"), 15, 0xFF2F9E44, true); zv.setTextDirection(View.TEXT_DIRECTION_LTR); zv.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); rc.addView(zv);
+                Geoid g = Geoid.active(a);
+                rc.addView(ui.label(t("Height converted with geoid ", "المنسوب محوّل بجيود ") + g.label(ui) + " · " + g.accuracy(ui) + t(", not for precise leveling", "، ليس للميزانية الدقيقة"), 11, ui.sub, false));
+            }
             addRow(body, rc);
             LinearLayout r2 = ui.hbox();
             Button save = ui.button(t("Save as new point", "حفظ كنقطة جديدة"), false); save.setOnClickListener(v -> savePoint());
@@ -171,7 +191,14 @@ final class ConvertUi {
         else { double[] ll = from.toLatLon(v1, v2); lat = ll[0]; lon = ll[1]; }
         Crs to = Crs.fromKey(toKey);
         double[] en = to.fromLatLon(lat, lon);
-        resE = en[0]; resN = en[1]; hasRes = true;
+        resE = en[0]; resN = en[1]; hasRes = true; hasZ = false;
+        String zs = f3.getText().toString().trim();
+        if (!zs.isEmpty()) {
+            try {
+                double h = Double.parseDouble(zs);   // input height is ellipsoidal (GPS); output is above sea level via the active geoid
+                resZ = h - Geoid.active(a).undulation(lat, lon); hasZ = true;
+            } catch (Exception ex) { Toast.makeText(a, t("Elevation is not a number", "المنسوب ليس رقمًا"), Toast.LENGTH_SHORT).show(); }
+        }
         redraw();
     }
 
@@ -182,7 +209,7 @@ final class ConvertUi {
                 .setPositiveButton(t("Save", "حفظ"), (dd, w) -> {
                     String name = nm.getText().toString().trim(); if (name.isEmpty()) name = "CV" + (store.points.size() + 1);
                     store.pushUndo();
-                    Store.SPoint s = new Store.SPoint(); s.name = name; s.e = resE; s.n = resN; s.crs = toKey; s.layer = ""; s.code = "";
+                    Store.SPoint s = new Store.SPoint(); s.name = name; s.e = resE; s.n = resN; if (hasZ) { s.z = resZ; s.hasZ = true; } s.crs = toKey; s.layer = ""; s.code = "";
                     store.points.add(s); store.edited(); a.afterEdit();
                     Toast.makeText(a, t("Saved ", "تم حفظ ") + name, Toast.LENGTH_SHORT).show();
                 }).setNegativeButton(t("Cancel", "إلغاء"), null).show();
@@ -193,25 +220,26 @@ final class ConvertUi {
     private void buildList(LinearLayout body) {
         LinearLayout f = pickRow(t("Pick a CSV file from the device", "اختر ملف CSV من الجهاز"), v -> a.openConvertFile());
         addRow(body, f);
+        addRow(body, ui.label(t("name, coord, coord, elevation (optional)", "الاسم، إحداثي، إحداثي، المنسوب (اختياري)"), 11, ui.sub, false));
         LinearLayout p = pickRow(t("Paste points from the clipboard", "الصق النقاط من الحافظة"), v -> paste());
         addRow(body, p);
 
         addRow(body, ui.label(t("From (input system)", "من: نظام الإدخال"), 11, ui.sub, false));
-        addRow(body, pickRow(nameOf(fromKey), v -> pickSystem(true)));
+        addRow(body, pickRowH(nameOf(fromKey), true, v -> pickSystem(true)));
         addRow(body, ui.label(t("To (output system)", "إلى: نظام الإخراج"), 11, ui.sub, false));
-        addRow(body, pickRow(nameOf(toKey), v -> pickSystem(false)));
+        addRow(body, pickRowH(nameOf(toKey), false, v -> pickSystem(false)));
 
         if (!listRows.isEmpty()) {
             addRow(body, ui.label(t("Preview: first ", "معاينة: أول ") + Math.min(3, listRows.size()) + t(" of ", " من ") + listTotal + t(" rows", " صفًا")
                     + (listSkipped > 0 ? "  (" + listSkipped + " " + t("skipped", "تم تخطيه") + ")" : ""), 11, ui.sub, false));
             LinearLayout tbl = ui.vbox(); tbl.setBackground(ui.round(ui.chip, 12)); tbl.setPadding(ui.dp(10), ui.dp(6), ui.dp(10), ui.dp(6));
             LinearLayout hd = ui.hbox();
-            hd.addView(lhead(t("Pt", "النقطة"), 0.8f)); hd.addView(lhead(toGeo() ? "lat" : "E", 1.2f)); hd.addView(lhead(toGeo() ? "lon" : "N", 1.2f));
+            hd.addView(lhead(t("Pt", "النقطة"), 0.8f)); hd.addView(lhead(toGeo() ? "lat" : "E", 1.2f)); hd.addView(lhead(toGeo() ? "lon" : "N", 1.2f)); hd.addView(lhead("Z", 0.8f));
             tbl.addView(hd);
             for (int i = 0; i < Math.min(3, listRows.size()); i++) {
                 String[] r = listRows.get(i);
                 LinearLayout row = ui.hbox(); row.setPadding(0, ui.dp(7), 0, ui.dp(7));
-                row.addView(lcell(r[0], 0.8f)); row.addView(lcell(r[1], 1.2f)); row.addView(lcell(r[2], 1.2f));
+                row.addView(lcell(r[0], 0.8f)); row.addView(lcell(r[1], 1.2f)); row.addView(lcell(r[2], 1.2f)); row.addView(lcell(r[3], 0.8f));
                 tbl.addView(row);
             }
             addRow(body, tbl);
@@ -219,7 +247,7 @@ final class ConvertUi {
             save.setOnClickListener(v -> saveList());
             LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-1, ui.dp(50)); gp.topMargin = ui.dp(10); body.addView(save, gp);
         } else {
-            addRow(body, ui.label(t("Lines look like: P1, 24.713600, 46.675300 (name, then the two coordinates; commas, spaces or tabs).", "الأسطر تكون مثل: P1, 24.713600, 46.675300 (الاسم ثم الإحداثيين؛ فواصل أو مسافات أو tabs)."), 11, ui.sub, false));
+            addRow(body, ui.label(t("Lines look like: P1, 24.713600, 46.675300 (name, then the two coordinates; commas, spaces or tabs). Elevation is an optional 4th value (ellipsoidal GPS height).", "الأسطر تكون مثل: P1, 24.713600, 46.675300 (الاسم ثم الإحداثيين؛ فواصل أو مسافات أو tabs). المنسوب قيمة رابعة اختيارية (منسوب إهليجي GPS)."), 11, ui.sub, false));
         }
     }
 
@@ -261,8 +289,10 @@ final class ConvertUi {
                 if (from.geographic) { lat = c1; lon = c2; if (Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new NumberFormatException(); }
                 else { double[] ll = from.toLatLon(c1, c2); lat = ll[0]; lon = ll[1]; }
                 double[] en = to.fromLatLon(lat, lon);
-                if (to.geographic) listRows.add(new String[]{name, f6(en[1]), f6(en[0])});
-                else listRows.add(new String[]{name, f3(en[0]), f3(en[1])});
+                String z = "";
+                if (parts.length >= 4) z = Geoid.fmt2(Double.parseDouble(parts[3]) - Geoid.active(a).undulation(lat, lon));
+                if (to.geographic) listRows.add(new String[]{name, f6(en[1]), f6(en[0]), z});
+                else listRows.add(new String[]{name, f3(en[0]), f3(en[1]), z});
             } catch (Exception ex) { listSkipped++; }
         }
         if (listRows.isEmpty()) Toast.makeText(a, t("No usable lines found", "لم يتم العثور على أسطر صالحة"), Toast.LENGTH_SHORT).show();
@@ -271,8 +301,8 @@ final class ConvertUi {
 
     private void saveList() {
         StringBuilder sb = new StringBuilder();
-        sb.append(toGeo() ? "name,lat,lon" : "name,E,N").append('\n');
-        for (String[] r : listRows) sb.append(r[0]).append(',').append(r[1]).append(',').append(r[2]).append('\n');
+        sb.append(toGeo() ? "name,lat,lon,Z" : "name,E,N,Z").append('\n');
+        for (String[] r : listRows) sb.append(r[0]).append(',').append(r[1]).append(',').append(r[2]).append(',').append(r[3]).append('\n');
         a.saveBytes(sb.toString().getBytes(), "text/csv", "converted-" + toKey.replace(':', '_') + ".csv");
     }
 

@@ -15,13 +15,18 @@ import java.io.FileOutputStream;
 import java.lang.reflect.Method;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 33, qualifiers = "w393dp-h851dp-xxhdpi")
+@Config(sdk = 33, qualifiers = "w360dp-h760dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class ShotTest {
     @Test public void shots() throws Exception {
         run("en", "dark", "en-dark-"); run("ar", "light", "ar-light-"); run("en", "light", "en-light-"); run("ar", "dark", "ar-dark-");
     }
 
+    private static android.widget.ScrollView findScroll(View v) {
+        if (v instanceof android.widget.ScrollView && v.getVisibility() == View.VISIBLE && v.isShown()) return (android.widget.ScrollView) v;
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) { android.widget.ScrollView r = findScroll(((android.view.ViewGroup) v).getChildAt(i)); if (r != null) return r; }
+        return null;
+    }
     private void run(String lang, String theme, String pre) throws Exception {
         File dir = new File(System.getProperty("shots", "/tmp/shots")); dir.mkdirs();
         File[] old = new File(org.robolectric.RuntimeEnvironment.getApplication().getFilesDir(), "projects").listFiles(); if (old != null) for (File q : old) q.delete();
@@ -56,6 +61,8 @@ public class ShotTest {
         gd.invoke(a, false);
         st.invoke(a, 1); shot(a, dir, pre + "4points");
         st.invoke(a, 2);; shot(a, dir, pre + "5settings");
+        st.invoke(a, 3); shot(a, dir, pre + "5b_settings_tab");
+        { android.widget.ScrollView ssv = findScroll(a.getWindow().getDecorView()); if (ssv != null) { ssv.scrollTo(0, ssv.getChildAt(0).getHeight()); shot(a, dir, pre + "5c_settings_bottom"); } }
         st.invoke(a, 0);
         Store sx = s; sx.save(); String firstId = sx.currentId(); sx.create("Jeddah - Al-Abhur", "UTM:37"); sx.switchTo(firstId);
         for (Method mm : MainActivity.class.getDeclaredMethods()) if (mm.getName().equals("rename")) { }
