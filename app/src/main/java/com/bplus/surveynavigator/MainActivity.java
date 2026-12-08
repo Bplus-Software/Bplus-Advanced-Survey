@@ -56,6 +56,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private boolean arrivedNotified = false;
     private StakeView stakeView; private TextView stakeDist, stakeNE, stakeAcc, stakeName, stakeMsg;
     private LinearLayout pointsList; private String pointFilter = ""; private EditText filterBox;
+    private boolean msMode = false; private final java.util.LinkedHashSet<Integer> msSel = new java.util.LinkedHashSet<>(); private LinearLayout msBar;
     CadUi cad;
     private final List<TextView> chipLabels = new ArrayList<>();
     private static final int LIGHT_STATUS = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
@@ -80,6 +81,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     @Override public void onBackPressed() {
+        if (msMode) { msMode = false; msSel.clear(); refreshPoints(); return; }
         if (guiding) { setGuiding(false); return; }
         if (tab != 0) { showTab(0); return; }
         if (cad != null && cad.mode != CadUi.SELECT) { cad.setMode(CadUi.SELECT); return; }
@@ -768,6 +770,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         root.addView(filterBox, ui.lp(-1, -2, 16, 0, 16, 4));
         ScrollView sv = new ScrollView(this); pointsList = ui.vbox(); sv.addView(pointsList);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        msBar = ui.vbox(); msBar.setVisibility(View.GONE); root.addView(msBar, none);
         return root;
     }
 
@@ -784,31 +787,155 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             final int k = i; final Store.SPoint p = store.points.get(i);
             if (!pointFilter.isEmpty() && !p.name.toLowerCase(Locale.ROOT).contains(pointFilter) && !(p.code != null && p.code.toLowerCase(Locale.ROOT).contains(pointFilter))) continue;
             matches++; if (shown >= 500) continue; shown++;
-            LinearLayout row = ui.hbox(); row.setPadding(0, ui.dp(10), 0, ui.dp(10));
-            View dot = new View(this); dot.setBackground(ui.round(p.reached ? 0xFF2F9E44 : (i == selected ? 0xFFD9480F : ui.primary), 6));
-            { LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ui.dp(12), ui.dp(12)); dl.setMarginEnd(ui.dp(14)); row.addView(dot, dl); }
+            LinearLayout row = ui.hbox(); row.setPadding(0, ui.dp(10), 0, ui.dp(10)); row.setGravity(Gravity.CENTER_VERTICAL);
+            if (msMode) {
+                boolean on = msSel.contains(k);
+                TextView ck = ui.label(on ? "\u2713" : "", 13, Color.WHITE, true); ck.setGravity(Gravity.CENTER);
+                android.graphics.drawable.GradientDrawable cg = new android.graphics.drawable.GradientDrawable(); cg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                cg.setColor(on ? ui.primary : Color.TRANSPARENT); cg.setStroke(ui.dp(1.5f), on ? ui.primary : ui.sub); ck.setBackground(cg);
+                LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)); cl.setMarginEnd(ui.dp(14)); row.addView(ck, cl);
+            } else {
+                View dot = new View(this); dot.setBackground(ui.round(p.reached ? 0xFF2F9E44 : (i == selected ? 0xFFD9480F : ui.primary), 6));
+                LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ui.dp(12), ui.dp(12)); dl.setMarginEnd(ui.dp(14)); row.addView(dot, dl);
+            }
             LinearLayout col = ui.vbox();
             LinearLayout nameRow = ui.hbox(); nameRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
             nameRow.addView(ui.label(p.name, 15, ui.text, true));
             if (p.code != null && !p.code.isEmpty()) { TextView chip = ui.label(p.code, 11, ui.onPrimary, true); chip.setBackground(ui.round(ui.primary, 8)); chip.setPadding(ui.dp(7), ui.dp(1), ui.dp(7), ui.dp(1)); LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2); clp.setMarginStart(ui.dp(6)); nameRow.addView(chip, clp); }
             col.addView(nameRow); col.addView(ui.label(fmtCoord(p), 12, ui.sub, false));
             row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
-            double[] d = distTo(p); if (d != null) row.addView(ui.label(fmtDist(d[0]), 13, ui.primary, true));
-            row.setOnClickListener(v -> { select(k); showTab(0); focusSelected(); });
-            row.setOnLongClickListener(v -> {
-                ui.dlg(this).setTitle(p.name)
-                        .setItems(new String[]{ui.t("Guide me here", "وجّهني إليها"), p.reached ? ui.t("Mark as not reached", "إلغاء علامة الوصول") : ui.t("Mark as reached", "علّمها كمنجزة"), ui.t("Delete", "حذف")}, (dd, w) -> {
-                            if (w == 0) { select(k); setGuiding(true); }
-                            else if (w == 1) { p.reached = !p.reached; store.saveView(); refreshAll(); }
-                            else { store.pushUndo(); store.points.remove(k); if (selected == k) selected = -1; else if (selected > k) selected--; store.edited(); afterEdit(); }
-                        }).show();
-                return true;
-            });
+            double[] d = distTo(p); if (d != null && !msMode) row.addView(ui.label(fmtDist(d[0]), 13, ui.primary, true));
+            if (msMode) {
+                row.setOnClickListener(v -> { if (msSel.contains(k)) msSel.remove(k); else msSel.add(k); refreshPoints(); });
+            } else {
+                Icon pen = new Icon(this, "edit", ui.sub);
+                LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)); pl.setMarginStart(ui.dp(10));
+                row.addView(pen, pl);
+                pen.setOnClickListener(v -> pointSheet(k));
+                row.setOnClickListener(v -> { select(k); showTab(0); focusSelected(); });
+                row.setOnLongClickListener(v -> {
+                    ui.dlg(this).setTitle(p.name)
+                            .setItems(new String[]{ui.t("Edit", "تعديل"), ui.t("Guide me here", "وجّهني إليها"), p.reached ? ui.t("Mark as not reached", "إلغاء علامة الوصول") : ui.t("Mark as reached", "علّمها كمنجزة"), ui.t("Select points", "تحديد النقاط"), ui.t("Delete", "حذف")}, (dd, w) -> {
+                                if (w == 0) pointSheet(k);
+                                else if (w == 1) { select(k); setGuiding(true); }
+                                else if (w == 2) { p.reached = !p.reached; store.saveView(); refreshAll(); }
+                                else if (w == 3) { msMode = true; msSel.clear(); msSel.add(k); refreshPoints(); }
+                                else { store.pushUndo(); store.points.remove(k); if (selected == k) selected = -1; else if (selected > k) selected--; store.edited(); afterEdit(); }
+                            }).show();
+                    return true;
+                });
+            }
             if (shown > 1) card.addView(ui.divider());
             card.addView(row);
         }
         if (matches > shown) card.addView(ui.label(ui.t("Showing first 500. All points are on the map.", "عرض أول 500 نقطة. كل النقاط على الخريطة."), 12, ui.sub, false));
         if (matches == 0) card.addView(ui.label(ui.t("No match", "لا توجد نتائج"), 14, ui.sub, false));
+        refreshMsBar();
+    }
+
+    /** Bottom action bar shown while multi-select mode is on. */
+    private void refreshMsBar() {
+        if (msBar == null) return;
+        msBar.removeAllViews();
+        if (!msMode) { msBar.setVisibility(View.GONE); return; }
+        msBar.setVisibility(View.VISIBLE);
+        msBar.setBackground(ui.round(ui.card, 16)); msBar.setElevation(ui.dp(3));
+        LinearLayout bar = ui.hbox(); bar.setGravity(Gravity.CENTER_VERTICAL); bar.setPadding(ui.dp(14), ui.dp(6), ui.dp(14), ui.dp(6));
+        bar.addView(ui.label(msSel.size() + ui.t(" selected", " محددة"), 13, ui.text, true), new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView del = ui.label(ui.t("Delete", "حذف"), 13, 0xFFE03131, true); del.setPadding(ui.dp(8), ui.dp(6), ui.dp(8), ui.dp(6));
+        del.setOnClickListener(v -> msDelete()); bar.addView(del);
+        bar.addView(chipView(ui.t("Edit code", "تعديل الكود"), false, v -> msCode()));
+        bar.addView(chipView(ui.t("Export", "تصدير"), true, v -> msExport()));
+        msBar.addView(bar, ui.lp(-1, -2, 10, 4, 10, 8));
+    }
+
+    private java.util.List<Store.SPoint> msPoints() {
+        java.util.List<Store.SPoint> sel = new java.util.ArrayList<>();
+        for (int k : msSel) if (k >= 0 && k < store.points.size()) sel.add(store.points.get(k));
+        return sel;
+    }
+
+    private void msDelete() {
+        final java.util.List<Store.SPoint> sel = msPoints();
+        if (sel.isEmpty()) return;
+        ui.dlg(this).setTitle(ui.t("Delete points", "حذف نقاط"))
+            .setMessage(ui.t("Delete ", "حذف ") + sel.size() + ui.t(" points? You can undo until the project is closed.", " نقطة؟ يمكن التراجع حتى إغلاق المشروع."))
+            .setPositiveButton(ui.t("Delete", "حذف"), (dd, w) -> {
+                store.pushUndo();
+                Store.SPoint cur = (selected >= 0 && selected < store.points.size()) ? store.points.get(selected) : null;
+                store.points.removeAll(sel);
+                selected = cur != null ? store.points.indexOf(cur) : -1;
+                msSel.clear(); msMode = false; store.edited(); afterEdit();
+            }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
+    }
+
+    private void msCode() {
+        final java.util.List<Store.SPoint> sel = msPoints();
+        if (sel.isEmpty()) return;
+        LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
+        box.addView(ui.label(ui.t("Applies to ", "سيُطبق على ") + sel.size() + ui.t(" points", " نقطة"), 12, ui.sub, false));
+        final EditText code = edit(ui.t("New code (empty clears it)", "الكود الجديد (اتركه فارغًا لمسح الكود)"), false); box.addView(code);
+        ui.dlg(this).setTitle(ui.t("Edit code", "تعديل الكود")).setView(box)
+            .setPositiveButton(ui.t("Apply", "تطبيق"), (dd, w) -> {
+                store.pushUndo();
+                String c = code.getText().toString().trim().replaceAll("[\\r\\n,]", " ");
+                for (Store.SPoint p : sel) p.code = c;
+                store.edited(); afterEdit();
+            }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
+    }
+
+    private void msExport() {
+        java.util.List<Store.SPoint> sel = msPoints();
+        if (sel.isEmpty()) { Toast.makeText(this, ui.t("No points selected", "لا توجد نقاط محددة"), Toast.LENGTH_SHORT).show(); return; }
+        exportFlow(sel);
+    }
+
+    private EditText labeledEdit(LinearLayout body, String label, String val, boolean num) {
+        body.addView(ui.label(label, 12, ui.sub, false), ui.lp(-1, -2, 0, 8, 0, 0));
+        EditText t = edit(label, num); t.setText(val);
+        body.addView(t); return t;
+    }
+
+    /** Point sheet: everything about one point in one place (approved 1.0.9 design, entry via the row pencil). */
+    void pointSheet(final int k) {
+        if (k < 0 || k >= store.points.size()) return;
+        final Store.SPoint p = store.points.get(k);
+        final Crs crs = Crs.fromKey(p.crs);
+        final Dialog[] h = new Dialog[1];
+        LinearLayout body = ui.vbox();
+        body.addView(ui.label(ui.t("System: ", "النظام: ") + crs.label, 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 4));
+        final EditText name = labeledEdit(body, ui.t("Name", "الاسم"), p.name, false);
+        final EditText code = labeledEdit(body, ui.t("Code (optional)", "الكود (اختياري)"), p.code != null ? p.code : "", false);
+        final EditText ef = labeledEdit(body, crs.geographic ? "Longitude" : "Easting (E)", String.format(Locale.US, "%.3f", p.e), true);
+        final EditText nf = labeledEdit(body, crs.geographic ? "Latitude" : "Northing (N)", String.format(Locale.US, "%.3f", p.n), true);
+        final EditText zf = labeledEdit(body, ui.t("Elevation (optional)", "المنسوب (اختياري)"), p.hasZ ? String.format(Locale.US, "%.3f", p.z) : "", true);
+        LinearLayout chips = ui.hbox(); chips.setPadding(0, ui.dp(6), 0, 0);
+        chips.addView(chipView(ui.t("On the map", "على الخريطة"), false, v -> { h[0].dismiss(); select(k); showTab(0); focusSelected(); }));
+        chips.addView(chipView(ui.t("Guide me", "وجّهني"), false, v -> { h[0].dismiss(); select(k); setGuiding(true); }));
+        chips.addView(chipView(p.reached ? ui.t("Mark as not reached", "إلغاء علامة الوصول") : ui.t("Mark as reached", "علّمها كمنجزة"), false, v -> { p.reached = !p.reached; store.saveView(); h[0].dismiss(); refreshAll(); }));
+        body.addView(chips);
+        Button save = ui.button(ui.t("Save", "حفظ"), true);
+        save.setOnClickListener(v -> {
+            try {
+                double ne = Double.parseDouble(ef.getText().toString().trim());
+                double nn = Double.parseDouble(nf.getText().toString().trim());
+                String zs = zf.getText().toString().trim();
+                double nz = zs.isEmpty() ? 0 : Double.parseDouble(zs);
+                Store.SPoint tmp = new Store.SPoint(); tmp.e = ne; tmp.n = nn; tmp.crs = p.crs;
+                double[] ll = tmp.latLon();
+                if (Double.isNaN(ll[0]) || Math.abs(ll[0]) > 90 || Math.abs(ll[1]) > 360) throw new NumberFormatException();
+                store.pushUndo();
+                String nm = name.getText().toString().trim(); if (!nm.isEmpty()) p.name = nm;
+                p.code = code.getText().toString().trim().replaceAll("[\\r\\n,]", " ");
+                p.e = ne; p.n = nn; p.z = nz; p.hasZ = !zs.isEmpty();
+                store.edited(); h[0].dismiss(); afterEdit();
+            } catch (NumberFormatException ex) { Toast.makeText(this, ui.t("Invalid coordinates", "إحداثيات غير صحيحة"), Toast.LENGTH_LONG).show(); }
+        });
+        body.addView(save, ui.lp(-1, ui.dp(50), 0, 10, 0, 0));
+        TextView del = ui.label(ui.t("Delete", "حذف"), 14, 0xFFE03131, true); del.setGravity(Gravity.CENTER); del.setPadding(0, ui.dp(12), 0, ui.dp(2));
+        del.setOnClickListener(v -> { h[0].dismiss(); store.pushUndo(); store.points.remove(k); if (selected == k) selected = -1; else if (selected > k) selected--; store.edited(); afterEdit(); });
+        body.addView(del, new LinearLayout.LayoutParams(-1, -2));
+        h[0] = sheet(p.name, null, body, null, null);
     }
 
     private void focusSelected() {
@@ -850,6 +977,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         int ver = 0;             // 0 = AutoCAD 2000, 1 = 2010, 2 = 2018
         String order = "PENZ";
         boolean gsi16 = true;
+        java.util.List<Store.SPoint> only;   // non-null: export just these points (multi-select)
         boolean withPoints = true, withLines = true;
         int pdmode = 34;         // AutoCAD point style: 0 dot, 35 X in circle, 34 plus in circle, 32 circle with dot
         double pdsize = 2.0;     // metres
@@ -889,14 +1017,15 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         r.setLayoutParams(ui.lp(-1, -2, 0, 0, 0, 8)); return r;
     }
 
-    private void exportFlow() {
-        if (store.points.isEmpty()) { Toast.makeText(this, ui.t("No points", "لا توجد نقاط"), Toast.LENGTH_SHORT).show(); return; }
-        final ExportCfg c = new ExportCfg(); c.crs = Crs.fromKey(store.crsKey()); c.name = exportBaseName();
+    private void exportFlow() { exportFlow(null); }
+    private void exportFlow(final java.util.List<Store.SPoint> only) {
+        if (only == null && store.points.isEmpty()) { Toast.makeText(this, ui.t("No points", "لا توجد نقاط"), Toast.LENGTH_SHORT).show(); return; }
+        final ExportCfg c = new ExportCfg(); c.crs = Crs.fromKey(store.crsKey()); c.name = exportBaseName(); c.only = only;
         final LinearLayout body = ui.vbox(); final Dialog[] h = new Dialog[1]; final Runnable[] draw = new Runnable[1];
         draw[0] = () -> {
             body.removeAllViews();
-            int n = store.points.size();
-            body.addView(ui.label(n + (n == 1 ? ui.t(" point", " نقطة") : ui.t(" points", " نقاط")), 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 6));
+            int n = c.only != null ? c.only.size() : store.points.size();
+            body.addView(ui.label(c.only != null ? (ui.t("Exporting only ", "سيتم تصدير ") + n + ui.t(" selected points", " نقطة محددة فقط")) : (n + (n == 1 ? ui.t(" point", " نقطة") : ui.t(" points", " نقاط"))), 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 6));
             body.addView(valueRow(ui.t("File name", "اسم الملف"), exportFileName(c), v -> nameDialog(c, draw[0])));
             body.addView(ui.label(ui.t("Format", "الصيغة"), 12, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 0));
             LinearLayout f = ui.hbox();
@@ -971,11 +1100,12 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private void doExport(final ExportCfg c) {
         pendingBytes = null; pendingExport = null;
         final String fname = exportFileName(c);
+        final java.util.List<Store.SPoint> pts = c.only != null ? c.only : store.points;
         switch (c.format) {
-            case "csv": pendingExport = Exporter.csv(store.points, c.crs, c.order); pendingMime = "text/csv"; break;
-            case "txt": pendingExport = Exporter.txt(store.points, c.crs, c.order); pendingMime = "text/plain"; break;
-            case "gsi": pendingExport = Exporter.gsi(store.points, c.crs, c.gsi16); pendingMime = "text/plain"; break;
-            case "sdr": pendingExport = Exporter.sdr(store.points, c.crs); pendingMime = "text/plain"; break;
+            case "csv": pendingExport = Exporter.csv(pts, c.crs, c.order); pendingMime = "text/csv"; break;
+            case "txt": pendingExport = Exporter.txt(pts, c.crs, c.order); pendingMime = "text/plain"; break;
+            case "gsi": pendingExport = Exporter.gsi(pts, c.crs, c.gsi16); pendingMime = "text/plain"; break;
+            case "sdr": pendingExport = Exporter.sdr(pts, c.crs); pendingMime = "text/plain"; break;
             default: break;
         }
         if (pendingExport != null) { pendingName = fname; newFileDialog(); return; }
