@@ -14,6 +14,7 @@
 #include <string.h>
 #include "dwg.h"
 #include "dwg_api.h"
+#include <math.h>
 
 int dwgw_ascii_layers = 1;   /* layer names: ASCII only (non-ASCII would be written as \U+ escapes, which strict readers reject) */
 int dwgw_pdmode = -1;      /* AutoCAD point style (PDMODE); -1 leaves the default */
@@ -105,6 +106,15 @@ int dwgwrite_v(const char *path, const char *spec, int ver) {
       if (!w) continue;
       if (atoi(tk[4])) w->flag |= 512;
       entcolor = specaci > 0 && specaci != 256 ? specaci : (atoi(tk[4]) ? 1 : 3); entrgb = specrgb;
+    } else if (tk[0][0] == 'C' && tk[0][1] == 0 && n >= 7) {
+      dwg_point_3d p = { atof(tk[4]), atof(tk[5]), 0 };
+      if (!dwg_add_CIRCLE(hdr, &p, atof(tk[6]))) continue;
+      entcolor = specaci > 0 && specaci != 256 ? specaci : 3; entrgb = specrgb;
+    } else if (tk[0][0] == 'A' && tk[0][1] == 0 && n >= 9) {
+      dwg_point_3d p = { atof(tk[4]), atof(tk[5]), 0 };
+      double a1 = atof(tk[7]) * M_PI / 180.0, a2 = atof(tk[8]) * M_PI / 180.0;   /* spec angles are DXF degrees */
+      if (!dwg_add_ARC(hdr, &p, atof(tk[6]), a1, a2)) continue;
+      entcolor = specaci > 0 && specaci != 256 ? specaci : 3; entrgb = specrgb;
     } else if (tk[0][0] == 'T' && n >= 8) {
       dwg_point_3d p = { atof(tk[4]), atof(tk[5]), 0 };
       if (!dwg_add_TEXT(hdr, tk[7], &p, atof(tk[6]))) continue;
@@ -115,7 +125,7 @@ int dwgwrite_v(const char *path, const char *spec, int ver) {
       Dwg_Object *o = &dwg->object[i - 1];
       if (o->supertype == DWG_SUPERTYPE_ENTITY && o->fixedtype != DWG_TYPE_SEQEND && o->fixedtype != DWG_TYPE_VERTEX_2D && o->fixedtype != DWG_TYPE_VERTEX_3D && o->fixedtype != DWG_TYPE_VERTEX_MESH && o->fixedtype != DWG_TYPE_VERTEX_PFACE) {
         setlayer(dwg, o, tk[1]);
-        if ((entcolor || entrgb) && (o->fixedtype == DWG_TYPE_POINT || o->fixedtype == DWG_TYPE_LINE || o->fixedtype == DWG_TYPE_LWPOLYLINE || o->fixedtype == DWG_TYPE_POLYLINE_3D || o->fixedtype == DWG_TYPE_TEXT)) {
+        if ((entcolor || entrgb) && (o->fixedtype == DWG_TYPE_POINT || o->fixedtype == DWG_TYPE_LINE || o->fixedtype == DWG_TYPE_LWPOLYLINE || o->fixedtype == DWG_TYPE_POLYLINE_3D || o->fixedtype == DWG_TYPE_TEXT || o->fixedtype == DWG_TYPE_CIRCLE || o->fixedtype == DWG_TYPE_ARC)) {
           if (entcolor) o->tio.entity->color.index = entcolor;
           if (entrgb && ver >= R_2004) o->tio.entity->color.rgb = 0xC3000000u | entrgb; /* true color: high byte is the method */
         }

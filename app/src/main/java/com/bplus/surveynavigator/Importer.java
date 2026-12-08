@@ -14,6 +14,14 @@ public final class Importer {
         public String layer; public List<double[]> pts = new ArrayList<>(); public boolean closed;
         public int color;    // ACI 1-255, 0 = Auto
         public int colorRgb; // 0xRRGGBB true color, 0 = none
+        /** "" plain polyline; "C" circle (pts[0] center, param radius); "A" arc (start, on-arc, end); "R" revision cloud (param bulge). */
+        public String kind = "";
+        public double param;
+    }
+    /** Paper-space layout of an imported CAD file (name + paper size in mm). */
+    public static final class Layout {
+        public String name; public double paperW, paperH; public String paperName = "";
+        public Layout(String name, double w, double h) { this.name = name; this.paperW = w; this.paperH = h; }
     }
     public static final class Txt {
         public String text, layer; public double e, n, h;
@@ -24,6 +32,7 @@ public final class Importer {
         public List<Txt> texts = new ArrayList<>();
         public List<Pt> points = new ArrayList<>();
         public List<Line> lines = new ArrayList<>();
+        public List<Layout> layouts = new ArrayList<>();   // paper-space layouts (Model excluded)
         public boolean geographic;   // KML: values are lon/lat
         public int skipped;
     }
@@ -128,12 +137,14 @@ public final class Importer {
         if (ln.length < 4) return r;
         List<String[]> pairs = new ArrayList<>();
         for (int i = 0; i + 1 < ln.length; i += 2) pairs.add(new String[]{ln[i].trim(), ln[i + 1].trim()});
-        boolean inEntities = false, inTables = false;
+        boolean inEntities = false, inTables = false, inObjects = false;
+        String layName = null, layMedia = ""; double layW = 0, layH = 0;   // OBJECTS > LAYOUT being read
         String type = null, layer = "0";
         Map<String, Double> g = new HashMap<>();
         Map<String, double[]> layerColors = new HashMap<>(); // LAYER name -> {aci or -1, rgb or -1}
         String lName = null; double l62 = -1, l420 = -1;
         List<double[]> lw = new ArrayList<>();
+        List<Double> lwb = new ArrayList<>();   // LWPOLYLINE per-vertex bulges (group 42)
         String textStr = null; int flags = 0;
         Line poly = null; Double poly62 = null, poly420 = null;
         double lwElev = Double.NaN, polyZ = Double.NaN;   // LWPOLYLINE group 38 / POLYLINE group 30 elevation
@@ -163,9 +174,24 @@ public final class Importer {
                         case "LWPOLYLINE":
                             if (lw.size() >= 2) {
                                 Line l = new Line(); l.layer = layer; l.closed = (flags & 1) == 1;
+                                boolean anyB = false, allSameB = true; double b0 = 0;
+                                for (int k = 0; k < lw.size(); k++) { double bv = k < lwb.size() ? lwb.get(k) : 0; if (bv != 0) anyB = true; if (k == 0) b0 = bv; else if (bv != b0) allSameB = false; }
+                                if (anyB && allSameB && b0 > 0 && (flags & 1) == 1) { l.kind = "R"; l.param = b0; }   // equal outward bulges on a closed loop: a revision cloud
                                 for (double[] v : lw) l.pts.add(Double.isNaN(lwElev) ? v : new double[]{v[0], v[1], lwElev});
+                                if (anyB && !l.kind.equals("R")) {   // mixed bulges: tessellate the arcs into a plain polyline
+                                    List<double[]> tess = new ArrayList<>();
+                                    int n2 = l.pts.size(); int segs = l.closed ? n2 : n2 - 1;
+                                    for (int k = 0; k < segs; k++) {
+                                        double bv = k < lwb.size() ? lwb.get(k) : 0;
+                                        List<double[]> seg = DrawGeo.bulgeSeg(l.pts.get(k)[0], l.pts.get(k)[1], l.pts.get((k + 1) % n2)[0], l.pts.get((k + 1) % n2)[1], bv, bv == 0 ? 1 : 6);
+                                        for (int q = 0; q < seg.size() - 1; q++) tess.add(seg.get(q));
+                                    }
+                                    if (!l.closed) tess.add(l.pts.get(n2 - 1));
+                                    l.pts = tess;
+                                }
                                 int[] cc = resolveColor(g, layer, layerColors); l.color = cc[0]; l.colorRgb = cc[1];
                                 r.lines.add(l);
+                                lwb = new ArrayList<>();
                             }
                             break;
                         case "VERTEX":
@@ -185,18 +211,21 @@ public final class Importer {
                             break;
                         case "CIRCLE":
                             if (g.containsKey("10") && g.containsKey("20") && g.containsKey("40") && g.get("40") > 0) {
-                                Line l = new Line(); l.layer = layer; l.closed = true; double cz = g.getOrDefault("30", Double.NaN);
-                                for (int k = 0; k < 64; k++) { double a = 2 * Math.PI * k / 64; double x = g.get("10") + g.get("40") * Math.cos(a), y = g.get("20") + g.get("40") * Math.sin(a); l.pts.add(Double.isNaN(cz) ? new double[]{x, y} : new double[]{x, y, cz}); }
+                                Line l = new Line(); l.layer = layer; l.closed = true; l.kind = "C"; l.param = g.get("40");
+                                l.pts.add(new double[]{g.get("10"), g.get("20")});
                                 int[] cc = resolveColor(g, layer, layerColors); l.color = cc[0]; l.colorRgb = cc[1];
                                 r.lines.add(l);
                             }
                             break;
                         case "ARC":
                             if (g.containsKey("10") && g.containsKey("20") && g.containsKey("40") && g.get("40") > 0 && g.containsKey("50") && g.containsKey("51")) {
-                                double a0 = g.get("50"), a1 = g.get("51"); if (a1 <= a0) a1 += 360; double az = g.getOrDefault("30", Double.NaN);
-                                int n = Math.max(4, (int) Math.ceil((a1 - a0) / 5.0));
-                                Line l = new Line(); l.layer = layer;
-                                for (int k = 0; k <= n; k++) { double a = Math.toRadians(a0 + (a1 - a0) * k / n); double x = g.get("10") + g.get("40") * Math.cos(a), y = g.get("20") + g.get("40") * Math.sin(a); l.pts.add(Double.isNaN(az) ? new double[]{x, y} : new double[]{x, y, az}); }
+                                double a0 = g.get("50"), a1 = g.get("51"); if (a1 <= a0) a1 += 360;
+                                double cx2 = g.get("10"), cy2 = g.get("20"), rr = g.get("40");
+                                Line l = new Line(); l.layer = layer; l.kind = "A";
+                                l.pts.add(new double[]{cx2 + rr * Math.cos(Math.toRadians(a0)), cy2 + rr * Math.sin(Math.toRadians(a0))});
+                                double am = Math.toRadians(a0 + (a1 - a0) / 2);
+                                l.pts.add(new double[]{cx2 + rr * Math.cos(am), cy2 + rr * Math.sin(am)});
+                                l.pts.add(new double[]{cx2 + rr * Math.cos(Math.toRadians(a1)), cy2 + rr * Math.sin(Math.toRadians(a1))});
                                 int[] cc = resolveColor(g, layer, layerColors); l.color = cc[0]; l.colorRgb = cc[1];
                                 r.lines.add(l);
                             }
@@ -205,21 +234,36 @@ public final class Importer {
                     }
                 }
                 if (inTables && "LAYER".equals(type) && lName != null) { layerColors.put(lName, new double[]{l62, l420}); lName = null; l62 = l420 = -1; }
+                if (inObjects && "LAYOUT".equals(type) && layName != null) {
+                    Layout lo = new Layout(layName, layW, layH); lo.paperName = layMedia;
+                    if (!lo.name.equalsIgnoreCase("Model")) r.layouts.add(lo);
+                    layName = null; layMedia = ""; layW = layH = 0;
+                }
                 if (val.equals("SECTION")) { type = null; }
-                else if (val.equals("ENDSEC")) { inEntities = false; inTables = false; type = null; }
+                else if (val.equals("ENDSEC")) { inEntities = false; inTables = false; inObjects = false; type = null; }
                 else {
                     type = val;
                     if (type.equals("POLYLINE")) { poly = new Line(); poly.layer = "0"; }
                 }
                 g.clear(); lw = type != null && type.equals("LWPOLYLINE") ? new ArrayList<>() : lw; textStr = null; flags = 0; lwElev = Double.NaN;
                 if (type != null && type.equals("POLYLINE")) polyZ = Double.NaN;
-                if (type != null && type.equals("LWPOLYLINE")) { lw = new ArrayList<>(); }
+                if (type != null && type.equals("LWPOLYLINE")) { lw = new ArrayList<>(); lwb = new ArrayList<>(); }
                 if (type != null && type.equals("POLYLINE")) layer = "0";
                 else if (!"VERTEX".equals(type) && !"SEQEND".equals(type)) layer = "0";
                 continue;
             }
-            if (code.equals("2") && val.equals("ENTITIES")) { inEntities = true; continue; }
+            if (code.equals("2") && val.equals("ENTITIES")) { inEntities = true; inObjects = false; continue; }
             if (code.equals("2") && val.equals("TABLES")) { inTables = true; continue; }
+            if (code.equals("2") && val.equals("OBJECTS")) { inObjects = true; inEntities = false; continue; }
+            if (inObjects) {
+                if ("LAYOUT".equals(type)) {
+                    if (code.equals("1")) layName = val;
+                    else if (code.equals("4")) layMedia = val;
+                    else if (code.equals("44")) { try { layW = Double.parseDouble(val); } catch (NumberFormatException ignored) {} }
+                    else if (code.equals("45")) { try { layH = Double.parseDouble(val); } catch (NumberFormatException ignored) {} }
+                }
+                continue;
+            }
             if (inTables && "LAYER".equals(type)) {
                 if (code.equals("2")) lName = val;
                 else if (code.equals("62")) { try { l62 = Double.parseDouble(val); } catch (Exception ignored) {} }
@@ -234,6 +278,9 @@ public final class Importer {
                     break;
                 case "1": textStr = val; break;
                 case "70": try { flags = Integer.parseInt(val); if (poly != null && "POLYLINE".equals(type)) poly.closed = (flags & 1) == 1; } catch (Exception ignored) {} break;
+                case "42":
+                    try { if ("LWPOLYLINE".equals(type) && !lw.isEmpty()) { while (lwb.size() < lw.size() - 1) lwb.add(0.0); lwb.add(Double.parseDouble(val)); } } catch (NumberFormatException ignored) {}
+                    break;
                 case "10": case "11": case "20": case "21": case "30": case "31": case "38": case "40": case "50": case "51":
                     try {
                         double d = Double.parseDouble(val);
@@ -286,7 +333,7 @@ public final class Importer {
     public static void scale(Result r, double f) {
         if (f == 1.0) return;
         for (Pt p : r.points) { p.e *= f; p.n *= f; p.z *= f; }
-        for (Line l : r.lines) for (double[] d : l.pts) { d[0] *= f; d[1] *= f; if (d.length > 2) d[2] *= f; }
+        for (Line l : r.lines) { for (double[] d : l.pts) { d[0] *= f; d[1] *= f; if (d.length > 2) d[2] *= f; } if ("C".equals(l.kind)) l.param *= f; }
         for (Txt t : r.texts) { t.e *= f; t.n *= f; t.h *= f; }
     }
 
