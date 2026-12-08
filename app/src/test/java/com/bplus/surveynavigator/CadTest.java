@@ -82,8 +82,10 @@ public class CadTest {
     @Test public void dxfCircleAndArc() {
         String d = "0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n8\nC\n10\n100\n20\n200\n40\n10\n0\nARC\n8\nA\n10\n0\n20\n0\n40\n5\n50\n0\n51\n90\n0\nTEXT\n8\nT\n10\n5\n20\n5\n40\n2\n1\nHello\n0\nENDSEC\n0\nEOF\n";
         Importer.Result r = Importer.parseDxf(d);
-        assertEquals(2, r.lines.size()); assertTrue(r.lines.get(0).closed); assertEquals(64, r.lines.get(0).pts.size());
-        double[] last = r.lines.get(1).pts.get(r.lines.get(1).pts.size() - 1); assertEquals(0, last[0], 1e-6); assertEquals(5, last[1], 1e-6);
+        assertEquals(2, r.lines.size());
+        assertTrue(r.lines.get(0).closed); assertEquals("C", r.lines.get(0).kind); assertEquals(10, r.lines.get(0).param, 1e-9);   // native circle (1.0.11)
+        assertEquals("A", r.lines.get(1).kind); assertEquals(3, r.lines.get(1).pts.size());                                     // native arc: start, on-arc, end
+        double[] last = r.lines.get(1).pts.get(2); assertEquals(0, last[0], 1e-6); assertEquals(5, last[1], 1e-6);
         assertEquals(1, r.texts.size()); assertEquals("Hello", r.texts.get(0).text);
     }
     @Test public void dwgSpecShape() {

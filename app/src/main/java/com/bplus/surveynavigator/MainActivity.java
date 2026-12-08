@@ -545,6 +545,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             tp.setTextSize(30); tp.setColor(Color.BLACK); tp.setFakeBoldText(true);
             halo.setStyle(Paint.Style.STROKE); halo.setStrokeWidth(7); halo.setColor(Color.WHITE); halo.setTextSize(30); halo.setFakeBoldText(true);
         }
+        private GeoPoint pts0(Store.SLine l) { double[] ll = Crs.fromKey(l.crs).toLatLon(l.pts.get(0)[0], l.pts.get(0)[1]); return new GeoPoint(ll[0], ll[1]); }
         void rebuild() {
             pts.clear(); lines.clear(); closed.clear();
             for (Store.SPoint p : store.points) { double[] ll = p.latLon(); pts.add(new GeoPoint(ll[0], ll[1])); }
@@ -560,7 +561,33 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             for (int i = 0; i < lines.size(); i++) {
                 if (store.hidden.contains(store.lines.get(i).layer == null ? "" : store.lines.get(i).layer)) continue;
                 lp.setColor(Aci.lineColor(store.lines.get(i), ui.dark));   /* stored color, else closed red / open green, same as the CAD export (ACI 1 / ACI 3) */
+                Store.SLine sl = store.lines.get(i);
+                if (sl.isCircle() && !sl.pts.isEmpty()) {   // circle: anchor is its center, param the radius
+                    pr.toPixels(pts0(sl), tmp); c.drawCircle(tmp.x, tmp.y, pr.metersToPixels((float) sl.param), lp); continue;
+                }
                 List<GeoPoint> g = lines.get(i); Path path = new Path(); boolean first = true;
+                if (sl.isArc() && g.size() >= 3) {   // three-point arc through start / on-arc / end
+                    Point pa = new Point(), pm = new Point(), pb = new Point();
+                    pr.toPixels(g.get(0), pa); pr.toPixels(g.get(1), pm); pr.toPixels(g.get(2), pb);
+                    double[] cc = DrawGeo.circle3(pa.x, pa.y, pm.x, pm.y, pb.x, pb.y);
+                    if (cc != null) {
+                        float rr = (float) cc[2]; RectF ov = new RectF((float) cc[0] - rr, (float) cc[1] - rr, (float) cc[0] + rr, (float) cc[1] + rr);
+                        double a0 = -Math.toDegrees(Math.atan2(pa.y - cc[1], pa.x - cc[0]));
+                        double am = -Math.toDegrees(Math.atan2(pm.y - cc[1], pm.x - cc[0]));
+                        double a2 = -Math.toDegrees(Math.atan2(pb.y - cc[1], pb.x - cc[0]));
+                        double sweep = ((a2 - a0) % 360 + 360) % 360, mid = ((am - a0) % 360 + 360) % 360;
+                        if (mid > sweep) sweep -= 360;
+                        c.drawArc(ov, (float) a0, (float) sweep, false, lp); continue;
+                    }
+                }
+                if (sl.isCloud() && g.size() >= 2) {   // revision cloud: bulged arcs between the boundary vertices
+                    int n = g.size(); Point p0 = new Point(), p1 = new Point();
+                    for (int k = 0; k < n; k++) {
+                        pr.toPixels(g.get(k), p0); pr.toPixels(g.get((k + 1) % n), p1);
+                        List<double[]> seg = DrawGeo.bulgeSeg(p0.x, p0.y, p1.x, p1.y, sl.param != 0 ? sl.param : DrawGeo.CLOUD_BULGE, 6);
+                        for (double[] q : seg) { if (first) { path.moveTo((float) q[0], (float) q[1]); first = false; } else path.lineTo((float) q[0], (float) q[1]); } }
+                    path.close(); c.drawPath(path, lp); continue;
+                }
                 for (GeoPoint q : g) { pr.toPixels(q, tmp); if (first) { path.moveTo(tmp.x, tmp.y); first = false; } else path.lineTo(tmp.x, tmp.y); }
                 if (closed.get(i)) path.close();
                 c.drawPath(path, lp);
@@ -578,18 +605,41 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 pp.setColor(Color.WHITE); c.drawCircle(tmp2.x, tmp2.y, 16, pp);
                 pp.setColor(0xFF1971C2); c.drawCircle(tmp2.x, tmp2.y, 11, pp);
             }
+            final List<RectF> placed = new ArrayList<>();   // label boxes already on screen (declutter)
             for (int i = 0; i < pts.size(); i++) {
                 if (store.hidden.contains(ptLayer(store.points.get(i)))) continue;
                 pr.toPixels(pts.get(i), tmp);
                 boolean sel = i == selected;
                 pp.setStyle(Paint.Style.FILL); pp.setColor(Color.WHITE); c.drawCircle(tmp.x, tmp.y, sel ? 17 : 13, pp);
                 pp.setColor(sel ? 0xFFD9480F : (store.points.get(i).reached ? 0xFF2F9E44 : 0xFF14532D)); c.drawCircle(tmp.x, tmp.y, sel ? 12 : 9, pp);
-                if (showNames || sel) {
-                    Store.SPoint sp = store.points.get(i);
-                    if (MapLabels.vertical(store.prefs)) { List<String> parts = MapLabels.parts(sp, store.prefs);
-                        for (int k = 0; k < parts.size(); k++) { float ly = tmp.y - 12 - (parts.size() - 1 - k) * 34; c.drawText(parts.get(k), tmp.x + 20, ly, halo); c.drawText(parts.get(k), tmp.x + 20, ly, tp); } }
-                    else { String n = MapLabels.horizontal(sp, store.prefs); c.drawText(n, tmp.x + 20, tmp.y - 12, halo); c.drawText(n, tmp.x + 20, tmp.y - 12, tp); }
-                }
+                if (sel) pointLabel(c, i, tmp.x, tmp.y, placed, true);   // the selected point always keeps its label
+            }
+            if (showNames) for (int i = 0; i < pts.size(); i++) {
+                if (i == selected || store.hidden.contains(ptLayer(store.points.get(i)))) continue;
+                pr.toPixels(pts.get(i), tmp);
+                pointLabel(c, i, tmp.x, tmp.y, placed, false);
+            }
+        }
+        /** Point name label with declutter: tries above-right, below-right, above-left, below-left; hides when every slot
+            overlaps an already drawn label. force (the selected point) draws the first slot regardless. */
+        void pointLabel(Canvas c, int i, float x, float y, List<RectF> placed, boolean force) {
+            Store.SPoint sp = store.points.get(i);
+            List<String> parts = MapLabels.vertical(store.prefs) ? MapLabels.parts(sp, store.prefs) : null;
+            String one = parts == null ? MapLabels.horizontal(sp, store.prefs) : null;
+            int lines = parts != null ? parts.size() : 1;
+            float w = 0;
+            if (parts != null) for (String q : parts) w = Math.max(w, tp.measureText(q)); else w = tp.measureText(one);
+            // candidate slots: {text-start x, topmost baseline}: above-right, below-right, above-left, below-left
+            float topAbove = y - 12 - (lines - 1) * 34, topBelow = y + 40;
+            float[][] slots = {{x + 20, topAbove}, {x + 20, topBelow}, {x - 20 - w, topAbove}, {x - 20 - w, topBelow}};
+            for (int k = 0; k < slots.length; k++) {
+                RectF r = new RectF(slots[k][0] - 6, slots[k][1] - 34, slots[k][0] + w + 6, slots[k][1] + (lines - 1) * 34 + 12);
+                boolean hit = false;
+                for (RectF q : placed) if (RectF.intersects(r, q)) { hit = true; break; }
+                if (hit && !(force && k == 0)) continue;
+                if (parts != null) for (int q = 0; q < parts.size(); q++) { float ly = slots[k][1] + q * 34; c.drawText(parts.get(q), slots[k][0], ly, halo); c.drawText(parts.get(q), slots[k][0], ly, tp); }
+                else { c.drawText(one, slots[k][0], slots[k][1], halo); c.drawText(one, slots[k][0], slots[k][1], tp); }
+                placed.add(r); return;
             }
         }
         @Override public boolean onSingleTapConfirmed(MotionEvent e, MapView mv) {
@@ -1091,16 +1141,23 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             body.addView(ui.label(ui.t("Format", "الصيغة"), 12, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 0));
             LinearLayout f = ui.hbox();
             final String[] fm = {"DXF", "DWG"};
-            for (int i = 0; i < 2; i++) { final String v2 = fm[i].toLowerCase(); f.addView(chipView(fm[i], c.format.equals(v2), v -> { c.format = v2; draw[0].run(); })); }
+            for (int i = 0; i < 2; i++) { final String v2 = fm[i].toLowerCase(); f.addView(chipView(fm[i], c.format.equals(v2), v -> { c.format = v2; if (c.ver < 0) c.ver = 0; draw[0].run(); })); }
             body.addView(f);
             body.addView(ui.label(ui.t("CAD version", "إصدار أوتوكاد"), 12, ui.sub, false));
             LinearLayout vs = ui.hbox();
-            final String[] vn = {"2018", "2010", "2000"}; final int[] vv = {2, 1, 0};
-            for (int i = 0; i < 3; i++) { final int k = i; vs.addView(chipView(vn[i], c.ver == vv[k], v -> { c.ver = vv[k]; draw[0].run(); })); }
+            if (c.format.equals("dxf")) {
+                final String[] vn = {"2000", "R12"}; final int[] vv = {0, -1};
+                for (int i = 0; i < 2; i++) { final int k = i; vs.addView(chipView(vn[i], c.ver == vv[k], v -> { c.ver = vv[k]; draw[0].run(); })); }
+            } else {
+                final String[] vn = {"2018", "2010", "2000"}; final int[] vv = {2, 1, 0};
+                for (int i = 0; i < 3; i++) { final int k = i; vs.addView(chipView(vn[i], c.ver == vv[k], v -> { c.ver = vv[k]; draw[0].run(); })); }
+            }
             body.addView(vs);
             body.addView(ui.label(c.format.equals("dwg")
                     ? ui.t("2000 opens in DWG FastView. 2010 and 2018 are experimental, not tested in AutoCAD.", "2000 يُفتح في DWG FastView. إصدارا 2010 و2018 تجريبيان ولم يُختبرا في أوتوكاد.")
-                    : ui.t("Versioned DXF; not yet tested in AutoCAD.", "بالإصدار المختار من DXF؛ لم يُختبر في أوتوكاد بعد."), 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 8));
+                    : (c.ver == -1
+                        ? ui.t("R12 (AC1009): the widest compatibility, colors as nearest ACI only.", "R12 (AC1009): أوسع توافق، الألوان بأقرب رقم ACI فقط.")
+                        : ui.t("2000 (AC1018): exact 24-bit colors. Opens in AutoCAD 2000 and newer.", "2000 (AC1018): ألوان 24-بت الدقيقة. يُفتح في أوتوكاد 2000 وأحدث.")), 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 8));
             body.addView(valueRow(ui.t("Coordinate system", "نظام الإحداثيات"), c.crs.label, v -> crsSheet(ui.t("Save coordinates in system", "حفظ الإحداثيات بنظام"), c.crs.key, cc -> { c.crs = cc; draw[0].run(); })));
             body.addView(switchRow(ui.t("Export points", "تصدير النقاط"), ui.t("Points and their name labels", "النقاط مع أسمائها"), c.withPoints, () -> { c.withPoints = !c.withPoints; draw[0].run(); }));
             if (c.withPoints) {
@@ -1142,6 +1199,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         }
         if (pendingExport != null) { pendingName = fname; newFileDialog(); return; }
         final boolean dxf = c.format.equals("dxf");
+        if (dxf) {   // Java writers: AC1018 (exact 24-bit color, default) or R12 (ACI only)
+            pendingExport = c.ver == -1 ? Exporter.dxf(store.points, store.lines, store.texts, c.crs, c.withPoints, c.withLines, c.pdmode, c.pdsize)
+                                        : Exporter.dxf2000(store.points, store.lines, store.texts, c.crs, c.withPoints, c.withLines, c.pdmode, c.pdsize);
+            pendingMime = "application/dxf"; pendingName = fname;
+            if (canReplace()) exportSheet(); else newFileDialog();
+            return;
+        }
         if (DwgNative.available()) {
             final byte[] spec;
             try { spec = Exporter.dwgSpec(store.points, store.lines, store.texts, c.crs, c.withPoints, c.withLines).getBytes("UTF-8"); }
@@ -1168,11 +1232,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             }).start();
             return;
         }
-        if (!dxf) { toast(ui.t("DWG export is not available on this phone type. Use DXF.", "تصدير DWG غير متاح على هذا النوع من الهواتف. استخدم DXF.")); return; }
-        // DXF fallback without the native library: the built-in R12 writer
-        pendingExport = Exporter.dxf(store.points, store.lines, store.texts, c.crs, c.withPoints, c.withLines, c.pdmode, c.pdsize);
-        pendingMime = "application/dxf"; pendingName = fname;
-        if (canReplace()) exportSheet(); else newFileDialog();
+        toast(ui.t("DWG export is not available on this phone type. Use DXF.", "تصدير DWG غير متاح على هذا النوع من الهواتف. استخدم DXF."));
     }
 
     private String pendingName;
@@ -1672,9 +1732,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             if (Double.isNaN(ll[0]) || Double.isNaN(ll[1]) || Math.abs(ll[0]) > 90) { bad++; continue; }
             store.points.add(s); np++;
         }
+        if (!r.layouts.isEmpty()) {
+            store.layouts.clear();
+            for (Importer.Layout lo : r.layouts) { Store.SLayout sl = new Store.SLayout(); sl.name = lo.name; sl.paperW = lo.paperW; sl.paperH = lo.paperH; sl.paperName = lo.paperName == null ? "" : lo.paperName; store.layouts.add(sl); }
+        }
         for (Importer.Line l : r.lines) {
             if (layers != null && !layers.contains(l.layer)) continue;
-            Store.SLine s = new Store.SLine(); s.crs = crs.key; s.layer = l.layer; s.closed = l.closed; s.pts = l.pts; s.color = l.color; s.colorRgb = l.colorRgb;
+            Store.SLine s = new Store.SLine(); s.crs = crs.key; s.layer = l.layer; s.closed = l.closed; s.pts = l.pts; s.color = l.color; s.colorRgb = l.colorRgb; s.kind = l.kind == null ? "" : l.kind; s.param = l.param;
             double[] ll = crs.toLatLon(l.pts.get(0)[0], l.pts.get(0)[1]);
             if (Double.isNaN(ll[0]) || Math.abs(ll[0]) > 90) { bad++; continue; }
             store.lines.add(s); nl++;
@@ -1782,7 +1846,67 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         c.addView(toolRow("trav", ui.t("Traverse adjustment", "تصحيح الترافيرس"), ui.t("Close the loop and spread the error", "قفل الترافيرس وتوزيع الخطأ"), true, v -> new TraverseUi(this).open()));
         c.addView(ui.divider());
         c.addView(toolRow("swap", ui.t("Coordinate conversion", "تحويل الاحداثيات"), ui.t("Convert points between two systems", "تحويل النقاط بين نظامين"), true, v -> new ConvertUi(this).open()));
+        c.addView(ui.divider());
+        c.addView(toolRow("magnet", ui.t("Snap settings", "إعدادات الالتقاط"), ui.t("Choose which targets the snap catches", "اختر ما يلتقطه المغناطيس"), true, v -> { if (cad != null) cad.snapSheet(); }));
+        c.addView(ui.divider());
+        c.addView(toolRow("print", ui.t("Layouts and PDF print", "المخططات والطباعة PDF"), ui.t("Layouts of the imported drawing, print the map to PDF", "مخططات الرسم المستورد، وطباعة الخريطة PDF"), true, v -> layoutsSheet()));
         return root;
+    }
+
+    /** Layouts of the imported CAD file plus PDF print of the drawing. */
+    private void layoutsSheet() {
+        final LinearLayout b = ui.vbox(); final Dialog[] h = new Dialog[1];
+        final int[] paper = {0}; final int[] scale = {0};   // scale index into SCALES, 0 = fit
+        final int[] SCALES = {0, 500, 1000, 2000, 5000};
+        final Runnable[] draw = new Runnable[1];
+        draw[0] = () -> {
+            b.removeAllViews();
+            b.addView(ui.label(ui.t("Layouts", "المخططات"), 15, ui.text, true), ui.lp(-1, -2, 0, 2, 0, 4));
+            LinearLayout model = ui.hbox(); model.setGravity(Gravity.CENTER_VERTICAL); model.setPadding(0, ui.dp(6), 0, ui.dp(6));
+            model.addView(icon("cad", 22, ui.sub));
+            TextView mt = ui.label(ui.t("Model (drawing)", "Model"), 14, ui.text, false);   // Model is the real AutoCAD tab name
+            mt.setPaddingRelative(ui.dp(12), 0, 0, 0); model.addView(mt);
+            b.addView(model);
+            if (store.layouts.isEmpty())
+                b.addView(ui.label(ui.t("No paper-space layouts in the imported file.", "لا توجد مخططات في الملف المستورد."), 12, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 6));
+            for (Store.SLayout lo : store.layouts) {
+                LinearLayout r = ui.hbox(); r.setGravity(Gravity.CENTER_VERTICAL); r.setPadding(0, ui.dp(6), 0, ui.dp(6));
+                r.addView(icon("print", 22, ui.sub));
+                String size = lo.paperW > 0 && lo.paperH > 0 ? String.format(java.util.Locale.US, "%.0f x %.0f mm", lo.paperW, lo.paperH)
+                        : (lo.paperName == null || lo.paperName.isEmpty() ? "" : lo.paperName.replace('_', ' '));
+                LinearLayout col2 = ui.vbox(); col2.setPaddingRelative(ui.dp(12), 0, 0, 0);
+                col2.addView(ui.label(lo.name, 14, ui.text, false));
+                if (!size.isEmpty()) col2.addView(ui.label(size, 11, ui.sub, false));
+                r.addView(col2, new LinearLayout.LayoutParams(0, -2, 1f));
+                b.addView(r);
+            }
+            b.addView(ui.divider());
+            b.addView(ui.label(ui.t("Print the drawing to PDF", "طباعة الرسم إلى PDF"), 15, ui.text, true), ui.lp(-1, -2, 0, 6, 0, 4));
+            b.addView(ui.label(ui.t("Paper", "الورق"), 12, ui.sub, false));
+            LinearLayout pr = ui.hbox();
+            String[] pn = {"A4", "A3", ui.t("A4 portrait", "A4 عمودي"), "A2"};
+            for (int i = 0; i < pn.length; i++) { final int k = i; pr.addView(chipView(pn[i], paper[0] == k, v -> { paper[0] = k; draw[0].run(); })); }
+            android.widget.HorizontalScrollView ps = new android.widget.HorizontalScrollView(this); ps.setHorizontalScrollBarEnabled(false); ps.addView(pr);
+            b.addView(ps);
+            b.addView(ui.label(ui.t("Scale", "المقياس"), 12, ui.sub, false), ui.lp(-1, -2, 0, 6, 0, 0));
+            LinearLayout sr = ui.hbox();
+            String[] sn = {ui.t("Fit", "ملاءمة"), "1:500", "1:1000", "1:2000", "1:5000"};
+            for (int i = 0; i < sn.length; i++) { final int k = i; sr.addView(chipView(sn[i], scale[0] == k, v -> { scale[0] = k; draw[0].run(); })); }
+            android.widget.HorizontalScrollView ss = new android.widget.HorizontalScrollView(this); ss.setHorizontalScrollBarEnabled(false); ss.addView(sr);
+            b.addView(ss);
+            b.addView(ui.label(ui.t("One page, the whole drawing extent. Arabic texts are not embedded yet and are left out.", "صفحة واحدة بحدود الرسم كاملة. النصوص العربية غير مضمّنة بعد وتُترك."), 11, ui.sub, false), ui.lp(-1, -2, 0, 6, 0, 6));
+            Button go = ui.button(ui.t("Create PDF", "إنشاء PDF"), true);
+            go.setOnClickListener(v -> {
+                h[0].dismiss();
+                byte[] pdf = PrintPdf.build(store.points, store.lines, store.texts, Crs.fromKey(store.crsKey()),
+                        PrintPdf.PAPERS[paper[0]][0], PrintPdf.PAPERS[paper[0]][1], SCALES[scale[0]], store.projectName());
+                saveBytes(pdf, "application/pdf", exportBaseName() + ".pdf");
+            });
+            b.addView(go, ui.lp(-1, ui.dp(50), 0, 8, 0, 0));
+            b.addView(textButton(ui.t("Cancel", "إلغاء"), v -> h[0].dismiss()), new LinearLayout.LayoutParams(-1, -2));
+        };
+        draw[0].run();
+        h[0] = sheet(ui.t("Layouts and PDF print", "المخططات والطباعة PDF"), null, b, null, null);
     }
 
     private View toolRow(String ic, String titleText, String sub, boolean isNew, View.OnClickListener l) {

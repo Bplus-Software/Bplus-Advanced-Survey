@@ -19,6 +19,13 @@ public final class Store {
         public String crs, layer; public boolean closed; public List<double[]> pts = new ArrayList<>();
         public int color;    // ACI 1-255, 0 = Auto (areas red / lines green)
         public int colorRgb; // 0xRRGGBB true color, 0 = none
+        /** "" plain polyline; "C" circle (pts[0] center, param radius); "A" arc (3 points: start, on-arc, end); "R" revision cloud (boundary vertices, param bulge). */
+        public String kind = "";
+        public double param;
+        public boolean isCircle() { return "C".equals(kind); }
+        public boolean isArc() { return "A".equals(kind); }
+        public boolean isCloud() { return "R".equals(kind); }
+        public boolean isPlain() { return kind == null || kind.isEmpty(); }
     }
 
     public static final class SText {
@@ -26,6 +33,11 @@ public final class Store {
         public int color;    // ACI 1-255, 0 = Auto
         public int colorRgb; // 0xRRGGBB true color, 0 = none
         public double[] latLon() { return Crs.fromKey(crs).toLatLon(e, n); }
+    }
+
+    /** Paper-space layout remembered from the imported CAD file (paper size in mm). */
+    public static final class SLayout {
+        public String name; public double paperW, paperH; public String paperName = "";
     }
 
     /** Project summary shown in the projects list. */
@@ -36,6 +48,8 @@ public final class Store {
     public final List<SPoint> points = new ArrayList<>();
     public final List<SLine> lines = new ArrayList<>();
     public final List<SText> texts = new ArrayList<>();
+    /** Layouts of the CAD file this project was imported from (view/print info only). */
+    public final List<SLayout> layouts = new ArrayList<>();
     /** Layers the user switched off (kept per project). */
     public final java.util.Set<String> hidden = new java.util.HashSet<>();
     /** Imported DXF this project came from, if the system lets us write back to it. */
@@ -148,7 +162,12 @@ public final class Store {
 
     /** Fills the in-memory project from JSON. */
     private void apply(JSONObject o) {
-        points.clear(); lines.clear(); texts.clear(); hidden.clear(); srcUri = o.optString("srcUri", ""); srcName = o.optString("srcName", "");
+        points.clear(); lines.clear(); texts.clear(); layouts.clear(); hidden.clear(); srcUri = o.optString("srcUri", ""); srcName = o.optString("srcName", "");
+        try {
+            JSONArray ya = o.optJSONArray("layouts");
+            for (int i = 0; ya != null && i < ya.length(); i++) { JSONObject j = ya.getJSONObject(i); SLayout lo = new SLayout();
+                lo.name = j.optString("n"); lo.paperW = j.optDouble("w", 0); lo.paperH = j.optDouble("h", 0); lo.paperName = j.optString("p", ""); layouts.add(lo); }
+        } catch (Exception ignored) { }
         try {
             JSONArray pa = o.optJSONArray("points");
             for (int i = 0; pa != null && i < pa.length(); i++) {
@@ -162,6 +181,7 @@ public final class Store {
                 JSONObject j = la.getJSONObject(i); SLine l = new SLine();
                 l.crs = j.optString("crs", "GEO"); l.layer = j.optString("layer"); l.closed = j.optBoolean("closed");
                 l.color = j.optInt("c", 0); l.colorRgb = j.optInt("crgb", 0);
+                l.kind = j.optString("k", ""); l.param = j.optDouble("pr", 0);
                 JSONArray q = j.getJSONArray("p");
                 for (int k = 0; k < q.length(); k++) { JSONArray xy = q.getJSONArray(k); l.pts.add(xy.length() > 2 ? new double[]{xy.getDouble(0), xy.getDouble(1), xy.getDouble(2)} : new double[]{xy.getDouble(0), xy.getDouble(1)}); }
                 lines.add(l);
@@ -192,13 +212,16 @@ public final class Store {
             for (double[] d : l.pts) q.put(d.length > 2 ? new JSONArray().put(d[0]).put(d[1]).put(d[2]) : new JSONArray().put(d[0]).put(d[1]));
             j.put("crs", l.crs).put("layer", l.layer).put("closed", l.closed).put("p", q);
             if (l.color != 0) j.put("c", l.color); if (l.colorRgb != 0) j.put("crgb", l.colorRgb);
+            if (!l.isPlain()) { j.put("k", l.kind); if (l.param != 0) j.put("pr", l.param); }
             la.put(j);
         }
         JSONArray ta = new JSONArray();
         for (SText t : texts) { JSONObject j = new JSONObject().put("crs", t.crs).put("layer", t.layer == null ? "" : t.layer).put("text", t.text).put("e", t.e).put("n", t.n).put("h", t.h);
             if (t.color != 0) j.put("c", t.color); if (t.colorRgb != 0) j.put("crgb", t.colorRgb); ta.put(j); }
+        JSONArray ya = new JSONArray();
+        for (SLayout lo : layouts) { try { ya.put(new JSONObject().put("n", lo.name).put("w", lo.paperW).put("h", lo.paperH).put("p", lo.paperName == null ? "" : lo.paperName)); } catch (Exception ignored) { } }
         JSONArray ha = new JSONArray(); for (String h : hidden) ha.put(h);
-        o.put("name", cur.name).put("crs", cur.crs).put("modified", cur.modified).put("points", pa).put("lines", la).put("texts", ta).put("hidden", ha).put("srcUri", srcUri).put("srcName", srcName);
+        o.put("name", cur.name).put("crs", cur.crs).put("modified", cur.modified).put("points", pa).put("lines", la).put("texts", ta).put("hidden", ha).put("srcUri", srcUri).put("srcName", srcName).put("layouts", ya);
         return o;
     }
 

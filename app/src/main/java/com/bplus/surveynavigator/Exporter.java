@@ -1,6 +1,7 @@
 // Survey Navigator - GPLv3-or-later. See LICENSE.
 package com.bplus.surveynavigator;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -130,10 +131,38 @@ public final class Exporter {
         if (withLines) {
             for (Store.SLine l : lines) {
                 Crs c = Crs.fromKey(l.crs); int col = l.color != 0 ? l.color : (l.colorRgb != 0 ? Aci.nearest(l.colorRgb) : (l.closed ? 1 : 3));
-                sb.append("0\nPOLYLINE\n8\n").append(l.layer == null || l.layer.isEmpty() ? "LINES" : l.layer).append("\n62\n").append(col).append("\n66\n1\n70\n").append(l.closed ? 1 : 0).append('\n');
-                for (double[] d : l.pts) {
+                String lay = l.layer == null || l.layer.isEmpty() ? "LINES" : l.layer;
+                if (l.isCircle() && !l.pts.isEmpty()) {   // CIRCLE and ARC are native R12 entities
+                    double[] ll = c.toLatLon(l.pts.get(0)[0], l.pts.get(0)[1]); double[] en = target.fromLatLon(ll[0], ll[1]);
+                    sb.append("0\nCIRCLE\n8\n").append(lay).append("\n62\n").append(col).append("\n10\n").append(num(en[0], g)).append("\n20\n").append(num(en[1], g)).append("\n30\n0\n40\n").append(num(l.param, g)).append('\n');
+                    continue;
+                }
+                if (l.isArc() && l.pts.size() >= 3) {
+                    double[] ll = c.toLatLon(l.pts.get(0)[0], l.pts.get(0)[1]); double[] en = target.fromLatLon(ll[0], ll[1]);
+                    double[] mm = c.toLatLon(l.pts.get(1)[0], l.pts.get(1)[1]); double[] enm = target.fromLatLon(mm[0], mm[1]);
+                    double[] bb = c.toLatLon(l.pts.get(2)[0], l.pts.get(2)[1]); double[] enb = target.fromLatLon(bb[0], bb[1]);
+                    double[] ag = DrawGeo.arc3(en[0], en[1], enm[0], enm[1], enb[0], enb[1]);
+                    if (ag == null) continue;
+                    sb.append("0\nARC\n8\n").append(lay).append("\n62\n").append(col).append("\n10\n").append(num(ag[0], g)).append("\n20\n").append(num(ag[1], g)).append("\n30\n0\n40\n").append(num(ag[2], g))
+                      .append("\n50\n").append(String.format(Locale.US, "%.6f", ag[3])).append("\n51\n").append(String.format(Locale.US, "%.6f", ag[4])).append('\n');
+                    continue;
+                }
+                List<double[]> wpts = l.pts;
+                if (l.isCloud()) {   // R12 has no bulges: tessellate the cloud arcs
+                    wpts = new ArrayList<>();
+                    Crs cc = Crs.fromKey(l.crs); List<double[]> xy = new ArrayList<>();
+                    for (double[] d : l.pts) { double[] ll = cc.toLatLon(d[0], d[1]); double[] en = target.fromLatLon(ll[0], ll[1]); xy.add(en); }
+                    for (double[] en : DrawGeo.cloudTessellate(xy, l.param != 0 ? l.param : DrawGeo.CLOUD_BULGE)) wpts.add(en);
+                    // wpts are already in target coordinates; write with raw numbers below
+                    sb.append("0\nPOLYLINE\n8\n").append(lay).append("\n62\n").append(col).append("\n66\n1\n70\n1\n");
+                    for (double[] en : wpts) sb.append("0\nVERTEX\n8\n").append(lay).append("\n62\n").append(col).append("\n10\n").append(num(en[0], g)).append("\n20\n").append(num(en[1], g)).append("\n30\n0\n");
+                    sb.append("0\nSEQEND\n");
+                    continue;
+                }
+                sb.append("0\nPOLYLINE\n8\n").append(lay).append("\n62\n").append(col).append("\n66\n1\n70\n").append(l.closed ? 1 : 0).append('\n');
+                for (double[] d : wpts) {
                     double[] ll = c.toLatLon(d[0], d[1]); double[] en = target.fromLatLon(ll[0], ll[1]);
-                    sb.append("0\nVERTEX\n8\n").append(l.layer == null || l.layer.isEmpty() ? "LINES" : l.layer).append("\n62\n").append(col).append("\n10\n").append(num(en[0], g)).append("\n20\n").append(num(en[1], g)).append("\n30\n").append(d.length > 2 ? String.format(Locale.US, "%.3f", d[2]) : "0").append("\n");
+                    sb.append("0\nVERTEX\n8\n").append(lay).append("\n62\n").append(col).append("\n10\n").append(num(en[0], g)).append("\n20\n").append(num(en[1], g)).append("\n30\n").append(d.length > 2 ? String.format(Locale.US, "%.3f", d[2]) : "0").append("\n");
                 }
                 sb.append("0\nSEQEND\n");
             }
@@ -142,6 +171,88 @@ public final class Exporter {
                 sb.append("0\nTEXT\n8\n").append(t.layer == null || t.layer.isEmpty() ? "TEXT" : t.layer);
                 int tcol = t.color != 0 ? t.color : (t.colorRgb != 0 ? Aci.nearest(t.colorRgb) : 0);
                 if (tcol != 0) sb.append("\n62\n").append(tcol);
+                sb.append("\n10\n").append(num(en[0], g)).append("\n20\n").append(num(en[1], g)).append("\n30\n0\n40\n")
+                  .append(String.format(Locale.US, g ? "%.6f" : "%.2f", t.h > 0 ? t.h : h)).append("\n1\n").append(t.text.replace('\n', ' ')).append('\n');
+            }
+        }
+        sb.append("0\nENDSEC\n0\nEOF\n");
+        return sb.toString();
+    }
+
+    /** "62 nearest ACI" plus, for AC1018, "420 exact 24-bit color" (AutoCAD prefers 420 when both exist). */
+    private static void col(StringBuilder sb, int aci, int rgb) {
+        if (aci != 0) sb.append("\n62\n").append(aci);
+        if (rgb != 0) { if (aci == 0) sb.append("\n62\n").append(Aci.nearest(rgb)); sb.append("\n420\n").append(rgb & 0xFFFFFF); }
+    }
+
+    /** AC1018 (AutoCAD 2000) DXF with exact 24-bit true color (group 420) next to the nearest ACI (group 62).
+        R12 readers cannot open it; use dxf(...) for that. Tables section declares the used layers. */
+    public static String dxf2000(List<Store.SPoint> pts, List<Store.SLine> lines, List<Store.SText> texts, Crs target, boolean withPoints, boolean withLines, int pdmode, double pdsize) {
+        boolean g = target.geographic;
+        double h = g ? 0.00002 : 1.0, off = g ? 0.00001 : 0.5;
+        StringBuilder sb = new StringBuilder("0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1018\n9\n$INSUNITS\n70\n6\n");
+        if (pdmode >= 0) sb.append("9\n$PDMODE\n70\n").append(pdmode).append("\n9\n$PDSIZE\n40\n").append(pdsize).append('\n');
+        sb.append("0\nENDSEC\n0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n70\n");
+        java.util.LinkedHashSet<String> lrs = new java.util.LinkedHashSet<>();
+        if (withPoints) { lrs.add("POINTS"); lrs.add("NAMES"); }
+        if (withLines) lrs.add("LINES");
+        for (Store.SPoint p2 : pts) if (p2.layer != null && !p2.layer.isEmpty()) lrs.add(p2.layer);
+        if (withLines) for (Store.SLine l : lines) if (l.layer != null && !l.layer.isEmpty()) lrs.add(l.layer);
+        if (withLines) for (Store.SText t2 : texts) if (t2.layer != null && !t2.layer.isEmpty()) lrs.add(t2.layer);
+        sb.append(lrs.size()).append('\n');
+        for (String nm : lrs) sb.append("0\nLAYER\n2\n").append(nm.replace('\n', ' ')).append("\n70\n0\n62\n7\n6\nCONTINUOUS\n");
+        sb.append("0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n");
+        if (withPoints) for (Store.SPoint p : pts) {
+            double[] ll = p.latLon(); double[] en = target.fromLatLon(ll[0], ll[1]);
+            sb.append("0\nPOINT\n8\n").append(p.layer == null || p.layer.isEmpty() ? "POINTS" : p.layer).append("\n10\n").append(num(en[0], g)).append("\n20\n").append(num(en[1], g)).append("\n30\n").append(String.format(Locale.US, "%.3f", p.z)).append('\n');
+            sb.append("0\nTEXT\n8\nNAMES\n10\n").append(num(en[0] + off, g)).append("\n20\n").append(num(en[1] + off, g)).append("\n30\n0\n40\n").append(String.format(Locale.US, g ? "%.6f" : "%.2f", h))
+              .append("\n1\n").append(p.name.replace('\n', ' ')).append('\n');
+        }
+        if (withLines) {
+            for (Store.SLine l : lines) {
+                Crs c = Crs.fromKey(l.crs);
+                String lay = l.layer == null || l.layer.isEmpty() ? "LINES" : l.layer;
+                int aci = l.color != 0 ? l.color : (l.colorRgb != 0 ? Aci.nearest(l.colorRgb) : (l.closed ? 1 : 3));
+                int rgb = l.colorRgb;
+                if (l.isCircle() && !l.pts.isEmpty()) {
+                    double[] ll = c.toLatLon(l.pts.get(0)[0], l.pts.get(0)[1]); double[] en = target.fromLatLon(ll[0], ll[1]);
+                    sb.append("0\nCIRCLE\n8\n").append(lay); col(sb, aci, rgb);
+                    sb.append("\n10\n").append(num(en[0], g)).append("\n20\n").append(num(en[1], g)).append("\n30\n0\n40\n").append(num(l.param, g)).append('\n');
+                    continue;
+                }
+                if (l.isArc() && l.pts.size() >= 3) {
+                    double[] en = target.fromLatLon(c.toLatLon(l.pts.get(0)[0], l.pts.get(0)[1])[0], c.toLatLon(l.pts.get(0)[0], l.pts.get(0)[1])[1]);
+                    double[] mm = c.toLatLon(l.pts.get(1)[0], l.pts.get(1)[1]); double[] enm = target.fromLatLon(mm[0], mm[1]);
+                    double[] bb = c.toLatLon(l.pts.get(2)[0], l.pts.get(2)[1]); double[] enb = target.fromLatLon(bb[0], bb[1]);
+                    double[] ag = DrawGeo.arc3(en[0], en[1], enm[0], enm[1], enb[0], enb[1]);
+                    if (ag == null) continue;
+                    sb.append("0\nARC\n8\n").append(lay); col(sb, aci, rgb);
+                    sb.append("\n10\n").append(num(ag[0], g)).append("\n20\n").append(num(ag[1], g)).append("\n30\n0\n40\n").append(num(ag[2], g))
+                      .append("\n50\n").append(String.format(Locale.US, "%.6f", ag[3])).append("\n51\n").append(String.format(Locale.US, "%.6f", ag[4])).append('\n');
+                    continue;
+                }
+                if (l.isCloud()) {   // LWPOLYLINE with per-vertex bulges (AC1015+)
+                    sb.append("0\nLWPOLYLINE\n8\n").append(lay); col(sb, aci, rgb);
+                    sb.append("\n90\n").append(l.pts.size()).append("\n70\n1\n");
+                    double b = l.param != 0 ? l.param : DrawGeo.CLOUD_BULGE;
+                    for (double[] d : l.pts) {
+                        double[] ll = c.toLatLon(d[0], d[1]); double[] en = target.fromLatLon(ll[0], ll[1]);
+                        sb.append("10\n").append(num(en[0], g)).append("\n20\n").append(num(en[1], g)).append("\n42\n").append(String.format(Locale.US, "%.9f", b)).append('\n');
+                    }
+                    continue;
+                }
+                sb.append("0\nPOLYLINE\n8\n").append(lay); col(sb, aci, rgb); sb.append("\n66\n1\n70\n").append(l.closed ? 1 : 0).append('\n');
+                for (double[] d : l.pts) {
+                    double[] ll = c.toLatLon(d[0], d[1]); double[] en = target.fromLatLon(ll[0], ll[1]);
+                    sb.append("0\nVERTEX\n8\n").append(lay); col(sb, aci, rgb);
+                    sb.append("\n10\n").append(num(en[0], g)).append("\n20\n").append(num(en[1], g)).append("\n30\n").append(d.length > 2 ? String.format(Locale.US, "%.3f", d[2]) : "0").append("\n");
+                }
+                sb.append("0\nSEQEND\n");
+            }
+            for (Store.SText t : texts) {
+                double[] ll = t.latLon(); double[] en = target.fromLatLon(ll[0], ll[1]);
+                sb.append("0\nTEXT\n8\n").append(t.layer == null || t.layer.isEmpty() ? "TEXT" : t.layer);
+                col(sb, t.color != 0 ? t.color : 0, t.colorRgb);
                 sb.append("\n10\n").append(num(en[0], g)).append("\n20\n").append(num(en[1], g)).append("\n30\n0\n40\n")
                   .append(String.format(Locale.US, g ? "%.6f" : "%.2f", t.h > 0 ? t.h : h)).append("\n1\n").append(t.text.replace('\n', ' ')).append('\n');
             }
@@ -171,6 +282,32 @@ public final class Exporter {
         if (!withLines) return sb.toString();
         for (Store.SLine l : lines) {
             Crs c = Crs.fromKey(l.crs);
+            if (l.isCircle() && !l.pts.isEmpty()) {   // native CIRCLE record
+                double[] ll = c.toLatLon(l.pts.get(0)[0], l.pts.get(0)[1]); double[] en = target.fromLatLon(ll[0], ll[1]);
+                sb.append("C\t").append(tx(l.layer == null || l.layer.isEmpty() ? "LINES" : l.layer)).append('\t').append(dwgAci(l.color, l.colorRgb)).append("\t0\t")
+                  .append(num(en[0], g)).append('\t').append(num(en[1], g)).append('\t').append(num(l.param, g)).append('\n');
+                continue;
+            }
+            if (l.isArc() && l.pts.size() >= 3) {   // native ARC record (center, radius, CCW degrees)
+                double[] e1 = target.fromLatLon(c.toLatLon(l.pts.get(0)[0], l.pts.get(0)[1])[0], c.toLatLon(l.pts.get(0)[0], l.pts.get(0)[1])[1]);
+                double[] mm = c.toLatLon(l.pts.get(1)[0], l.pts.get(1)[1]); double[] em = target.fromLatLon(mm[0], mm[1]);
+                double[] bb = c.toLatLon(l.pts.get(2)[0], l.pts.get(2)[1]); double[] eb = target.fromLatLon(bb[0], bb[1]);
+                double[] ag = DrawGeo.arc3(e1[0], e1[1], em[0], em[1], eb[0], eb[1]);
+                if (ag == null) continue;
+                sb.append("A\t").append(tx(l.layer == null || l.layer.isEmpty() ? "LINES" : l.layer)).append('\t').append(dwgAci(l.color, l.colorRgb)).append("\t0\t")
+                  .append(num(ag[0], g)).append('\t').append(num(ag[1], g)).append('\t').append(num(ag[2], g)).append('\t')
+                  .append(String.format(Locale.US, "%.6f", ag[3])).append('\t').append(String.format(Locale.US, "%.6f", ag[4])).append('\n');
+                continue;
+            }
+            if (l.isCloud()) {   // DWG R2000 LWPOLYLINE bulges are unverified: tessellated polyline (honest degrade)
+                List<double[]> xy = new ArrayList<>();
+                for (double[] d : l.pts) { double[] ll = c.toLatLon(d[0], d[1]); double[] en = target.fromLatLon(ll[0], ll[1]); xy.add(en); }
+                List<double[]> tess = DrawGeo.cloudTessellate(xy, l.param != 0 ? l.param : DrawGeo.CLOUD_BULGE);
+                sb.append("W\t").append(tx(l.layer == null || l.layer.isEmpty() ? "LINES" : l.layer)).append('\t').append(dwgAci(l.color, l.colorRgb)).append("\t0\t1\t").append(tess.size());
+                for (double[] en : tess) sb.append('\t').append(num(en[0], g)).append('\t').append(num(en[1], g));
+                sb.append('\n');
+                continue;
+            }
             if (l.pts.size() < 2) continue;
             boolean anyZ = false;
             for (double[] d : l.pts) if (d.length >= 3) { anyZ = true; break; }

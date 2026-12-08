@@ -64,6 +64,27 @@ public final class DwgReader {
                         int[] cc = color(c[2], c[3], l.layer, layerColors); l.color = cc[0]; l.colorRgb = cc[1];
                         if (l.pts.size() >= 2) o.r.lines.add(l); else o.r.skipped++;
                         break; }
+                    case "C": {
+                        Importer.Line l = new Importer.Line(); l.layer = c[1]; l.closed = true; l.kind = "C"; l.param = Double.parseDouble(c[6]);
+                        l.pts.add(new double[]{Double.parseDouble(c[4]), Double.parseDouble(c[5])});
+                        int[] cc = color(c[2], c[3], l.layer, layerColors); l.color = cc[0]; l.colorRgb = cc[1];
+                        o.r.lines.add(l); break; }
+                    case "A": {   // center, radius, CCW degrees -> start / mid / end points
+                        double cx = Double.parseDouble(c[4]), cy = Double.parseDouble(c[5]), rr = Double.parseDouble(c[6]);
+                        double a0 = Double.parseDouble(c[7]), a1 = Double.parseDouble(c[8]); if (a1 <= a0) a1 += 360;
+                        Importer.Line l = new Importer.Line(); l.layer = c[1]; l.kind = "A";
+                        l.pts.add(new double[]{cx + rr * Math.cos(Math.toRadians(a0)), cy + rr * Math.sin(Math.toRadians(a0))});
+                        double am = Math.toRadians(a0 + (a1 - a0) / 2);
+                        l.pts.add(new double[]{cx + rr * Math.cos(am), cy + rr * Math.sin(am)});
+                        l.pts.add(new double[]{cx + rr * Math.cos(Math.toRadians(a1)), cy + rr * Math.sin(Math.toRadians(a1))});
+                        int[] cc = color(c[2], c[3], l.layer, layerColors); l.color = cc[0]; l.colorRgb = cc[1];
+                        o.r.lines.add(l); break; }
+                    case "G": {   // paper-space layout: name, paper width mm, paper height mm
+                        if (c.length >= 4 && !c[1].equalsIgnoreCase("Model")) {
+                            double w = 0, h = 0; try { w = Double.parseDouble(c[2].trim()); } catch (RuntimeException ignored) {}
+                            try { h = Double.parseDouble(c[3].trim()); } catch (RuntimeException ignored) {}
+                            o.r.layouts.add(new Importer.Layout(c[1], w, h)); }
+                        break; }
                     case "T": {
                         if (c.length < 8 || c[7].trim().isEmpty()) break;
                         Importer.Txt t = new Importer.Txt(); t.layer = c[1]; t.e = Double.parseDouble(c[4]); t.n = Double.parseDouble(c[5]); t.h = Double.parseDouble(c[6]); t.text = c[7].trim();

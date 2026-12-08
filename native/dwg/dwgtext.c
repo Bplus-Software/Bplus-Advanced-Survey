@@ -85,6 +85,13 @@ char *dwgtext(const char *path) {
     Dwg_Object_LAYER *ly = o->tio.object->tio.LAYER; if (!ly || !ly->name) continue;
     put(&B, "Y\t"); txt(&B, (const char *)ly->name); put(&B, "\t%d\t%u\n", ly->color.index, tc_rgb(&ly->color));
   }
+  for (BITCODE_BL i = 0; i < dwg.num_objects; i++) { // paper-space layouts: "G name paperWidthMm paperHeightMm"
+    Dwg_Object *o = &dwg.object[i];
+    if (o->supertype != DWG_SUPERTYPE_OBJECT || !o->tio.object || o->fixedtype != DWG_TYPE_LAYOUT) continue;
+    Dwg_Object_LAYOUT *lo = o->tio.object->tio.LAYOUT; if (!lo || !lo->layout_name) continue;
+    put(&B, "G\t"); txt(&B, (const char *)lo->layout_name);
+    put(&B, "\t%.1f\t%.1f\n", lo->plotsettings.paper_width, lo->plotsettings.paper_height);
+  }
   unsigned skipped = 0; Poly P = {0}; double poly2d_elev = 0;
   for (BITCODE_BL i = 0; i < dwg.num_objects; i++) {
     Dwg_Object *o = &dwg.object[i];
@@ -113,6 +120,10 @@ char *dwgtext(const char *path) {
       case DWG_TYPE_VERTEX_3D: { if (!P.active) break; Dwg_Entity_VERTEX_3D *v = o->tio.entity->tio.VERTEX_3D; if (!v) break;
         poly_add(&P, v->point.x, v->point.y, v->point.z, 1); break; }
       case DWG_TYPE_SEQEND: poly_flush(&B, &P); break;
+      case DWG_TYPE_CIRCLE: { Dwg_Entity_CIRCLE *e = o->tio.entity->tio.CIRCLE; if (!e) break;
+        put(&B, "C\t"); layer(&B, o); color(&B, o); put(&B, "\t%.6f\t%.6f\t%.6f\n", e->center.x, e->center.y, e->radius); break; }
+      case DWG_TYPE_ARC: { Dwg_Entity_ARC *e = o->tio.entity->tio.ARC; if (!e) break;
+        put(&B, "A\t"); layer(&B, o); color(&B, o); put(&B, "\t%.6f\t%.6f\t%.6f\t%.6f\t%.6f\n", e->center.x, e->center.y, e->radius, e->start_angle * 180.0 / 3.14159265358979323846, e->end_angle * 180.0 / 3.14159265358979323846); break; }
       case DWG_TYPE_TEXT: { Dwg_Entity_TEXT *t = o->tio.entity->tio.TEXT; if (!t || !t->text_value) break;
         put(&B, "T\t"); layer(&B, o); color(&B, o); put(&B, "\t%.6f\t%.6f\t%.6f\t", t->ins_pt.x, t->ins_pt.y, t->height); txt(&B, (const char *)t->text_value); put(&B, "\n"); break; }
       case DWG_TYPE_ATTRIB: { Dwg_Entity_ATTRIB *t = o->tio.entity->tio.ATTRIB; if (!t || !t->text_value) break;
