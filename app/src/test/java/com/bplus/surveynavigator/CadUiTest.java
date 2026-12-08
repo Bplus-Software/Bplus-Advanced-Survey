@@ -30,6 +30,7 @@ public class CadUiTest {
     private void layout(MainActivity a) { View v = a.getWindow().getDecorView(); v.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2280, View.MeasureSpec.EXACTLY)); v.layout(0, 0, 1080, 2280); }
     private void save(Bitmap b, String name) throws Exception { try (FileOutputStream o = new FileOutputStream(new File(dir, name + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, o); } }
     private void shot(MainActivity a, String name) throws Exception { layout(a); save(draw(a.getWindow().getDecorView()), name); }
+    private static void dialogDelete() { android.app.AlertDialog d = (android.app.AlertDialog) ShadowDialog.getLatestDialog(); d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick(); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); }   // dialog buttons dispatch through the main Handler
     private void shotDialog(MainActivity a, String name, boolean bottom) throws Exception {
         layout(a); Bitmap b = draw(a.getWindow().getDecorView()); Canvas c = new Canvas(b); c.drawColor(Color.argb(150, 0, 0, 0));
         Dialog d = ShadowDialog.getLatestDialog(); assertNotNull(d); View dv = d.getWindow().getDecorView();
@@ -83,7 +84,7 @@ public class CadUiTest {
         TextView ins = find(a.getWindow().getDecorView(), lang.equals("ar") ? "إدراج بعده" : "Insert after"); assertNotNull(ins);
         ins.performClick(); assertEquals(4, vl.pts.size());
         TextView delV = find(a.getWindow().getDecorView(), lang.equals("ar") ? "حذف" : "Delete"); assertNotNull(delV);
-        delV.performClick(); delV.performClick(); assertEquals(2, vl.pts.size()); delV.performClick(); assertEquals(2, vl.pts.size());
+        delV.performClick(); dialogDelete(); delV.performClick(); dialogDelete(); assertEquals(2, vl.pts.size()); delV.performClick(); assertEquals(2, vl.pts.size());   // third delete is blocked by the min-vertices guard
         TextView doneV = find(a.getWindow().getDecorView(), lang.equals("ar") ? "تم" : "Done"); assertNotNull(doneV);
         doneV.performClick(); assertEquals(CadUi.SELECT, a.cad.mode);
         // AREA

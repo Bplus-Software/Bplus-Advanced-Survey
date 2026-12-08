@@ -1,11 +1,13 @@
 /* B+ Advanced Survey - GPLv3-or-later. Writes a NEW DWG (R2000 / AC1015) with LibreDWG from a text spec.
-   Spec lines (tab separated, same shapes dwgtext prints):
-     P layer x y z            point
-     L layer x1 y1 x2 y2      line
-     W layer closed n x y ... lwpolyline (2D)
-     W3 layer closed n x y z ... polyline with elevations; z "nan" = vertex without one.
+   Spec lines (tab separated, same shapes dwgtext prints). Every record carries aci and rgb (0xRRGGBB; both 0 =
+   automatic: closed shapes red (ACI 1), open green (ACI 3), texts ByLayer) right after the layer:
+     P layer aci rgb x y z            point (aci/rgb unused)
+     L layer aci rgb x1 y1 x2 y2      line
+     W layer aci rgb closed n x y ... lwpolyline (2D)
+     W3 layer aci rgb closed n x y z ... polyline with elevations; z "nan" = vertex without one.
        All-equal z becomes an LWPOLYLINE with elevation (stays readable everywhere); varying z a 3D POLYLINE.
-     T layer x y h text       text (left aligned)
+     T layer aci rgb x y h text       text (left aligned)
+   True color (rgb) is written only for R2004 and newer; R2000 keeps the ACI (nearest) only.
    Returns 0 on success, else a nonzero error code. Metric (imperial=0). */
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,7 +49,8 @@ int dwgwrite_v(const char *path, const char *spec, int ver) {
   if (!ms || !ms->tio.object) { dwg_free(dwg); free(dwg); return 2; }
   Dwg_Object_BLOCK_HEADER *hdr = ms->tio.object->tio.BLOCK_HEADER;
   Dwg_Object **ents = NULL; unsigned nents = 0, capents = 0;
-  int entcolor = 0;   /* ACI for the entity just read: closed shapes red (1), open green (3) */
+  int entcolor = 0;   /* ACI for the entity just read; 0 = automatic (closed red (1), open green (3), text ByLayer) */
+  unsigned entrgb = 0; /* 0xRRGGBB true color for the entity just read, 0 = none (R2004+ only) */
   char *copy = strdup(spec), *save = NULL;
   if (!copy) { dwg_free(dwg); free(dwg); return 3; }
   for (char *ln = strtok_r(copy, "\n", &save); ln; ln = strtok_r(NULL, "\n", &save)) {
@@ -55,21 +58,23 @@ int dwgwrite_v(const char *path, const char *spec, int ver) {
     for (char *t = strtok_r(ln, "\t", &s2); t && n < 600; t = strtok_r(NULL, "\t", &s2)) tk[n++] = t;
     if (n < 2) continue;
     BITCODE_BL before = dwg->num_objects;
-    if (tk[0][0] == 'P' && n >= 5) {
-      dwg_point_3d p = { atof(tk[2]), atof(tk[3]), atof(tk[4]) };
+    int specaci = n >= 3 ? atoi(tk[2]) : 0; unsigned specrgb = n >= 4 ? (unsigned)strtoul(tk[3], NULL, 10) & 0xFFFFFF : 0;
+    if (tk[0][0] == 'P' && n >= 7) {
+      dwg_point_3d p = { atof(tk[4]), atof(tk[5]), atof(tk[6]) };
       if (!dwg_add_POINT(hdr, &p)) continue;
-    } else if (tk[0][0] == 'L' && n >= 6) {
-      dwg_point_3d a = { atof(tk[2]), atof(tk[3]), 0 }, b = { atof(tk[4]), atof(tk[5]), 0 };
+      entcolor = specaci > 0 && specaci != 256 ? specaci : 0; entrgb = specrgb;
+    } else if (tk[0][0] == 'L' && n >= 8) {
+      dwg_point_3d a = { atof(tk[4]), atof(tk[5]), 0 }, b = { atof(tk[6]), atof(tk[7]), 0 };
       if (!dwg_add_LINE(hdr, &a, &b)) continue;
-      entcolor = 3;
-    } else if (tk[0][0] == 'W' && tk[0][1] == '3' && n >= 4) {
-      int k = atoi(tk[3]); if (k < 2 || n < 4 + 3 * k) continue;
+      entcolor = specaci > 0 && specaci != 256 ? specaci : 3; entrgb = specrgb;
+    } else if (tk[0][0] == 'W' && tk[0][1] == '3' && n >= 6) {
+      int k = atoi(tk[5]); if (k < 2 || n < 6 + 3 * k) continue;
       dwg_point_3d *pts = malloc(sizeof(dwg_point_3d) * k); if (!pts) continue;
       int allz = 1; double z0 = 0;
       for (int i = 0; i < k; i++) {
-        pts[i].x = atof(tk[4 + 3 * i]); pts[i].y = atof(tk[5 + 3 * i]);
-        if (!strcmp(tk[6 + 3 * i], "nan")) { allz = 0; pts[i].z = 0; }
-        else { pts[i].z = atof(tk[6 + 3 * i]); if (i == 0) z0 = pts[i].z; else if (pts[i].z != z0) allz = 0; }
+        pts[i].x = atof(tk[6 + 3 * i]); pts[i].y = atof(tk[7 + 3 * i]);
+        if (!strcmp(tk[8 + 3 * i], "nan")) { allz = 0; pts[i].z = 0; }
+        else { pts[i].z = atof(tk[8 + 3 * i]); if (i == 0) z0 = pts[i].z; else if (pts[i].z != z0) allz = 0; }
       }
       if (allz) {
         dwg_point_2d *p2 = malloc(sizeof(dwg_point_2d) * k);
@@ -79,35 +84,42 @@ int dwgwrite_v(const char *path, const char *spec, int ver) {
         if (!w) continue;
         w->elevation = z0;
         if (z0 != 0) w->flag |= 8; /* flag bit: elevation field present */
-        if (atoi(tk[2])) { w->flag |= 512; entcolor = 1; } else entcolor = 3;
+        if (atoi(tk[4])) w->flag |= 512;
+        entcolor = specaci > 0 && specaci != 256 ? specaci : (atoi(tk[4]) ? 1 : 3); entrgb = specrgb;
       } else {
         BITCODE_BL before3 = dwg->num_objects;
         Dwg_Entity_POLYLINE_3D *w = dwg_add_POLYLINE_3D(hdr, k, pts); free(pts);
         if (!w) continue;
-        if (atoi(tk[2])) { w->flag |= 1; entcolor = 1; } else entcolor = 3;
+        if (atoi(tk[4])) w->flag |= 1;
+        entcolor = specaci > 0 && specaci != 256 ? specaci : (atoi(tk[4]) ? 1 : 3); entrgb = specrgb;
         for (BITCODE_BL i = before3; i < dwg->num_objects; i++) { // vertices share the polyline's layer
           Dwg_Object *o = &dwg->object[i];
           if (o->supertype == DWG_SUPERTYPE_ENTITY) setlayer(dwg, o, tk[1]);
         }
       }
-    } else if (tk[0][0] == 'W' && tk[0][1] == 0 && n >= 4) {
-      int k = atoi(tk[3]); if (k < 2 || n < 4 + 2 * k) continue;
+    } else if (tk[0][0] == 'W' && tk[0][1] == 0 && n >= 6) {
+      int k = atoi(tk[5]); if (k < 2 || n < 6 + 2 * k) continue;
       dwg_point_2d *pts = malloc(sizeof(dwg_point_2d) * k); if (!pts) continue;
-      for (int i = 0; i < k; i++) { pts[i].x = atof(tk[4 + 2 * i]); pts[i].y = atof(tk[5 + 2 * i]); }
+      for (int i = 0; i < k; i++) { pts[i].x = atof(tk[6 + 2 * i]); pts[i].y = atof(tk[7 + 2 * i]); }
       Dwg_Entity_LWPOLYLINE *w = dwg_add_LWPOLYLINE(hdr, k, pts); free(pts);
       if (!w) continue;
-      if (atoi(tk[2])) { w->flag |= 512; entcolor = 1; } else entcolor = 3;
-    } else if (tk[0][0] == 'T' && n >= 6) {
-      dwg_point_3d p = { atof(tk[2]), atof(tk[3]), 0 };
-      if (!dwg_add_TEXT(hdr, tk[5], &p, atof(tk[4]))) continue;
+      if (atoi(tk[4])) w->flag |= 512;
+      entcolor = specaci > 0 && specaci != 256 ? specaci : (atoi(tk[4]) ? 1 : 3); entrgb = specrgb;
+    } else if (tk[0][0] == 'T' && n >= 8) {
+      dwg_point_3d p = { atof(tk[4]), atof(tk[5]), 0 };
+      if (!dwg_add_TEXT(hdr, tk[7], &p, atof(tk[6]))) continue;
+      entcolor = specaci > 0 && specaci != 256 ? specaci : 0; entrgb = specrgb;
     } else continue;
     /* the entity just added is the last entity object; find it */
     for (BITCODE_BL i = dwg->num_objects; i > before; i--) {
       Dwg_Object *o = &dwg->object[i - 1];
       if (o->supertype == DWG_SUPERTYPE_ENTITY && o->fixedtype != DWG_TYPE_SEQEND && o->fixedtype != DWG_TYPE_VERTEX_2D && o->fixedtype != DWG_TYPE_VERTEX_3D && o->fixedtype != DWG_TYPE_VERTEX_MESH && o->fixedtype != DWG_TYPE_VERTEX_PFACE) {
         setlayer(dwg, o, tk[1]);
-        if (entcolor && (o->fixedtype == DWG_TYPE_LINE || o->fixedtype == DWG_TYPE_LWPOLYLINE || o->fixedtype == DWG_TYPE_POLYLINE_3D)) o->tio.entity->color.index = entcolor;
-        entcolor = 0;
+        if ((entcolor || entrgb) && (o->fixedtype == DWG_TYPE_POINT || o->fixedtype == DWG_TYPE_LINE || o->fixedtype == DWG_TYPE_LWPOLYLINE || o->fixedtype == DWG_TYPE_POLYLINE_3D || o->fixedtype == DWG_TYPE_TEXT)) {
+          if (entcolor) o->tio.entity->color.index = entcolor;
+          if (entrgb && ver >= R_2004) o->tio.entity->color.rgb = 0xC3000000u | entrgb; /* true color: high byte is the method */
+        }
+        entcolor = 0; entrgb = 0;
         if (nents == capents) { capents = capents ? capents * 2 : 64; Dwg_Object **ne = realloc(ents, capents * sizeof *ents); if (!ne) break; ents = ne; }
         ents[nents++] = o; break; }
     }

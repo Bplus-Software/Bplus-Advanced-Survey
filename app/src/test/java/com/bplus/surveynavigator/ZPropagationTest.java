@@ -98,7 +98,7 @@ public class ZPropagationTest {
     }
 
     @Test public void dwgW3KeepsPerVertexZAndNan() {
-        String t = "V\t25\nW3\tROAD\t0\t3\t0\t0\t10.25\t5\t5\tnan\t10\t0\t12.75\nW\tFLAT\t0\t2\t0\t0\t1\t1\nS\t0\n";
+        String t = "V\t25\nW3\tROAD\t0\t0\t0\t3\t0\t0\t10.25\t5\t5\tnan\t10\t0\t12.75\nW\tFLAT\t0\t0\t0\t2\t0\t0\t1\t1\nS\t0\n";
         DwgReader.Out o = DwgReader.parse(t);
         assertEquals(2, o.r.lines.size());
         double[] a = o.r.lines.get(0).pts.get(0), b = o.r.lines.get(0).pts.get(1), c = o.r.lines.get(0).pts.get(2);
@@ -114,7 +114,7 @@ public class ZPropagationTest {
         List<Store.SLine> ls = new ArrayList<>(); ls.add(z); ls.add(f);
         String spec = Exporter.dwgSpec(new ArrayList<>(), ls, new ArrayList<>(), Crs.fromKey("EPSG:4326"), false, true);
         String[] rows = spec.split("\n");
-        assertTrue(rows[0].startsWith("W3\tA\t0\t2\t")); assertTrue(rows[0].contains("600.500")); assertTrue(rows[0].endsWith("nan"));
+        assertTrue(rows[0].startsWith("W3\tA\t0\t0\t0\t2\t")); assertTrue(rows[0].contains("600.500")); assertTrue(rows[0].endsWith("nan"));
         assertTrue(rows[1].startsWith("W\tB\t"));
     }
 }

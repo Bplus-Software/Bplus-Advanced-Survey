@@ -129,7 +129,7 @@ public final class Exporter {
         }
         if (withLines) {
             for (Store.SLine l : lines) {
-                Crs c = Crs.fromKey(l.crs); int col = l.closed ? 1 : 3;
+                Crs c = Crs.fromKey(l.crs); int col = l.color != 0 ? l.color : (l.colorRgb != 0 ? Aci.nearest(l.colorRgb) : (l.closed ? 1 : 3));
                 sb.append("0\nPOLYLINE\n8\n").append(l.layer == null || l.layer.isEmpty() ? "LINES" : l.layer).append("\n62\n").append(col).append("\n66\n1\n70\n").append(l.closed ? 1 : 0).append('\n');
                 for (double[] d : l.pts) {
                     double[] ll = c.toLatLon(d[0], d[1]); double[] en = target.fromLatLon(ll[0], ll[1]);
@@ -139,7 +139,10 @@ public final class Exporter {
             }
             for (Store.SText t : texts) {
                 double[] ll = t.latLon(); double[] en = target.fromLatLon(ll[0], ll[1]);
-                sb.append("0\nTEXT\n8\n").append(t.layer == null || t.layer.isEmpty() ? "TEXT" : t.layer).append("\n10\n").append(num(en[0], g)).append("\n20\n").append(num(en[1], g)).append("\n30\n0\n40\n")
+                sb.append("0\nTEXT\n8\n").append(t.layer == null || t.layer.isEmpty() ? "TEXT" : t.layer);
+                int tcol = t.color != 0 ? t.color : (t.colorRgb != 0 ? Aci.nearest(t.colorRgb) : 0);
+                if (tcol != 0) sb.append("\n62\n").append(tcol);
+                sb.append("\n10\n").append(num(en[0], g)).append("\n20\n").append(num(en[1], g)).append("\n30\n0\n40\n")
                   .append(String.format(Locale.US, g ? "%.6f" : "%.2f", t.h > 0 ? t.h : h)).append("\n1\n").append(t.text.replace('\n', ' ')).append('\n');
             }
         }
@@ -153,15 +156,17 @@ public final class Exporter {
         return dwgSpec(pts, lines, texts, target, true, !pointsOnly);
     }
 
-    /** Text spec for the native DWG/DXF writer (see native/dwg/dwgwrite.c). withLines covers lines, shapes and drawing texts; name labels travel with points. */
+    /** Text spec for the native DWG/DXF writer (see native/dwg/dwgwrite.c). withLines covers lines, shapes and drawing texts; name labels travel with points.
+     *  Every record carries ACI after the layer (true color is degraded to its nearest ACI first, rgb stays 0: the writer targets R2000, which predates true color): "P\tlayer\taci\trgb\tx\ty\tz", "T\tlayer\taci\trgb\tx\ty\th\ttext",
+     *  "W\tlayer\taci\trgb\tclosed\tn\tx\ty ...", "W3\tlayer\taci\trgb\tclosed\tn\tx\ty\tz ...". */
     public static String dwgSpec(List<Store.SPoint> pts, List<Store.SLine> lines, List<Store.SText> texts, Crs target, boolean withPoints, boolean withLines) {
         boolean g = target.geographic;
         double h = g ? 0.00002 : 1.0, off = g ? 0.00001 : 0.5;
         StringBuilder sb = new StringBuilder();
         if (withPoints) for (Store.SPoint p : pts) {
             double[] ll = p.latLon(); double[] en = target.fromLatLon(ll[0], ll[1]);
-            sb.append("P\t").append(tx(p.layer == null || p.layer.isEmpty() ? "POINTS" : p.layer)).append('\t').append(num(en[0], g)).append('\t').append(num(en[1], g)).append('\t').append(String.format(Locale.US, "%.3f", p.z)).append('\n');
-            sb.append("T\tNAMES\t").append(num(en[0] + off, g)).append('\t').append(num(en[1] + off, g)).append('\t').append(String.format(Locale.US, g ? "%.6f" : "%.2f", h)).append('\t').append(tx(p.name)).append('\n');
+            sb.append("P\t").append(tx(p.layer == null || p.layer.isEmpty() ? "POINTS" : p.layer)).append("\t0\t0\t").append(num(en[0], g)).append('\t').append(num(en[1], g)).append('\t').append(String.format(Locale.US, "%.3f", p.z)).append('\n');
+            sb.append("T\tNAMES\t0\t0\t").append(num(en[0] + off, g)).append('\t').append(num(en[1] + off, g)).append('\t').append(String.format(Locale.US, g ? "%.6f" : "%.2f", h)).append('\t').append(tx(p.name)).append('\n');
         }
         if (!withLines) return sb.toString();
         for (Store.SLine l : lines) {
@@ -169,16 +174,18 @@ public final class Exporter {
             if (l.pts.size() < 2) continue;
             boolean anyZ = false;
             for (double[] d : l.pts) if (d.length >= 3) { anyZ = true; break; }
-            sb.append(anyZ ? "W3\t" : "W\t").append(tx(l.layer == null || l.layer.isEmpty() ? "LINES" : l.layer)).append('\t').append(l.closed ? 1 : 0).append('\t').append(l.pts.size());
+            sb.append(anyZ ? "W3\t" : "W\t").append(tx(l.layer == null || l.layer.isEmpty() ? "LINES" : l.layer)).append('\t').append(dwgAci(l.color, l.colorRgb)).append("\t0\t").append(l.closed ? 1 : 0).append('\t').append(l.pts.size());
             for (double[] d : l.pts) { double[] ll = c.toLatLon(d[0], d[1]); double[] en = target.fromLatLon(ll[0], ll[1]); sb.append('\t').append(num(en[0], g)).append('\t').append(num(en[1], g));
                 if (anyZ) sb.append('\t').append(d.length >= 3 ? String.format(Locale.US, "%.3f", d[2]) : "nan"); }
             sb.append('\n');
         }
         for (Store.SText t : texts) {
             double[] ll = t.latLon(); double[] en = target.fromLatLon(ll[0], ll[1]);
-            sb.append("T\t").append(tx(t.layer == null || t.layer.isEmpty() ? "TEXT" : t.layer)).append('\t').append(num(en[0], g)).append('\t').append(num(en[1], g)).append('\t')
+            sb.append("T\t").append(tx(t.layer == null || t.layer.isEmpty() ? "TEXT" : t.layer)).append('\t').append(dwgAci(t.color, t.colorRgb)).append("\t0\t").append(num(en[0], g)).append('\t').append(num(en[1], g)).append('\t')
               .append(String.format(Locale.US, g ? "%.6f" : "%.2f", t.h > 0 ? t.h : h)).append('\t').append(tx(t.text)).append('\n');
         }
         return sb.toString();
     }
+    /** DWG export writes R2000, which predates true color: a 24-bit color degrades to its nearest ACI here (DXF keeps the true color). */
+    private static int dwgAci(int color, int colorRgb) { return color != 0 ? color : (colorRgb != 0 ? Aci.nearest(colorRgb) : 0); }
 }

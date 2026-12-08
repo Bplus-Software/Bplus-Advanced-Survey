@@ -74,6 +74,15 @@ public final class PointsImport {
             }
             int known = 0; for (int v : g) if (v != IGNORE) known++;
             if (known >= 2) r = g;
+        } else {
+            // No header: a trailing column beyond N/E/Z/H that is mostly text is a code column (PENZC files). The dialog still lets the user change it.
+            for (int i = p.cols - 1; i >= 0; i--) {
+                if (r[i] != IGNORE) continue;
+                int n = 0, txt = 0;
+                for (String[] row : p.rows) if (i < row.length && !row[i].isEmpty()) { n++; if (!isNum(row[i])) txt++; }
+                if (n > 0 && txt * 2 > n) r[i] = CODE;
+                break;
+            }
         }
         return r;
     }
