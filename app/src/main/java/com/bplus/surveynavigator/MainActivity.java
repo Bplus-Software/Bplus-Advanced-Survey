@@ -259,8 +259,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     private void chooseCrsFor(Importer.Result r, String name, Set<String> layers) {
-        if (r.geographic) { finishImport(r, name, layers, Crs.geo()); return; }
-        crsSheet(ui.t("Coordinate system of this file", "نظام إحداثيات الملف"), store.crsKey(), c -> finishImport(r, name, layers, c));
+        if (r.geographic) { finishImportChecked(r, name, layers, Crs.geo()); return; }
+        crsSheet(ui.t("Coordinate system of this file", "نظام إحداثيات الملف"), store.crsKey(), c -> finishImportChecked(r, name, layers, c));
     }
 
     // ------------------------------------------------------------ build
@@ -1351,7 +1351,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             go.setOnClickListener(v -> {
                 dlg[0].dismiss();
                 Importer.Result r = new Importer.Result(); r.points.addAll(res.points); r.skipped = res.skipped;
-                finishImport(r, name, null, Crs.fromKey(crsKey[0]));
+                finishImportChecked(r, name, null, Crs.fromKey(crsKey[0]));
             });
             body.addView(go, ui.lp(-1, ui.dp(50), 0, 4, 0, 0));
             body.addView(textButton(ui.t("Cancel", "إلغاء"), v -> dlg[0].dismiss()), new LinearLayout.LayoutParams(-1, -2));
@@ -1405,9 +1405,66 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
     }
 
-    private void finishImport(Importer.Result r, String name, Set<String> layers, Crs crs) {
-        int np = 0, nl = 0, bad = 0, nt = 0;
+    /** Gate before finishImport: when imported numeric point names collide with existing ones, ask first (approved mockup, Dec 8). */
+    private void finishImportChecked(Importer.Result r, String name, Set<String> layers, Crs crs) {
+        Set<Integer> ex = ImportDup.existingNums(store.points);
+        int coll = ImportDup.collisionCount(r, ex);
+        if (coll == 0) { finishImport(r, name, layers, crs, false, 0, 0, 0); return; }
+        int total = ImportDup.numericCount(r);
+        int next = ImportDup.maxNum(store.points) + 1;
+        final int[] choice = {0};
+        LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(ui.dp(24), ui.dp(8), ui.dp(24), 0);
+        box.addView(ui.label(String.format(Locale.US, ui.t("The file has %d points whose numbers already exist in this project.", "الملف يحتوي على %d نقطة بأرقام موجودة مسبقًا في هذا المشروع."), coll), 14, ui.sub, false), ui.lp(-1, -2, 0, 4, 0, 12));
+        android.widget.RadioGroup rg = new android.widget.RadioGroup(this); rg.setOrientation(android.widget.RadioGroup.VERTICAL);
+        android.widget.RadioButton r1 = dupRadio(ui.t("Continue numbering from " + next, "متابعة الترقيم من " + next), ui.t("Imported points get new numbers after the last used number.", "النقاط المستوردة تأخذ أرقامًا جديدة بعد آخر رقم مستخدم."), ui.text, ui.sub);
+        android.widget.RadioButton r2 = dupRadio(ui.t("Start from a number I choose", "البدء من رقم أحدده"), ui.t("Type the number the imported points start from.", "اكتب الرقم الذي يبدأ عنده ترقيم النقاط المستوردة."), ui.text, ui.sub);
+        android.widget.RadioButton r3 = dupRadio(ui.t("Replace the existing points", "استبدال النقاط الموجودة"), ui.t("Existing points with the same number are deleted and replaced by the imported ones. This cannot be undone after the project is closed.", "تحذف النقاط الحالية التي تحمل الرقم نفسه وتحل محلها المستوردة. لا يمكن التراجع بعد إغلاق المشروع."), 0xFFC83C3C, 0xFFC83C3C);
+        rg.addView(r1); rg.addView(r2); rg.addView(r3); r1.setChecked(true);
+        android.widget.EditText from = new android.widget.EditText(this);
+        from.setInputType(android.text.InputType.TYPE_CLASS_NUMBER); from.setHint("200"); from.setVisibility(View.GONE);
+        from.setBackground(ui.round(ui.card, 12)); from.setPadding(ui.dp(14), ui.dp(8), ui.dp(14), ui.dp(8)); from.setTextColor(ui.text); from.setHintTextColor(ui.sub);
+        TextView err = ui.label("", 13, 0xFFC83C3C, false); err.setVisibility(View.GONE);
+        rg.setOnCheckedChangeListener((g, id) -> { choice[0] = id == r2.getId() ? 1 : id == r3.getId() ? 2 : 0; from.setVisibility(choice[0] == 1 ? View.VISIBLE : View.GONE); err.setVisibility(View.GONE); });
+        box.addView(rg, ui.lp(-1, -2, 0, 4, 0, 4));
+        box.addView(from, ui.lp(-1, -2, ui.dp(36), 4, 0, 4));
+        box.addView(err, ui.lp(-1, -2, ui.dp(36), 2, 0, 4));
+        box.addView(ui.label(ui.t("Non-numeric names stay unchanged.", "الأسماء غير الرقمية تبقى كما هي."), 12, ui.sub, false), ui.lp(-1, -2, 0, 8, 0, 4));
+        android.app.AlertDialog dlg = ui.dlg(this).setTitle(ui.t("Duplicate numbers", "أرقام مكررة")).setView(box)
+                .setPositiveButton(ui.t("Import", "استيراد"), null)
+                .setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
+        dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (choice[0] == 2) { finishImport(r, name, layers, crs, true, 0, 0, 0); dlg.dismiss(); return; }
+            int start = next;
+            if (choice[0] == 1) {
+                String t = from.getText().toString().trim();
+                try { start = Integer.parseInt(t); } catch (Exception e2) { start = 0; }
+                if (start < 1) { err.setText(ui.t("Enter a whole number above zero.", "أدخل رقمًا صحيحًا أكبر من صفر.")); err.setVisibility(View.VISIBLE); return; }
+                if (ImportDup.rangeCollides(start, total, ex)) { err.setText(ui.t("This range still overlaps existing numbers; choose another start.", "ما زال هذا النطاق يتداخل مع أرقام موجودة؛ اختر رقمًا آخر.")); err.setVisibility(View.VISIBLE); return; }
+            }
+            int n = ImportDup.renumber(r.points, start);
+            finishImport(r, name, layers, crs, false, start, n, 0); dlg.dismiss();
+        });
+    }
+
+    private android.widget.RadioButton dupRadio(String title, String sub, int titleColor, int subColor) {
+        android.widget.RadioButton rb = new android.widget.RadioButton(this);
+        android.text.SpannableString ss = new android.text.SpannableString(title + "\n" + sub);
+        ss.setSpan(new android.text.style.ForegroundColorSpan(titleColor), 0, title.length(), 0);
+        ss.setSpan(new android.text.style.TextAppearanceSpan(null, 0, (int) (16 * getResources().getDisplayMetrics().scaledDensity), null, null), 0, title.length(), 0);
+        ss.setSpan(new android.text.style.ForegroundColorSpan(subColor), title.length() + 1, ss.length(), 0);
+        ss.setSpan(new android.text.style.TextAppearanceSpan(null, 0, (int) (13 * getResources().getDisplayMetrics().scaledDensity), null, null), title.length() + 1, ss.length(), 0);
+        rb.setText(ss); rb.setPadding(ui.dp(8), ui.dp(10), ui.dp(8), ui.dp(10));
+        return rb;
+    }
+
+    private void finishImport(Importer.Result r, String name, Set<String> layers, Crs crs) { finishImport(r, name, layers, crs, false, 0, 0, 0); }
+
+    private void finishImport(Importer.Result r, String name, Set<String> layers, Crs crs, boolean replace, int renumStart, int renumCount, int replaced0) {
+        int np = 0, nl = 0, bad = 0, nt = 0, replaced = 0;
         store.pushUndo();
+        if (replace) { Set<Integer> nums = new HashSet<>(); for (Importer.Pt p : r.points) if (ImportDup.isNum(p.name)) nums.add(Integer.parseInt(p.name));
+            for (int i = store.points.size() - 1; i >= 0; i--) if (ImportDup.isNum(store.points.get(i).name) && nums.contains(Integer.parseInt(store.points.get(i).name))) { store.points.remove(i); replaced++; }
+            if (replaced > 0) selected = -1; }
         if (pendingSrcName != null && pendingSrcUri != null) { store.srcUri = pendingSrcUri; store.srcName = pendingSrcName; }
         else if (pendingSrcName == null && !store.srcUri.isEmpty() && false) { }
         for (Importer.Txt x : r.texts) {
@@ -1418,7 +1475,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         }
         for (Importer.Pt p : r.points) {
             if (layers != null && !layers.contains(p.layer)) continue;
-            Store.SPoint s = new Store.SPoint(); s.name = p.name; s.e = p.e; s.n = p.n; s.z = p.z; s.crs = crs.key; s.layer = p.layer == null || p.layer.equals("0") ? "" : p.layer; s.code = p.code == null ? "" : p.code;
+            Store.SPoint s = new Store.SPoint(); s.name = p.name; s.e = p.e; s.n = p.n; s.z = p.z; s.hasZ = p.hz; s.crs = crs.key; s.layer = p.layer == null || p.layer.equals("0") ? "" : p.layer; s.code = p.code == null ? "" : p.code;
             double[] ll = s.latLon();
             if (Double.isNaN(ll[0]) || Double.isNaN(ll[1]) || Math.abs(ll[0]) > 90) { bad++; continue; }
             store.points.add(s); np++;
@@ -1432,6 +1489,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         }
         store.edited(); fitted = false; afterEdit();
         String msg = name + ": " + np + ui.t(" points, ", " نقطة، ") + nl + ui.t(" lines, ", " خط، ") + nt + ui.t(" texts imported", " نص تم استيرادها");
+        if (renumCount > 0) msg += "\n" + String.format(Locale.US, ui.t("%d points were renumbered starting from %d.", "%d نقطة رُقِّمت من جديد بدءًا من %d."), renumCount, renumStart);
+        if (replaced > 0) msg += "\n" + String.format(Locale.US, ui.t("%d existing points were replaced.", "استُبدلت %d نقطة موجودة."), replaced);
         if (bad > 0 || r.skipped > 0) msg += "\n" + ui.t("Skipped: ", "تم تخطي: ") + (bad + r.skipped);
         if (np > 0) {
             double[] ll = store.points.get(store.points.size() - 1).latLon();
