@@ -87,4 +87,14 @@ public class TraverseTest {
         o.add(new Traverse.Obs("C", 90, 0));
         assertFalse(Traverse.closed(o, 0, 0, 0, Traverse.COMPASS).ok);   // zero distance
     }
+
+    @Test public void ringAreaOrientation() {
+        List<double[]> cw = new ArrayList<>();   // (0,0)->(0,100)->(100,100)->(100,0): clockwise in E/N
+        cw.add(new double[]{0, 0}); cw.add(new double[]{0, 100}); cw.add(new double[]{100, 100}); cw.add(new double[]{100, 0});
+        assertTrue(Traverse.ringArea(cw) < 0);
+        List<double[]> ccw = new ArrayList<>(cw);
+        java.util.Collections.reverse(ccw);
+        assertTrue(Traverse.ringArea(ccw) > 0);
+        assertEquals(Math.abs(Traverse.ringArea(cw)), Math.abs(Traverse.ringArea(ccw)), 1e-9);
+    }
 }
