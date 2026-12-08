@@ -286,10 +286,10 @@ public final class Importer {
                         double d = Double.parseDouble(val);
                         if ("LWPOLYLINE".equals(type)) {
                             if (code.equals("40") || code.equals("50") || code.equals("51")) { }
-                            else if (code.equals("38")) lwElev = d;
+                            else if (code.equals("38")) lwElev = d == 0 ? Double.NaN : d;   // 0 is the "no elevation" default, not a surveyed Z
                             else if (code.equals("10")) lw.add(new double[]{d, 0});
                             else if (code.equals("20") && !lw.isEmpty()) lw.get(lw.size() - 1)[1] = d;
-                        } else if ("POLYLINE".equals(type) && code.equals("30")) polyZ = d;
+                        } else if ("POLYLINE".equals(type) && code.equals("30")) polyZ = d == 0 ? Double.NaN : d;   // header elevation 0 = default, not a real Z
                         else g.put(code, d);
                     } catch (NumberFormatException ex) { r.skipped++; }
                     break;

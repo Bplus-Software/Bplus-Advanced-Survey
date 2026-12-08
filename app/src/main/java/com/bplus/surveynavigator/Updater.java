@@ -37,13 +37,36 @@ public final class Updater {
     public static void check(Activity a, Callback cb) {
         new Thread(() -> {
             try {
-                String json = new String(get("https://api.github.com/repos/" + REPO + "/releases?per_page=20", 4_000_000), "UTF-8");
+                String json;
+                try { json = new String(get("https://api.github.com/repos/" + REPO + "/releases?per_page=20", 4_000_000), "UTF-8"); }
+                catch (IOException apiErr) {   // API refused (403 rate limit on shared mobile IPs, 429): fall back to the public releases feed
+                    json = fromAtom(new String(get("https://github.com/" + REPO + "/releases.atom", 2_000_000), "UTF-8"));
+                }
                 UpdateRules.Offer o = UpdateRules.pick(json, BuildConfig.VERSION_NAME);
                 a.runOnUiThread(() -> cb.done(true, o == null ? "latest" : "available", o));
             } catch (Exception e) {
                 a.runOnUiThread(() -> cb.done(false, reason(e), null));
             }
         }).start();
+    }
+
+    /** Builds the same JSON shape UpdateRules.pick reads from the public releases.atom feed (no API quota). */
+    static String fromAtom(String atom) throws IOException {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("/releases/tag/([^\"'<>\\s]+)").matcher(atom);
+        java.util.LinkedHashSet<String> tags = new java.util.LinkedHashSet<>();
+        while (m.find() && tags.size() < 20) tags.add(java.net.URLDecoder.decode(m.group(1), "UTF-8"));
+        try {
+            org.json.JSONArray arr = new org.json.JSONArray();
+            for (String tag : tags) {
+                String ver = UpdateRules.strip(tag);
+                String base = "https://github.com/" + REPO + "/releases/download/" + tag + "/";
+                org.json.JSONArray assets = new org.json.JSONArray()
+                    .put(new org.json.JSONObject().put("name", UpdateRules.APK_PREFIX + ver + ".apk").put("browser_download_url", base + UpdateRules.APK_PREFIX + ver + ".apk"))
+                    .put(new org.json.JSONObject().put("name", "SHA256SUMS-" + ver + ".txt").put("browser_download_url", base + "SHA256SUMS-" + ver + ".txt"));
+                arr.put(new org.json.JSONObject().put("tag_name", tag).put("draft", false).put("body", "").put("assets", assets));
+            }
+            return arr.toString();
+        } catch (org.json.JSONException e) { throw new IOException("feed"); }
     }
 
     private static String reason(Exception e) {
