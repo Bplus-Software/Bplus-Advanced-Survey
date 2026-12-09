@@ -98,7 +98,7 @@ final class CadUi {
         int[] modes = {SELECT, BOX};
         for (int i = 0; i < 2; i++) {
             LinearLayout b = ui.vbox(); b.setGravity(Gravity.CENTER); final int m = modes[i];
-            b.addView(a.icon(ic[i], 22, ui.sub)); TextView t = fitLabel(nm[i], ui.sub);
+            b.addView(a.icon(ic[i], 22, ui.sub)); TextView t = capLabel(nm[i], ui.sub);
             b.addView(t, new LinearLayout.LayoutParams(-1, -2)); b.setOnClickListener(v -> setMode(m));
             bar.addView(b, new LinearLayout.LayoutParams(0, ui.dp(50), 1f)); toolBtns.add(b);
         }
@@ -106,6 +106,7 @@ final class CadUi {
         editBtn = barButton("edit", ui.t("Edit", "تعديل"), v -> editRowToggle());
         measBtn = barButton("ruler", ui.t("Measure", "قياس"), v -> measureRowToggle());
         barButton("layers", ui.t("Layers", "الطبقات"), v -> layersSheet());
+        uniformCaptions(bar);
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-1, ui.dp(62), Gravity.BOTTOM); bp.setMargins(ui.dp(10), 0, ui.dp(10), ui.dp(8));
         f.addView(bar, bp);
         card = ui.vbox(); card.setBackground(ui.round(ui.card, 18)); card.setElevation(ui.dp(5)); card.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12)); card.setVisibility(View.GONE);
@@ -132,10 +133,33 @@ final class CadUi {
 
     private LinearLayout barButton(String ic, String nm, View.OnClickListener cb) {
         LinearLayout b = ui.vbox(); b.setGravity(Gravity.CENTER);
-        b.addView(a.icon(ic, 22, ui.sub)); TextView t = fitLabel(nm, ui.sub);
+        b.addView(a.icon(ic, 22, ui.sub)); TextView t = capLabel(nm, ui.sub);
         b.addView(t, new LinearLayout.LayoutParams(-1, -2)); b.setOnClickListener(cb);
         bar.addView(b, new LinearLayout.LayoutParams(0, ui.dp(50), 1f)); return b;
     }
+    /** Caption for icon cells: one line at the row-wide size set by uniformCaptions, two lines max so it wraps instead of clipping. */
+    private TextView capLabel(String s, int color) {
+        TextView t = t(s, 11, color, false); t.setGravity(Gravity.CENTER); t.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); t.setMaxLines(2); return t;
+    }
+    /** One caption size for a whole icon row: the largest size (11sp start, 7sp floor) at which EVERY caption fits its equal-width cell
+        on one line; below the floor captions wrap to two lines instead of clipping (device feedback Dec 9: consistent text size, labels never clip). */
+    void uniformCaptions(final LinearLayout row) {
+        row.post(() -> {
+            int n = row.getChildCount(); if (n == 0) return;
+            int cw = row.getWidth() / n; if (cw <= 0) return;
+            android.util.DisplayMetrics dm = a.getResources().getDisplayMetrics();
+            float floor = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 7, dm);
+            float size = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 11, dm);
+            for (int i = 0; i < n; i++) {
+                TextView tv = captionOf(row.getChildAt(i)); if (tv == null) continue;
+                float fs = size; tv.getPaint().setTextSize(fs);
+                while (fs > floor && tv.getPaint().measureText(tv.getText().toString()) > cw - ui.dp(4)) fs -= dm.scaledDensity * 0.5f;
+                size = Math.min(size, fs);
+            }
+            for (int i = 0; i < n; i++) { TextView tv = captionOf(row.getChildAt(i)); if (tv != null) tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size); }
+        });
+    }
+    private TextView captionOf(View cell) { if (cell instanceof android.view.ViewGroup) { android.view.ViewGroup g = (android.view.ViewGroup) cell; for (int i = g.getChildCount() - 1; i >= 0; i--) if (g.getChildAt(i) instanceof TextView) return (TextView) g.getChildAt(i); } return null; }
     /** Bar label that shrinks its text (to a 7sp floor) until it fits the cell width: never clips, at any phone width or font scale (device feedback Dec 9). */
     private TextView fitLabel(String s, int color) {
         TextView t = new TextView(a) {
@@ -162,8 +186,9 @@ final class CadUi {
     private void refreshBar() {
         int[] modes = {SELECT, BOX};
         for (int i = 0; i < toolBtns.size(); i++) styleBarBtn(toolBtns.get(i), mode == modes[i] || (mode == VERTEX && i == 0));
-        if (measBtn != null) styleBarBtn(measBtn, mode == MEASURE);
+        if (measBtn != null) styleBarBtn(measBtn, mode == MEASURE || measRow != null);
         if (editBtn != null) styleBarBtn(editBtn, editRow != null);
+        if (drawBtn != null) styleBarBtn(drawBtn, drawRow != null || (mode != SELECT && mode != BOX && mode != MEASURE && mode != VERTEX));   // any drawing tool lights the Draw cell (device feedback Dec 9)
         a.updateEmptyCard();
     }
 
@@ -446,17 +471,18 @@ final class CadUi {
     void refreshCard() {
         if (card == null) return;
         card.removeAllViews();
-        if (mode == SELECT && breakOp) {   // break-at-point, two steps with a prompt each (approved Dec 9)
+        boolean selMode = mode == SELECT || mode == BOX;   // Box is a selection tool: it shows selection panels, never a drawing panel (device feedback Dec 9)
+        if (selMode && breakOp) {   // break-at-point, two steps with a prompt each (approved Dec 9)
             card.setVisibility(View.VISIBLE);
             card.addView(t(breakStage == 0 ? ui.t("Step 1: tap the polyline to break", "الخطوة ١: المس البولي لاين المراد كسره") : ui.t("Step 2: tap where to split it", "الخطوة ٢: المس مكان الكسر"), 13, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 8));
             card.addView(btn(ui.t("Cancel", "إلغاء"), false, v -> { breakOp = false; breakStage = 0; refreshCard(); }), new LinearLayout.LayoutParams(-1, ui.dp(46)));
             return;
         }
-        if (mode == SELECT && cornerOp != 0) { cornerCard(); return; }
-        if (mode == SELECT && selKind == 0 && selTotal() == 0) { card.setVisibility(View.GONE); return; }
-        if (mode == SELECT && selTotal() > 0) { multiCard(); return; }                                       // any box-selected set, even one point (device feedback Dec 9)
-        if (mode == SELECT && selKind == 1) { if (copyActive()) copyCard(); else shapeCard(); selActionRows(); return; }   // single shape: card plus the action bar (device feedback Dec 9)
-        if (mode == SELECT && selKind == 2) { textCard(); selActionRows(); return; }                          // single text: card plus the action bar
+        if (selMode && cornerOp != 0) { cornerCard(); return; }
+        if (selMode && selKind == 0 && selTotal() == 0) { card.setVisibility(View.GONE); return; }
+        if (selMode && selTotal() > 0) { multiCard(); return; }                                       // any box-selected set, even one point (device feedback Dec 9)
+        if (selMode && selKind == 1) { if (copyActive()) copyCard(); else shapeCard(); selActionRows(); return; }   // single shape: card plus the action bar (device feedback Dec 9)
+        if (selMode && selKind == 2) { textCard(); selActionRows(); return; }                          // single text: card plus the action bar
         if (mode == VERTEX) { vertexCard(); return; }
         if (mode == MEASURE) { measureCard(); return; }
         if (mode == CLOUD) {
@@ -761,13 +787,14 @@ final class CadUi {
     /** Draw tools dropdown anchored at the Draw button (approved mockup Dec 9, grid Dec 9): line, area, text, circle, arc, cloud, rectangle, leader, block. */
     void drawSheet() {
         if (drawRow != null) { hideDrawRow(); return; }
+        if (mode != SELECT && mode != BOX) setMode(SELECT);   // a tool panel never stacks over another tool's card (device feedback Dec 9)
         String[][] r1 = {{"pin", ui.t("Point", "نقطة")}, {"line", ui.t("Line", "خط")}, {"poly", ui.t("Area", "مساحة")}, {"text", ui.t("Text", "نص")}, {"circle", ui.t("Circle", "دائرة")}};   // Point moved here from the bar, first cell (approved Dec 9)
         List<String[]> r2 = new ArrayList<>(java.util.Arrays.asList(new String[][]{{"arc", ui.t("Arc", "منحنى")}, {"cloud", ui.t("Cloud", "سحابة")}, {"rect", ui.t("Rectangle", "مستطيل")}, {"leader", ui.t("Leader", "خط إشارة")}}));
         if (!store.blocks.isEmpty()) r2.add(new String[]{"block", ui.t("Block", "بلوك")});   // place an imported block (approved Dec 9)
         LinearLayout grid = ui.vbox();
         grid.addView(drawChips(r1));
         grid.addView(drawChips(r2.toArray(new String[0][])));
-        drawRow = grid; toolDropdown(drawBtn, grid);
+        drawRow = grid; toolDropdown(drawBtn, grid); refreshBar();
     }
     private LinearLayout drawChips(String[][] it) {
         LinearLayout row = rowShell(); row.setBackground(null); row.setElevation(0);
@@ -801,7 +828,7 @@ final class CadUi {
     private LinearLayout rowChip(String icon, String label, View.OnClickListener cb) {
         LinearLayout c = ui.vbox(); c.setGravity(Gravity.CENTER); c.setPadding(ui.dp(2), ui.dp(6), ui.dp(2), ui.dp(6)); c.setContentDescription(label);
         c.addView(a.icon(icon, 26, ui.primary), new LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)));
-        TextView tv = fitLabel(label, ui.text); c.addView(tv, new LinearLayout.LayoutParams(-1, -2));   // shrink-to-fit: chips never clip (راجع Dec 9)
+        TextView tv = capLabel(label, ui.text); c.addView(tv, new LinearLayout.LayoutParams(-1, -2));   // row-wide size, wraps instead of clipping (راجع Dec 9)
         c.setOnClickListener(cb); return c;
     }
     private void placeRow(LinearLayout row, LinearLayout anchorBtn) {
@@ -819,6 +846,7 @@ final class CadUi {
     /** Unified Edit dropdown (approved mockup Dec 9): every edit op as a compact icon grid, 5 per row like the other menus. Offset/Copy/Array/Move/Rotate/Scale act on the selected shape, same as the shape card's Edit sheet. */
     void editRowToggle() {
         if (editRow != null) { hideDrawRow(); return; }
+        if (mode != SELECT && mode != BOX) setMode(SELECT);   // a tool panel never stacks over another tool's card (device feedback Dec 9)
         hideDrawRow();
         String[][] it = {{"join", ui.t("Join", "دمج")}, {"explode", ui.t("Explode", "فك")}, {"chamf", ui.t("Chamfer", "شطبة")}, {"fillet", ui.t("Fillet", "تقويس")}, {"trim", ui.t("Trim", "قص")},
                 {"extend", ui.t("Extend", "تمديد")}, {"break", ui.t("Break", "كسر")}, {"offset", ui.t("Offset", "إزاحة")}, {"copy", ui.t("Copy", "نسخ")}, {"array", ui.t("Array", "مصفوفة")},
@@ -829,22 +857,24 @@ final class CadUi {
             final String op = it[i][0]; boolean red = op.equals("trash"); int col = red ? 0xFFD64545 : ui.primary;
             LinearLayout c = ui.vbox(); c.setGravity(Gravity.CENTER); c.setPadding(ui.dp(2), ui.dp(6), ui.dp(2), ui.dp(6)); c.setContentDescription(it[i][1]);
             c.addView(a.icon(op, 26, col), new LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)));
-            TextView tv = fitLabel(it[i][1], red ? col : ui.text); c.addView(tv, new LinearLayout.LayoutParams(-1, -2));   // shrink-to-fit (راجع Dec 9)
+            TextView tv = capLabel(it[i][1], red ? col : ui.text); c.addView(tv, new LinearLayout.LayoutParams(-1, -2));   // row-wide size, wraps instead of clipping (راجع Dec 9)
             c.setOnClickListener(v -> { hideDrawRow(); editOp(op); });
             row.addView(c, new LinearLayout.LayoutParams(ui.dp(56), -2));
         }
-        editRow = grid; toolDropdown(editBtn, grid);
+        editRow = grid; toolDropdown(editBtn, grid); refreshBar();
     }
 
     /** Measure row (approved mockup, Dec 9): length, area, angle, curve - one measuring mode, never edits the drawing. */
     void measureRowToggle() {
         if (measRow != null) { hideDrawRow(); return; }
+        if (mode == MEASURE) { setMode(SELECT); return; }   // tapping Measure while measuring exits: the card already carries the kind tabs, never a second selector (device feedback Dec 9)
+        if (mode != SELECT && mode != BOX) setMode(SELECT);   // a tool panel never stacks over another tool's card
         hideDrawRow();
-        String[][] it = {{"ruler", ui.t("Length", "طول")}, {"poly", ui.t("Area", "مساحة")}, {"angle", ui.t("Angle", "زاوية")}, {"arc", ui.t("Curve", "منحنى")}, {"search", ui.t("Find", "بحث")}};
+        String[][] it = {{"ruler", ui.t("Length", "طول")}, {"poly", ui.t("Area", "مساحة")}, {"angle", ui.t("Angle", "زاوية")}, {CURVE_ICON, ui.t("Curve", "منحنى")}, {"search", ui.t("Find", "بحث")}};
         LinearLayout row = rowShell(); row.setBackground(null); row.setElevation(0);
         for (int k = 0; k < 4; k++) { final int mk = k; row.addView(rowChip(it[k][0], it[k][1], v -> { hideDrawRow(); setMeasureKind(mk); }), new LinearLayout.LayoutParams(ui.dp(56), -2)); }
         row.addView(rowChip(it[4][0], it[4][1], v -> { hideDrawRow(); findDialog(); }), new LinearLayout.LayoutParams(ui.dp(56), -2));
-        measRow = row; toolDropdown(measBtn, row);
+        measRow = row; toolDropdown(measBtn, row); refreshBar();
     }
 
     // ------------------------------------------------------------ block placement (approved Dec 9)
@@ -1497,9 +1527,8 @@ final class CadUi {
     /** One icon cell with a tiny caption (approved Dec 9): every panel action is an icon that shows its function. */
     private LinearLayout iconCell(String ic, View custom, String caption, int color, boolean enabled, View.OnClickListener cb) {
         LinearLayout cell = ui.vbox(); cell.setGravity(Gravity.CENTER); cell.setPadding(ui.dp(2), ui.dp(4), ui.dp(2), ui.dp(4)); cell.setContentDescription(caption);
-        if (custom != null) cell.addView(custom, new LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)));
-        else cell.addView(a.icon(ic, 22, enabled ? color : ui.sub), new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)));
-        TextView tv = fitLabel(caption, color == 0xFFD64545 ? 0xFFD64545 : ui.text); cell.addView(tv, new LinearLayout.LayoutParams(-1, -2));
+        cell.addView(custom != null ? custom : a.icon(ic, 22, enabled ? color : ui.sub), new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)));   // one slot size for every cell (device feedback Dec 9)
+        TextView tv = capLabel(caption, color == 0xFFD64545 ? 0xFFD64545 : ui.text); cell.addView(tv, new LinearLayout.LayoutParams(-1, -2));
         if (enabled) cell.setOnClickListener(cb); else cell.setAlpha(0.45f);
         return cell;
     }
@@ -1522,11 +1551,18 @@ final class CadUi {
     private View colorSwatchRow(final Store.SLine l, final Store.SText x) {
         final int cur = x != null ? x.color : l.color;
         LinearLayout wrap = chipScroll("inlineColor"); LinearLayout row = chipRowOf(wrap);
+        swatchesInto(row, cur, aci -> pickColor(l, x, aci));
+        return wrap;
+    }
+    interface IntCb { void pick(int aci); }
+    /** Real color swatches (approved mockups Dec 9): the Auto tile (red/green oval + caption) then one oval per ACI color, the current one
+        checked; a tap reports the ACI index. Shared by the properties card and the layer sheet so both look the same (device feedback Dec 9). */
+    void swatchesInto(LinearLayout row, final int cur, final IntCb cb) {
         GradientDrawable half = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFFE03131, 0xFF2F9E44}); half.setShape(GradientDrawable.OVAL);
-        LinearLayout auto = ui.vbox(); auto.setGravity(Gravity.CENTER); auto.setPadding(ui.dp(4), 0, ui.dp(4), 0);
+        LinearLayout auto = ui.vbox(); auto.setGravity(Gravity.CENTER); auto.setPadding(ui.dp(4), 0, ui.dp(4), 0); auto.setContentDescription(ui.t("Auto", "تلقائي"));
         View ad = new View(a); ad.setBackground(half); auto.addView(ad, new LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)));
         TextView at = t(ui.t("Auto", "تلقائي"), 11, cur == 0 ? ui.primary : ui.sub, cur == 0); auto.addView(at);
-        auto.setOnClickListener(v -> pickColor(l, x, 0)); row.addView(auto);
+        auto.setOnClickListener(v -> cb.pick(0)); row.addView(auto);
         int[] sw = SWATCH;
         if (cur != 0) { boolean in = false; for (int s2 : SWATCH) if (s2 == cur) in = true; if (!in) { sw = Arrays.copyOf(SWATCH, SWATCH.length + 1); sw[SWATCH.length] = cur; } }
         for (int s2 : sw) {
@@ -1534,10 +1570,10 @@ final class CadUi {
             GradientDrawable g = new GradientDrawable(); g.setShape(GradientDrawable.OVAL); g.setColor(Aci.rgb(s2, ui.dark)); g.setStroke(ui.dp(1), s2 == 7 && ui.dark ? 0xFFADB5BD : ui.line);
             View cv = new View(a); cv.setBackground(g); f2.addView(cv, new FrameLayout.LayoutParams(ui.dp(26), ui.dp(26), Gravity.CENTER));
             if (s2 == cur) { CheckBoxView k = new CheckBoxView(a, 0, 0, (s2 == 7 || s2 == 2) ? 0xFF212529 : Color.WHITE, 0, 0); k.setChecked(true); f2.addView(k, new FrameLayout.LayoutParams(ui.dp(16), ui.dp(16), Gravity.CENTER)); }
-            final int aci = s2; f2.setOnClickListener(v -> pickColor(l, x, aci));
+            f2.setContentDescription("ACI " + s2);
+            final int aci = s2; f2.setOnClickListener(v -> cb.pick(aci));
             row.addView(f2, new LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)));
         }
-        return wrap;
     }
     private void pickColor(Store.SLine l, Store.SText x, int aci) {
         store.pushUndo(); if (x != null) { x.color = aci; x.colorRgb = 0; } else { l.color = aci; l.colorRgb = 0; }
@@ -1593,6 +1629,7 @@ final class CadUi {
         row.addView(iconCell("layers", null, ui.t("Layer", "الطبقة"), ui.primary, true, v -> toggleExpand(4)), new LinearLayout.LayoutParams(0, -2, 1f));
         row.addView(iconCell("fit", null, ui.t("Zoom", "تقريب"), ui.primary, true, v -> zoomShape(l)), new LinearLayout.LayoutParams(0, -2, 1f));
         row.addView(iconCell("trash", null, ui.t("Delete", "حذف"), 0xFFD64545, true, v -> shapeDelete(l)), new LinearLayout.LayoutParams(0, -2, 1f));
+        uniformCaptions(row);
         card.addView(row, ui.lp(-1, -2, 0, 4, 0, 0));
     }
     /** The expanded inline section under the property row (approved Dec 9). */
@@ -1627,6 +1664,7 @@ final class CadUi {
             r.addView(iconCell("trash", null, ui.t("Delete", "حذف"), 0xFFD64545, true, v -> multiDelete()), new LinearLayout.LayoutParams(0, -2, 1f));
         }
         r.addView(iconCell("x", null, ui.t("Clear", "إلغاء"), ui.primary, true, v -> clearSel()), new LinearLayout.LayoutParams(0, -2, 1f));
+        uniformCaptions(r);
         card.addView(r, ui.lp(-1, -2, 0, 6, 0, 0));
     }
 
@@ -1963,6 +2001,8 @@ final class CadUi {
     }
 
     private static final int[] SWATCH = {1, 2, 3, 4, 5, 6, 7, 8, 30};
+    static final int SWATCH_COUNT = SWATCH.length;   // package-visible for tests
+    static final String CURVE_ICON = "arc";   // the measure Curve and draw Arc share one glyph (device feedback Dec 9)
 
     private View colorDot(int argb, View.OnClickListener cb) {
         FrameLayout f = new FrameLayout(a);
@@ -2385,6 +2425,7 @@ final class CadUi {
             }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show(); }), new LinearLayout.LayoutParams(0, -2, 1f));
         strip.addView(iconCell("trash", null, ui.t("Delete", "حذف"), 0xFFD64545, true, v -> ui.dlg(a).setTitle(ui.t("Delete layer?", "حذف الطبقة؟")).setMessage(ui.t("Shapes on it move to the default layer. One undo brings them back.", "الأشكال عليها تنتقل للطبقة الافتراضية. تراجع واحد يعيدها."))
             .setPositiveButton(ui.t("Delete", "حذف"), (d2, w2) -> { deleteLayer(key); h[0].dismiss(); layersSheet(); }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show()), new LinearLayout.LayoutParams(0, -2, 1f));
+        uniformCaptions(strip);
         b.addView(strip, ui.lp(-1, -2, 0, 0, 0, 4));
         if (expand == 1) b.addView(layerColorRow(key, name, h), ui.lp(-1, -2, 0, 4, 0, 0));
         else if (expand == 2) b.addView(layerLtypeRow(key, name, h), ui.lp(-1, -2, 0, 4, 0, 0));
@@ -2392,13 +2433,12 @@ final class CadUi {
         h[0] = a.sheet(name, null, b, null, null);
     }
 
-    /** Inline layer color chips (approved Dec 9): Auto plus ACI 1-7, current highlighted; a tap applies and collapses. */
-    private View layerColorRow(final String key, final String name, final Dialog[] h) {
+    /** Inline layer color swatches (approved mockups layers_inline23 / panel_icons23): the same real color ovals as the
+        properties card - never text chips; a tap applies and collapses. */
+    View layerColorRow(final String key, final String name, final Dialog[] h) {   // package-visible for tests
         LinearLayout wrap = chipScroll("inlineColor"); LinearLayout row = chipRowOf(wrap);
         Store.SLayer d = store.layerDef(key); final int cur = d != null ? d.color : 0;
-        String[] names = {ui.t("Auto", "تلقائي"), "ACI 1", "ACI 2", "ACI 3", "ACI 4", "ACI 5", "ACI 6", "ACI 7"}; final int[] vals = {0, 1, 2, 3, 4, 5, 6, 7};
-        for (int k = 0; k < vals.length; k++) { final int q = k;
-            row.addView(chip(names[k], vals[k] == cur, v -> { setLayerProp(key, vals[q], null, -1); h[0].dismiss(); layerOpsSheet(name, key, 0); }), ui.lp(-2, -2, 4, 0, 4, 0)); }
+        swatchesInto(row, cur, aci -> { setLayerProp(key, aci, null, -1); h[0].dismiss(); layerOpsSheet(name, key, 0); });
         return wrap;
     }
     /** Inline layer linetype chips (approved Dec 9). */

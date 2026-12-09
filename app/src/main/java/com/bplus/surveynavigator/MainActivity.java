@@ -680,7 +680,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         final List<GeoPoint> pts = new ArrayList<>();
         final List<List<GeoPoint>> lines = new ArrayList<>();
         final List<Boolean> closed = new ArrayList<>();
-        final Paint pp = new Paint(Paint.ANTI_ALIAS_FLAG), tp = new Paint(Paint.ANTI_ALIAS_FLAG), lp = new Paint(Paint.ANTI_ALIAS_FLAG), gp = new Paint(Paint.ANTI_ALIAS_FLAG), halo = new Paint(Paint.ANTI_ALIAS_FLAG), hfp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint pp = new Paint(Paint.ANTI_ALIAS_FLAG), tp = new Paint(Paint.ANTI_ALIAS_FLAG), lp = new Paint(Paint.ANTI_ALIAS_FLAG), gp = new Paint(Paint.ANTI_ALIAS_FLAG), halo = new Paint(Paint.ANTI_ALIAS_FLAG), hfp = new Paint(Paint.ANTI_ALIAS_FLAG), selRing = new Paint(Paint.ANTI_ALIAS_FLAG), pwp = new Paint(Paint.ANTI_ALIAS_FLAG), prp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final RectF tmpR = new RectF();
         final Point tmp = new Point(), tmp2 = new Point();
         MapOverlay() {
             lp.setStyle(Paint.Style.STROKE); lp.setStrokeWidth(4); lp.setColor(0xFF0B7285);
@@ -927,24 +928,31 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 pp.setColor(0xFF1971C2); c.drawCircle(tmp2.x, tmp2.y, 11, pp);
             }
             final List<RectF> placed = new ArrayList<>();   // label boxes already on screen (declutter)
+            android.graphics.Rect scr = pr.getScreenRect();   // only points near the screen are drawn or labeled (performance, device feedback Dec 9)
+            int mgn = 90, scrW = scr.width(), scrH = scr.height();
+            selRing.setStyle(Paint.Style.STROKE); selRing.setStrokeWidth(5); selRing.setColor(0xFFD9480F);
             for (int i = 0; i < pts.size(); i++) {
                 if (store.hidden.contains(ptLayer(store.points.get(i)))) continue;
                 pr.toPixels(pts.get(i), tmp);
+                if (tmp.x < -mgn || tmp.y < -mgn || tmp.x > scrW + mgn || tmp.y > scrH + mgn) continue;   // off-screen: no marker, no label
                 boolean sel = i == selected;
+                boolean cadSel = cad != null && !cad.selPts.isEmpty() && cad.selPts.contains(i);   // box/tap-selected survey point (device feedback Dec 9)
                 pp.setStyle(Paint.Style.FILL); pp.setColor(Color.WHITE); c.drawCircle(tmp.x, tmp.y, sel ? 17 : 13, pp);
                 pp.setColor(sel ? 0xFFD9480F : (store.points.get(i).reached ? 0xFF2F9E44 : 0xFF14532D)); c.drawCircle(tmp.x, tmp.y, sel ? 12 : 9, pp);
-                if (sel) pointLabel(c, i, tmp.x, tmp.y, placed, true);   // the selected point always keeps its label
+                if (cadSel) c.drawCircle(tmp.x, tmp.y, 19, selRing);   // selection halo ring, visible on any base map
+                if (sel || cadSel) pointLabel(c, i, tmp.x, tmp.y, placed, sel);   // selected points keep their labels (the GPS-selected one always)
             }
             if (showNames) for (int i = 0; i < pts.size(); i++) {
-                if (i == selected || store.hidden.contains(ptLayer(store.points.get(i)))) continue;
+                if (i == selected || (cad != null && cad.selPts.contains(i)) || store.hidden.contains(ptLayer(store.points.get(i)))) continue;
                 pr.toPixels(pts.get(i), tmp);
+                if (tmp.x < -mgn || tmp.y < -mgn || tmp.x > scrW + mgn || tmp.y > scrH + mgn) continue;
                 pointLabel(c, i, tmp.x, tmp.y, placed, false);
             }
         }
         /** White pill with a thin ring behind on-map text: dark text stays readable over ANY base map and theme (device feedback Dec 9). */
-        void labelPill(Canvas c, float l, float t, float rr, float b) {
-            Paint pw = new Paint(Paint.ANTI_ALIAS_FLAG); pw.setColor(Color.WHITE); c.drawRoundRect(new RectF(l, t, rr, b), 14, 14, pw);
-            Paint pr2 = new Paint(Paint.ANTI_ALIAS_FLAG); pr2.setStyle(Paint.Style.STROKE); pr2.setStrokeWidth(2); pr2.setColor(0xFF9AA4AE); c.drawRoundRect(new RectF(l, t, rr, b), 14, 14, pr2);
+        void labelPill(Canvas c, float l, float t, float rr, float b) {   // reused paints/rect: no per-label allocations every frame (performance, Dec 9)
+            pwp.setColor(Color.WHITE); tmpR.set(l, t, rr, b); c.drawRoundRect(tmpR, 14, 14, pwp);
+            prp.setStyle(Paint.Style.STROKE); prp.setStrokeWidth(2); prp.setColor(0xFF9AA4AE); c.drawRoundRect(tmpR, 14, 14, prp);
         }
         /** Point name label with declutter: tries above-right, below-right, above-left, below-left; hides when every slot
             overlaps an already drawn label. force (the selected point) draws the first slot regardless. */
@@ -2502,8 +2510,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         adv.setOnClickListener(v -> advBox.setVisibility(advBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
         c3.addView(adv); c3.addView(advBox);
         advBox.addView(settingRow("ruler", ui.t("Custom system (Transverse Mercator)", "نظام مخصص (Transverse Mercator)"), null, v -> customCrs(cc -> { store.setCrs(cc.key); recreate(); })));
-        advBox.addView(settingRow("trash", ui.t("Delete all points in this project", "حذف كل نقاط هذا المشروع"), null, v -> ui.dlg(this).setView(ui.msg(ui.t("Delete all points and lines in this project?", "حذف كل النقاط والخطوط في هذا المشروع؟")))
-                .setPositiveButton(ui.t("Delete", "حذف"), (d, w) -> { store.pushUndo(); store.points.clear(); store.lines.clear(); store.texts.clear(); selected = -1; store.edited(); fitted = false; afterEdit(); })
+        advBox.addView(settingRow("trash", ui.t("Clear this project", "مسح هذا المشروع"), null, v -> ui.dlg(this).setView(ui.msg(ui.t("Delete EVERYTHING in this project: all points, shapes, texts and placed blocks? One undo brings them back.", "حذف كل شيء في هذا المشروع: كل النقاط والأشكال والنصوص والبلوكات الموضوعة؟ تراجع واحد يعيدها.")))
+                .setPositiveButton(ui.t("Clear", "مسح"), (d, w) -> { store.pushUndo(); store.points.clear(); store.lines.clear(); store.texts.clear(); store.inserts.clear(); selected = -1; if (cad != null) cad.clearSel(); store.edited(); fitted = false; afterEdit(); })
                 .setNegativeButton(ui.t("Cancel", "إلغاء"), null).show()));
         return root;
     }
