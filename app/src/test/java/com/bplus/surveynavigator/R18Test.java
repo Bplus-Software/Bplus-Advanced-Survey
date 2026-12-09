@@ -65,7 +65,7 @@ public class R18Test {
 
     @Test public void barHasSixToolsAndRows() {
         MainActivity a = app("en");
-        assertEquals(6, a.cad.bar.getChildCount());   // Select + Point + Draw + Edit + Measure + Layers; Line/Area live in the Draw grid, no duplicates (approved Dec 9)
+        assertEquals(6, a.cad.bar.getChildCount());   // Select + Box + Draw + Edit + Measure + Layers (approved Dec 9): point lives as the first chip in the Draw grid, box select is its own tool
         assertFalse(a.cad.hasFloatRow());
         a.cad.editRowToggle(); assertTrue(a.cad.hasFloatRow());
         a.cad.editRowToggle(); assertFalse(a.cad.hasFloatRow());

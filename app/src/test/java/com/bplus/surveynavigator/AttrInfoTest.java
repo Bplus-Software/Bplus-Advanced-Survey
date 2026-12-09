@@ -28,11 +28,11 @@ public class AttrInfoTest {
         assertEquals(View.VISIBLE, b.getVisibility());
     }
 
-    @Test public void hiddenInNoMap() {
+    @Test public void visibleInNoMap() {
         MainActivity a = app("nomap");
         View b = a.styleSeg.findViewWithTag("attrSeg");
         assertNotNull(b);
-        assertEquals(View.GONE, b.getVisibility());
+        assertEquals("one (i) only, always visible - the credit lives in About when No Map (approved Dec 9)", View.VISIBLE, b.getVisibility());
     }
 
     @Test public void neverChangesStyle() {

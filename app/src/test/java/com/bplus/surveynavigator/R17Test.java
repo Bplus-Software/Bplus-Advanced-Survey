@@ -67,14 +67,14 @@ public class R17Test {
         a.locateMeForTest();                        // a tap on the button resumes a paused follow
         assertTrue(a.following());
     }
-    @Test public void mapMaxZoomStaysAtTileSourceMaxSoNoGrayTiles() throws Exception {
+    @Test public void mapMaxZoomIsDeepOnEveryStyle() throws Exception {
         MainActivity a = app("en");
         java.lang.reflect.Field mf = MainActivity.class.getDeclaredField("map"); mf.setAccessible(true);
         org.osmdroid.views.MapView m = (org.osmdroid.views.MapView) mf.get(a);
         java.lang.reflect.Method st = MainActivity.class.getDeclaredMethod("applyStyle"); st.setAccessible(true);
         for (String k : new String[]{"street", "sat", "hybrid"}) {
             a.store.prefs.edit().putString("map", k).commit(); st.invoke(a);
-            assertEquals(k, 19.0, m.getMaxZoomLevel(), 0.001);   // MAPNIK and Esri both stop at 19; deeper zoom used to show gray "Map data not yet available"
+            assertEquals(k, 21.0, m.getMaxZoomLevel(), 0.001);   // deep zoom on every style (device feedback Dec 9): the tile chain approximates past the source max instead of going gray
         }
     }
 }

@@ -27,7 +27,7 @@ import java.util.*;
 
 /** Map tools: draw and measure (point, line, area), snap, select, edit, layers, text. Works on the open project. */
 final class CadUi {
-    static final int SELECT = 0, POINT = 1, LINE = 2, AREA = 3, MEASURE = 4, VERTEX = 5, CIRCLE = 6, ARC = 7, CLOUD = 8, LEADER = 9, RECT = 10;
+    static final int SELECT = 0, POINT = 1, LINE = 2, AREA = 3, MEASURE = 4, VERTEX = 5, CIRCLE = 6, ARC = 7, CLOUD = 8, LEADER = 9, RECT = 10, BOX = 11;
     /** Snap target kinds (OSNAP-style): each has its own map marker and its own toggle. */
     static final int SN_NODE = 1, SN_END = 2, SN_MID = 3, SN_INT = 4, SN_CEN = 5, SN_NEAR = 6, SN_EXT = 7;
     static final String DRAW = "DRAW";
@@ -64,7 +64,7 @@ final class CadUi {
     }
 
     boolean busy() { return mode != SELECT || selKind != 0; }
-    boolean drawing() { return mode != SELECT; }
+    boolean drawing() { return mode != SELECT && mode != BOX; }   // Box is a selection mode: plain drags pan and taps reach pick (approved Dec 9)
 
     // ------------------------------------------------------------ views
     void attach(FrameLayout f) {
@@ -93,9 +93,9 @@ final class CadUi {
         f.addView(loupe, new FrameLayout.LayoutParams(-1, -1));
         // bottom tool bar
         bar = ui.hbox(); bar.setBackground(ui.round(ui.card, 18)); bar.setElevation(ui.dp(5)); bar.setPadding(ui.dp(4), 0, ui.dp(4), 0);
-        String[] ic = {"sel", "pin"};   // Line and Area moved into the Draw menu: no duplicates in the bar (approved Dec 9)
-        String[] nm = {ui.t("Select", "اختيار"), ui.t("Point", "نقطة")};
-        int[] modes = {SELECT, POINT};
+        String[] ic = {"sel", "box"};   // Select and Box are the mode cells: Point lives in the Draw menu with its functions (approved Dec 9)
+        String[] nm = {ui.t("Select", "اختيار"), ui.t("Box", "إطار")};
+        int[] modes = {SELECT, BOX};
         for (int i = 0; i < 2; i++) {
             LinearLayout b = ui.vbox(); b.setGravity(Gravity.CENTER); final int m = modes[i];
             b.addView(a.icon(ic[i], 22, ui.sub)); TextView t = fitLabel(nm[i], ui.sub);
@@ -160,7 +160,7 @@ final class CadUi {
         TextView t = (TextView) b.getChildAt(1); t.setTextColor(on ? Color.WHITE : ui.sub); t.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
     }
     private void refreshBar() {
-        int[] modes = {SELECT, POINT};
+        int[] modes = {SELECT, BOX};
         for (int i = 0; i < toolBtns.size(); i++) styleBarBtn(toolBtns.get(i), mode == modes[i] || (mode == VERTEX && i == 0));
         if (measBtn != null) styleBarBtn(measBtn, mode == MEASURE);
         if (editBtn != null) styleBarBtn(editBtn, editRow != null);
@@ -187,12 +187,14 @@ final class CadUi {
         clearSel(); refreshBar(); moved(); refreshCard(); map.invalidate();
     }
 
-    void clearSel() { cornerReset(); breakOp = false; selKind = 0; selIdx = -1; selSet.clear(); selPts.clear(); selTxts.clear(); selIns.clear(); cancelBoxPending(); boxArm = false; boxActive = false; if (mode == VERTEX) mode = SELECT; refreshBar(); refreshCard(); map.invalidate(); }
+    void clearSel() { cornerReset(); breakOp = false; cardExpand = 0; selKind = 0; selIdx = -1; selSet.clear(); selPts.clear(); selTxts.clear(); selIns.clear(); cancelBoxPending(); boxArm = false; boxActive = false; if (mode == VERTEX) mode = SELECT; refreshBar(); refreshCard(); map.invalidate(); }
 
     /** Box-select multi-selection (approved Dec 9): indices of the shapes caught by the rubber band. */
     final List<Integer> selSet = new ArrayList<>();
     /** Box-selected survey points, texts and block inserts (device feedback Dec 9: the box catches everything). */
     final List<Integer> selPts = new ArrayList<>(), selTxts = new ArrayList<>(), selIns = new ArrayList<>();
+    /** Which property section is expanded inline in the selection card: 0 none, 1 color, 2 linetype, 3 weight, 4 layer (approved Dec 9). */
+    int cardExpand = 0;
     boolean boxArm = false, boxActive = false; float boxX0, boxY0, boxX1, boxY1;
     /** Long-press arming (device feedback Dec 9): the rubber band starts only after a still long press on empty space. */
     boolean boxPending = false;
@@ -444,10 +446,10 @@ final class CadUi {
     void refreshCard() {
         if (card == null) return;
         card.removeAllViews();
-        if (mode == SELECT && breakOp) {   // break-at-point prompt (approved Dec 9)
+        if (mode == SELECT && breakOp) {   // break-at-point, two steps with a prompt each (approved Dec 9)
             card.setVisibility(View.VISIBLE);
-            card.addView(t(ui.t("Tap a polyline at the point to break it", "المس بولي لاين عند نقطة الكسر"), 13, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 8));
-            card.addView(btn(ui.t("Cancel", "إلغاء"), false, v -> { breakOp = false; refreshCard(); }), new LinearLayout.LayoutParams(-1, ui.dp(46)));
+            card.addView(t(breakStage == 0 ? ui.t("Step 1: tap the polyline to break", "الخطوة ١: المس البولي لاين المراد كسره") : ui.t("Step 2: tap where to split it", "الخطوة ٢: المس مكان الكسر"), 13, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 8));
+            card.addView(btn(ui.t("Cancel", "إلغاء"), false, v -> { breakOp = false; breakStage = 0; refreshCard(); }), new LinearLayout.LayoutParams(-1, ui.dp(46)));
             return;
         }
         if (mode == SELECT && cornerOp != 0) { cornerCard(); return; }
@@ -759,8 +761,8 @@ final class CadUi {
     /** Draw tools dropdown anchored at the Draw button (approved mockup Dec 9, grid Dec 9): line, area, text, circle, arc, cloud, rectangle, leader, block. */
     void drawSheet() {
         if (drawRow != null) { hideDrawRow(); return; }
-        String[][] r1 = {{"line", ui.t("Line", "خط")}, {"poly", ui.t("Area", "مساحة")}, {"text", ui.t("Text", "نص")}, {"circle", ui.t("Circle", "دائرة")}, {"arc", ui.t("Arc", "منحنى")}};
-        List<String[]> r2 = new ArrayList<>(java.util.Arrays.asList(new String[][]{{"cloud", ui.t("Cloud", "سحابة")}, {"rect", ui.t("Rectangle", "مستطيل")}, {"leader", ui.t("Leader", "خط إشارة")}}));
+        String[][] r1 = {{"pin", ui.t("Point", "نقطة")}, {"line", ui.t("Line", "خط")}, {"poly", ui.t("Area", "مساحة")}, {"text", ui.t("Text", "نص")}, {"circle", ui.t("Circle", "دائرة")}};   // Point moved here from the bar, first cell (approved Dec 9)
+        List<String[]> r2 = new ArrayList<>(java.util.Arrays.asList(new String[][]{{"arc", ui.t("Arc", "منحنى")}, {"cloud", ui.t("Cloud", "سحابة")}, {"rect", ui.t("Rectangle", "مستطيل")}, {"leader", ui.t("Leader", "خط إشارة")}}));
         if (!store.blocks.isEmpty()) r2.add(new String[]{"block", ui.t("Block", "بلوك")});   // place an imported block (approved Dec 9)
         LinearLayout grid = ui.vbox();
         grid.addView(drawChips(r1));
@@ -772,7 +774,8 @@ final class CadUi {
         for (String[] x : it) {
             LinearLayout c = rowChip(x[0], x[1], v -> {
                 hideDrawRow();
-                if (x[0].equals("line")) setMode(LINE);
+                if (x[0].equals("pin")) setMode(POINT);
+                else if (x[0].equals("line")) setMode(LINE);
                 else if (x[0].equals("poly")) setMode(AREA);
                 else if (x[0].equals("text")) addText();
                 else if (x[0].equals("circle")) setMode(CIRCLE);
@@ -959,7 +962,7 @@ final class CadUi {
         lv.setOnItemClickListener((av, v, p, id) -> {
             Object[] m = matches.get(p);
             a.map.getController().setCenter(new GeoPoint((double) m[1], (double) m[2]));
-            if ((int) m[3] == 0) { selKind = 2; selIdx = (int) m[4]; selSet.clear(); setMode(SELECT); refreshBar(); refreshCard(); }
+            if ((int) m[3] == 0) { selKind = 2; selIdx = (int) m[4]; selSet.clear(); selPts.clear(); selTxts.clear(); selIns.clear(); cardExpand = 0; setMode(SELECT); refreshBar(); refreshCard(); }   // same stale-member fix
             dlg.dismiss();
         });
     }
@@ -971,8 +974,8 @@ final class CadUi {
     }
 
     /** Break-at-point (approved Dec 9): tap a polyline where it should split; snap applies; one undo restores. */
-    boolean breakOp = false;
-    void startBreak() { breakOp = true; cornerReset(); refreshCard(); map.invalidate(); }
+    boolean breakOp = false; int breakStage = 0;   // 0 = pick the polyline, 1 = tap the split point on it (approved flow, Dec 9)
+    void startBreak() { breakOp = true; breakStage = 0; cornerReset(); refreshCard(); map.invalidate(); }
 
     private void editOp(String op) {
         switch (op) {
@@ -1470,13 +1473,13 @@ final class CadUi {
         if (total == 1 && selSet.size() == 1) { selKind = 1; selIdx = selSet.get(0); selSet.clear(); }        // single shape keeps its card, plus the action bar (device feedback Dec 9)
         else if (total == 1 && selTxts.size() == 1) { selKind = 2; selIdx = selTxts.get(0); selTxts.clear(); }   // single text keeps its card, plus the action bar
         else { selKind = 1; selIdx = selSet.isEmpty() ? -1 : selSet.get(0); }                                  // multi, or a single point/block: the action bar shows
-        refreshBar(); refreshCard();
+        cardExpand = 0; refreshBar(); refreshCard();
     }
 
     /** Selection action bar (approved mockup Dec 9; device feedback Dec 9: shown for ANY selection - a multi set, a single point, a single shape or a single text). */
     private void multiCard() {
         card.setVisibility(View.VISIBLE);
-        card.addView(t(selSummary() + ui.t(" selected", " محددة"), 15, ui.text, true), ui.lp(-1, -2, 0, 2, 0, 8));
+        card.addView(t(selSummary() + ui.t(" selected", " محددة"), 13, ui.sub, true), ui.lp(-1, -2, 0, 2, 0, 4));
         selActionRows();
     }
 
@@ -1491,21 +1494,140 @@ final class CadUi {
         return android.text.TextUtils.join(ui.t(", ", "، "), parts);
     }
 
-    /** The two command rows: measure/copy/move + layer/delete/clear, operating on the effective selection. */
+    /** One icon cell with a tiny caption (approved Dec 9): every panel action is an icon that shows its function. */
+    private LinearLayout iconCell(String ic, View custom, String caption, int color, boolean enabled, View.OnClickListener cb) {
+        LinearLayout cell = ui.vbox(); cell.setGravity(Gravity.CENTER); cell.setPadding(ui.dp(2), ui.dp(4), ui.dp(2), ui.dp(4)); cell.setContentDescription(caption);
+        if (custom != null) cell.addView(custom, new LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)));
+        else cell.addView(a.icon(ic, 22, enabled ? color : ui.sub), new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)));
+        TextView tv = fitLabel(caption, color == 0xFFD64545 ? 0xFFD64545 : ui.text); cell.addView(tv, new LinearLayout.LayoutParams(-1, -2));
+        if (enabled) cell.setOnClickListener(cb); else cell.setAlpha(0.45f);
+        return cell;
+    }
+    private void toggleExpand(int k) { cardExpand = cardExpand == k ? 0 : k; refreshCard(); }
+    /** One labeled chip for the inline pickers; the current value is highlighted. */
+    private TextView chip(String label, boolean on, View.OnClickListener cb) {
+        TextView ch = t(label, 13, on ? Color.WHITE : ui.text, on);
+        ch.setBackground(ui.round(on ? ui.primary : ui.card, 10)); ch.setPadding(ui.dp(10), ui.dp(6), ui.dp(10), ui.dp(6));
+        ch.setOnClickListener(cb); return ch;
+    }
+    /** Horizontal-scroll chip container, tagged for tests. */
+    private LinearLayout chipScroll(String cd) {
+        LinearLayout wrap = ui.vbox(); wrap.setBackground(ui.round(ui.chip, 12)); wrap.setPadding(ui.dp(8), ui.dp(6), ui.dp(8), ui.dp(6)); wrap.setContentDescription(cd);
+        HorizontalScrollView hs = new HorizontalScrollView(a); hs.setHorizontalScrollBarEnabled(false); LinearLayout row = ui.hbox();
+        hs.addView(row); wrap.addView(hs); return wrap;
+    }
+    private LinearLayout chipRowOf(LinearLayout wrap) { return (LinearLayout) ((HorizontalScrollView) wrap.getChildAt(0)).getChildAt(0); }
+
+    /** Inline color swatches (approved Dec 9): Auto plus AutoCAD's standard colors, current marked; a tap applies with undo and collapses - no dialog. */
+    private View colorSwatchRow(final Store.SLine l, final Store.SText x) {
+        final int cur = x != null ? x.color : l.color;
+        LinearLayout wrap = chipScroll("inlineColor"); LinearLayout row = chipRowOf(wrap);
+        GradientDrawable half = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFFE03131, 0xFF2F9E44}); half.setShape(GradientDrawable.OVAL);
+        LinearLayout auto = ui.vbox(); auto.setGravity(Gravity.CENTER); auto.setPadding(ui.dp(4), 0, ui.dp(4), 0);
+        View ad = new View(a); ad.setBackground(half); auto.addView(ad, new LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)));
+        TextView at = t(ui.t("Auto", "تلقائي"), 11, cur == 0 ? ui.primary : ui.sub, cur == 0); auto.addView(at);
+        auto.setOnClickListener(v -> pickColor(l, x, 0)); row.addView(auto);
+        int[] sw = SWATCH;
+        if (cur != 0) { boolean in = false; for (int s2 : SWATCH) if (s2 == cur) in = true; if (!in) { sw = Arrays.copyOf(SWATCH, SWATCH.length + 1); sw[SWATCH.length] = cur; } }
+        for (int s2 : sw) {
+            FrameLayout f2 = new FrameLayout(a);
+            GradientDrawable g = new GradientDrawable(); g.setShape(GradientDrawable.OVAL); g.setColor(Aci.rgb(s2, ui.dark)); g.setStroke(ui.dp(1), s2 == 7 && ui.dark ? 0xFFADB5BD : ui.line);
+            View cv = new View(a); cv.setBackground(g); f2.addView(cv, new FrameLayout.LayoutParams(ui.dp(26), ui.dp(26), Gravity.CENTER));
+            if (s2 == cur) { CheckBoxView k = new CheckBoxView(a, 0, 0, (s2 == 7 || s2 == 2) ? 0xFF212529 : Color.WHITE, 0, 0); k.setChecked(true); f2.addView(k, new FrameLayout.LayoutParams(ui.dp(16), ui.dp(16), Gravity.CENTER)); }
+            final int aci = s2; f2.setOnClickListener(v -> pickColor(l, x, aci));
+            row.addView(f2, new LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)));
+        }
+        return wrap;
+    }
+    private void pickColor(Store.SLine l, Store.SText x, int aci) {
+        store.pushUndo(); if (x != null) { x.color = aci; x.colorRgb = 0; } else { l.color = aci; l.colorRgb = 0; }
+        store.edited(); cardExpand = 0; changed(); refreshCard(); map.invalidate();
+    }
+    /** Inline linetype chips (approved Dec 9): ByLayer plus the DXF linetypes, inside the card. */
+    private View ltypeChipRow(final Store.SLine l) {
+        final String[] lt = {"", "CONTINUOUS", "DASHED", "DOTTED", "DASHDOT", "CENTER"};
+        LinearLayout wrap = chipScroll("inlineLtype"); LinearLayout row = chipRowOf(wrap);
+        final String cur = l.ltype == null ? "" : l.ltype;
+        for (int k = 0; k < lt.length; k++) { final int q = k;
+            row.addView(chip(k == 0 ? ui.t("ByLayer", "حسب الطبقة") : ltypeLabel(lt[k]), lt[k].equals(cur), v -> {
+                store.pushUndo(); l.ltype = lt[q]; store.edited(); cardExpand = 0; changed(); refreshCard(); map.invalidate(); }), ui.lp(-2, -2, 4, 0, 4, 0)); }
+        return wrap;
+    }
+    /** Inline lineweight chips (approved Dec 9): ByLayer plus mm choices, inside the card. */
+    private View weightChipRow(final Store.SLine l) {
+        String[] names = {ui.t("ByLayer", "حسب الطبقة"), "0.13 mm", "0.25 mm", "0.35 mm", "0.50 mm", "0.70 mm", "1.00 mm"};
+        LinearLayout wrap = chipScroll("inlineWeight"); LinearLayout row = chipRowOf(wrap);
+        for (int k = 0; k < names.length; k++) { final int q = k;
+            row.addView(chip(names[k], Store.LWEIGHTS[k] == l.weight, v -> {
+                store.pushUndo(); l.weight = Store.LWEIGHTS[q]; store.edited(); cardExpand = 0; changed(); refreshCard(); map.invalidate(); }), ui.lp(-2, -2, 4, 0, 4, 0)); }
+        return wrap;
+    }
+    /** Inline layer chips (approved Dec 9): assign the shape to an existing layer with one tap. */
+    private View layerChipRow(final Store.SLine l) {
+        Set<String> names = new TreeSet<>();
+        for (Store.SLine q : store.lines) names.add(q.layer == null ? "" : q.layer);
+        for (Store.SPoint p : store.points) names.add(layerOf(p));
+        for (Store.SText x2 : store.texts) names.add(x2.layer == null || x2.layer.isEmpty() ? "TEXT" : x2.layer);
+        LinearLayout wrap = chipScroll("inlineLayer"); LinearLayout row = chipRowOf(wrap);
+        final String cur = l.layer == null ? "" : l.layer;
+        for (final String nm : names) if (!nm.isEmpty()) row.addView(chip(nm, nm.equals(cur), v -> {
+            store.pushUndo(); l.layer = nm; store.edited(); cardExpand = 0; changed(); refreshCard(); map.invalidate(); }), ui.lp(-2, -2, 4, 0, 4, 0));
+        return wrap;
+    }
+    /** Zoom the map to the selected shape (approved Dec 9). */
+    private void zoomShape(Store.SLine l) {
+        List<GeoPoint> g = new ArrayList<>(); for (double[] d : lls(l)) g.add(new GeoPoint(d[0], d[1]));
+        if (g.isEmpty()) return;
+        if (g.size() == 1) { map.getController().setZoom(19.0); map.getController().setCenter(g.get(0)); }
+        else { BoundingBox bb = BoundingBox.fromGeoPoints(g); map.post(() -> map.zoomToBoundingBox(bb.increaseByScale(1.3f), true)); }
+    }
+    private void shapeDelete(final Store.SLine l) {
+        ui.confirmDelete(ui.t("Delete shape", "حذف الشكل"), ui.t("Delete this shape? You can undo until the project is closed.", "حذف الشكل؟ يمكن التراجع حتى إغلاق المشروع."), () -> { store.pushUndo(); store.lines.remove(l); store.edited(); clearSel(); changed(); });
+    }
+    /** The single-shape property row (approved Dec 9): color, linetype, weight, layer, zoom, delete - tidy icons with tiny captions. */
+    private void shapePropRow(final Store.SLine l) {
+        LinearLayout row = ui.hbox();
+        row.addView(iconCell(null, colorDot(Aci.lineColor(l, ui.dark), null), ui.t("Color", "اللون"), ui.primary, true, v -> toggleExpand(1)), new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(iconCell("dash", null, ui.t("Linetype", "نوع الخط"), ui.primary, true, v -> toggleExpand(2)), new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(iconCell("wt", null, ui.t("Lineweight", "السماكة"), ui.primary, true, v -> toggleExpand(3)), new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(iconCell("layers", null, ui.t("Layer", "الطبقة"), ui.primary, true, v -> toggleExpand(4)), new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(iconCell("fit", null, ui.t("Zoom", "تقريب"), ui.primary, true, v -> zoomShape(l)), new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(iconCell("trash", null, ui.t("Delete", "حذف"), 0xFFD64545, true, v -> shapeDelete(l)), new LinearLayout.LayoutParams(0, -2, 1f));
+        card.addView(row, ui.lp(-1, -2, 0, 4, 0, 0));
+    }
+    /** The expanded inline section under the property row (approved Dec 9). */
+    private void shapeExpandSection(Store.SLine l) {
+        if (cardExpand == 1) card.addView(colorSwatchRow(l, null), ui.lp(-1, -2, 0, 4, 0, 0));
+        else if (cardExpand == 2) card.addView(ltypeChipRow(l), ui.lp(-1, -2, 0, 4, 0, 0));
+        else if (cardExpand == 3) card.addView(weightChipRow(l), ui.lp(-1, -2, 0, 4, 0, 0));
+        else if (cardExpand == 4) card.addView(layerChipRow(l), ui.lp(-1, -2, 0, 4, 0, 0));
+    }
+    /** Text card icon row (approved Dec 9): color (inline), edit, move to the map centre, delete. */
+    private void textPropRow(final Store.SText x) {
+        LinearLayout row = ui.hbox();
+        row.addView(iconCell(null, colorDot(Aci.textColor(x, ui.dark, 0xFF1B2733), null), ui.t("Color", "اللون"), ui.primary, true, v -> toggleExpand(1)), new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(iconCell("edit", null, ui.t("Edit", "تعديل"), ui.primary, true, v -> textDialog(x)), new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(iconCell("move", null, ui.t("Move here", "انقل هنا"), ui.primary, true, v -> { store.pushUndo(); double[] en = toCrs(center()); x.crs = store.crsKey(); x.e = en[0]; x.n = en[1]; store.edited(); changed(); }), new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(iconCell("trash", null, ui.t("Delete", "حذف"), 0xFFD64545, true, v -> ui.confirmDelete(ui.t("Delete text", "حذف النص"), ui.t("Delete this text? You can undo until the project is closed.", "حذف النص؟ يمكن التراجع حتى إغلاق المشروع."), () -> { store.pushUndo(); store.texts.remove(x); store.edited(); clearSel(); changed(); })), new LinearLayout.LayoutParams(0, -2, 1f));
+        card.addView(row, ui.lp(-1, -2, 0, 8, 0, 0));
+    }
+
+    /** The selection action row (approved Dec 9): compact function icons with tiny captions. A multi set gets Measure/Copy/Move/Layer/Delete/Clear;
+        for a single shape or text the property row already carries Layer and Delete, so they are not duplicated here. */
     private void selActionRows() {
-        LinearLayout r1 = ui.hbox();
-        Button ms = btn(ui.t("Measure", "قياس"), true, v -> multiMeasureSheet()); ms.setEnabled(!effLines().isEmpty());   // only shapes measure
-        r1.addView(ms, new LinearLayout.LayoutParams(0, ui.dp(46), 1f));
-        Button cp = btn(ui.t("Copy", "نسخ"), false, v -> multiMoveDialog(true)); cp.setEnabled(!effLines().isEmpty() || !effTxts().isEmpty() || !selIns.isEmpty());   // points are not copied
-        r1.addView(cp, ui.lp(0, ui.dp(46), 6, 0, 0, 0)); ((LinearLayout.LayoutParams) r1.getChildAt(1).getLayoutParams()).weight = 1f;
-        r1.addView(btn(ui.t("Move", "تحريك"), false, v -> multiMoveDialog(false)), ui.lp(0, ui.dp(46), 6, 0, 0, 0)); ((LinearLayout.LayoutParams) r1.getChildAt(2).getLayoutParams()).weight = 1f;
-        card.addView(r1);
-        LinearLayout r2 = ui.hbox();
-        r2.addView(btn(ui.t("Layer", "الطبقة"), false, v -> multiLayerDialog()), new LinearLayout.LayoutParams(0, ui.dp(46), 1f));
-        Button del = btn(ui.t("Delete", "حذف"), false, v -> multiDelete()); del.setTextColor(0xFFD64545);
-        r2.addView(del, ui.lp(0, ui.dp(46), 6, 0, 0, 0)); ((LinearLayout.LayoutParams) r2.getChildAt(1).getLayoutParams()).weight = 1f;
-        r2.addView(btn(ui.t("Clear", "إلغاء التحديد"), false, v -> clearSel()), ui.lp(0, ui.dp(46), 6, 0, 0, 0)); ((LinearLayout.LayoutParams) r2.getChildAt(2).getLayoutParams()).weight = 1f;
-        card.addView(r2, ui.lp(-1, -2, 0, 6, 0, 0));
+        boolean multi = selTotal() > 0;
+        LinearLayout r = ui.hbox();
+        boolean canMeasure = !effLines().isEmpty();
+        boolean canCopy = canMeasure || !effTxts().isEmpty() || !selIns.isEmpty();   // points are not copied
+        r.addView(iconCell("ruler", null, ui.t("Measure", "قياس"), ui.primary, canMeasure, v -> multiMeasureSheet()), new LinearLayout.LayoutParams(0, -2, 1f));
+        r.addView(iconCell("copy", null, ui.t("Copy", "نسخ"), ui.primary, canCopy, v -> multiMoveDialog(true)), new LinearLayout.LayoutParams(0, -2, 1f));
+        r.addView(iconCell("move", null, ui.t("Move", "تحريك"), ui.primary, true, v -> multiMoveDialog(false)), new LinearLayout.LayoutParams(0, -2, 1f));
+        if (multi) {   // single shape/text: Layer and Delete live in the property row - never duplicated (approved Dec 9)
+            r.addView(iconCell("layers", null, ui.t("Layer", "الطبقة"), ui.primary, true, v -> multiLayerDialog()), new LinearLayout.LayoutParams(0, -2, 1f));
+            r.addView(iconCell("trash", null, ui.t("Delete", "حذف"), 0xFFD64545, true, v -> multiDelete()), new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        r.addView(iconCell("x", null, ui.t("Clear", "إلغاء"), ui.primary, true, v -> clearSel()), new LinearLayout.LayoutParams(0, -2, 1f));
+        card.addView(r, ui.lp(-1, -2, 0, 6, 0, 0));
     }
 
     /** Offset one lat/lon by meters; returns the new lat/lon. */
@@ -1625,7 +1747,7 @@ final class CadUi {
             cloudOptions(src);
             return true;
         }
-        if (mode != SELECT && mode != VERTEX) return false;
+        if (mode != SELECT && mode != VERTEX && mode != BOX) return false;
         if (mode == VERTEX) {
             // Vertex editing: only the handles react; an empty tap keeps the mode alive (approved mockup, Dec 8).
             if (selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) {
@@ -1674,8 +1796,12 @@ final class CadUi {
             Store.SText x = store.texts.get(i); if (store.hidden.contains(x.layer == null || x.layer.isEmpty() ? "TEXT" : x.layer)) continue;
             double[] q = x.latLon(); pr.toPixels(new GeoPoint(q[0], q[1]), p0); double d = Math.hypot(e.getX() - p0.x - ui.dp(14), e.getY() - p0.y + ui.dp(6)); if (d < best) { best = d; bk = 2; bi = i; }
         }
-        if (bk == 0) { if (selKind != 0) { clearSel(); return true; } return false; }
-        mode = SELECT; selKind = bk; selIdx = bi; selSet.clear(); a.deselectPoint(); refreshBar(); refreshCard(); map.invalidate(); return true;
+        if (bk == 0) {
+            if (mode == BOX) { clearSel(); setMode(SELECT); return true; }   // an empty tap exits the Box tool (approved Dec 9)
+            if (selKind != 0) { clearSel(); return true; } return false;
+        }
+        if (mode != BOX) mode = SELECT;   // a shape tap inside Box selects and STAYS in Box (approved Dec 9)
+        selKind = bk; selIdx = bi; selSet.clear(); selPts.clear(); selTxts.clear(); selIns.clear(); cardExpand = 0; a.deselectPoint(); refreshBar(); refreshCard(); map.invalidate(); return true;   // tap owns the selection: no stale box members (device bug Dec 9)
     }
     /** Nearest vertex handle of the shape to a screen point, or -1. Handles are the tappable circles of vertex edit mode. */
     int hitVertex(Store.SLine l, float x, float y) {
@@ -1782,7 +1908,6 @@ final class CadUi {
         card.setVisibility(View.VISIBLE);
         LinearLayout h = ui.hbox(); View dot = new View(a); dot.setBackground(ui.round(layerColor(l.layer), 2)); h.addView(dot, new LinearLayout.LayoutParams(ui.dp(10), ui.dp(10)));
         TextView tt = t(l.isCircle() ? ui.t("Circle", "دائرة") : l.isArc() ? ui.t("Arc", "منحنى") : l.isCloud() ? ui.t("Revision cloud", "سحابة مراجعة") : l.isLeader() ? ui.t("Leader", "خط إشارة") : l.closed ? ui.t("Area shape", "شكل مغلق") : ui.t("Line", "خط"), 15, ui.text, true); tt.setPaddingRelative(ui.dp(8), 0, 0, 0); h.addView(tt, new LinearLayout.LayoutParams(0, -2, 1f));
-        h.addView(colorDot(Aci.lineColor(l, ui.dark), v -> colorDialog(false)), new LinearLayout.LayoutParams(ui.dp(34), ui.dp(34)));
         h.addView(a.fab("x", false, 30, v -> clearSel()), new LinearLayout.LayoutParams(ui.dp(30), ui.dp(30))); card.addView(h);
         LinearLayout r = ui.hbox();
         r.addView(col2(ui.t("Layer", "الطبقة"), l.layer == null || l.layer.isEmpty() ? "-" : l.layer, ui.text, 14), new LinearLayout.LayoutParams(0, -2, 1f));
@@ -1798,15 +1923,8 @@ final class CadUi {
         if (l.closed) r.addView(col2(ui.t("Area", "المساحة"), Geo.fmt(Geo.area(p)) + ui.t(" m²", " م²"), ui.primary, 14), new LinearLayout.LayoutParams(0, -2, 1f));
         else r.addView(col2(ui.t("Vertices", "الرؤوس"), String.valueOf(p.size()), ui.text, 14), new LinearLayout.LayoutParams(0, -2, 1f));
         }
-        LinearLayout pr2 = ui.hbox();
-        LinearLayout lt = col2(ui.t("Linetype", "نوع الخط"), l.ltype == null || l.ltype.isEmpty() ? ui.t("ByLayer", "حسب الطبقة") : ltypeLabel(l.ltype), ui.primary, 14);
-        lt.setOnClickListener(v -> shapeLtypeDialog(l));
-        pr2.addView(lt, new LinearLayout.LayoutParams(0, -2, 1f));
-        LinearLayout wt = col2(ui.t("Lineweight", "سماكة الخط"), l.weight == 0 ? ui.t("ByLayer", "حسب الطبقة") : String.format(java.util.Locale.US, "%.2f", l.weight / 100.0) + " mm", ui.primary, 14);
-        wt.setOnClickListener(v -> shapeWeightDialog(l));
-        pr2.addView(wt, new LinearLayout.LayoutParams(0, -2, 1f));
-        card.addView(pr2);
         card.addView(r, ui.lp(-1, -2, 0, 8, 0, 8));
+        shapePropRow(l); shapeExpandSection(l);
         LinearLayout b = ui.hbox();
         if (l.isPlain()) {
             Button v1 = btn(ui.t("Vertices as points", "الرؤوس كنقاط"), true, v -> verticesAsPoints(l)); v1.setTextSize(13);
@@ -1839,15 +1957,9 @@ final class CadUi {
         if (selIdx < 0 || selIdx >= store.texts.size()) { selKind = 0; card.setVisibility(View.GONE); return; }
         Store.SText x = store.texts.get(selIdx); card.setVisibility(View.VISIBLE);
         LinearLayout h = ui.hbox(); TextView tt = t(x.text, 16, ui.text, true); h.addView(tt, new LinearLayout.LayoutParams(0, -2, 1f));
-        h.addView(colorDot(Aci.textColor(x, ui.dark, 0xFF1B2733), v -> colorDialog(true)), new LinearLayout.LayoutParams(ui.dp(34), ui.dp(34)));
         h.addView(a.fab("x", false, 30, v -> clearSel()), new LinearLayout.LayoutParams(ui.dp(30), ui.dp(30))); card.addView(h);
-        LinearLayout b = ui.hbox();
-        Button e1 = btn(ui.t("Edit text", "تعديل النص"), true, v -> textDialog(x)); e1.setTextSize(13);
-        Button e2 = btn(ui.t("Move here", "انقل هنا"), false, v -> { store.pushUndo(); double[] en = toCrs(center()); x.crs = store.crsKey(); x.e = en[0]; x.n = en[1]; store.edited(); changed(); }); e2.setTextSize(13);
-        Button e3 = btn(ui.t("Delete", "حذف"), false, v -> ui.confirmDelete(ui.t("Delete text", "حذف النص"), ui.t("Delete this text? You can undo until the project is closed.", "حذف النص؟ يمكن التراجع حتى إغلاق المشروع."), () -> { store.pushUndo(); store.texts.remove(x); store.edited(); clearSel(); changed(); })); e3.setTextSize(13); e3.setTextColor(0xFFD64545);
-        b.addView(e1, new LinearLayout.LayoutParams(0, ui.dp(46), 1f)); b.addView(e2, ui.lp(0, ui.dp(46), 6, 0, 0, 0)); b.addView(e3, ui.lp(0, ui.dp(46), 6, 0, 0, 0));
-        ((LinearLayout.LayoutParams) e2.getLayoutParams()).weight = 1; ((LinearLayout.LayoutParams) e3.getLayoutParams()).weight = 0.8f;
-        card.addView(b, ui.lp(-1, -2, 0, 8, 0, 0));
+        textPropRow(x);
+        if (cardExpand == 1) card.addView(colorSwatchRow(null, x), ui.lp(-1, -2, 0, 6, 0, 0));
     }
 
     private static final int[] SWATCH = {1, 2, 3, 4, 5, 6, 7, 8, 30};
@@ -1857,53 +1969,6 @@ final class CadUi {
         GradientDrawable g = new GradientDrawable(); g.setShape(GradientDrawable.OVAL); g.setColor(argb); g.setStroke(ui.dp(1.5f), ui.line);
         View c = new View(a); c.setBackground(g); f.addView(c, new FrameLayout.LayoutParams(ui.dp(22), ui.dp(22), Gravity.CENTER));
         f.setOnClickListener(cb); return f;
-    }
-
-    /** Shape linetype (approved Dec 9): ByLayer plus the DXF linetypes. Applies with undo. */
-    void shapeLtypeDialog(Store.SLine l) {
-        String[] lt = {"", "CONTINUOUS", "DASHED", "DOTTED", "DASHDOT", "CENTER"};
-        String[] names = new String[lt.length]; names[0] = ui.t("ByLayer", "حسب الطبقة"); for (int i = 1; i < lt.length; i++) names[i] = ltypeLabel(lt[i]);
-        ui.dlg(a).setTitle(ui.t("Linetype", "نوع الخط")).setItems(names, (d2, w2) -> {
-            store.pushUndo(); l.ltype = lt[w2]; store.edited(); changed(); refreshCard(); map.invalidate();
-        }).show();
-    }
-
-    /** Shape lineweight (approved Dec 9): ByLayer plus mm choices. Applies with undo. */
-    void shapeWeightDialog(Store.SLine l) {
-        String[] names = {ui.t("ByLayer", "حسب الطبقة"), "0.13 mm", "0.25 mm", "0.35 mm", "0.50 mm", "0.70 mm", "1.00 mm"};
-        ui.dlg(a).setTitle(ui.t("Lineweight", "سماكة الخط")).setItems(names, (d2, w2) -> {
-            store.pushUndo(); l.weight = Store.LWEIGHTS[w2]; store.edited(); changed(); refreshCard(); map.invalidate();
-        }).show();
-    }
-
-    /** Color picker for the selected shape or text: Auto plus AutoCAD's standard colors, current marked. Applies with undo. */
-    private void colorDialog(boolean isText) {
-        final Store.SLine l = isText ? null : store.lines.get(selIdx);
-        final Store.SText x = isText ? store.texts.get(selIdx) : null;
-        final int cur = isText ? x.color : l.color;
-        final android.app.AlertDialog[] hd = new android.app.AlertDialog[1];
-        LinearLayout box = new LinearLayout(a); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(ui.dp(18), ui.dp(4), ui.dp(18), ui.dp(8));
-        View.OnClickListener pick = v -> { int aci = (Integer) v.getTag(); store.pushUndo(); if (isText) { x.color = aci; x.colorRgb = 0; } else { l.color = aci; l.colorRgb = 0; } store.edited(); changed(); hd[0].dismiss(); };
-        LinearLayout auto = ui.hbox(); auto.setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(8));
-        GradientDrawable half = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFFE03131, 0xFF2F9E44}); half.setShape(GradientDrawable.OVAL);
-        View adot = new View(a); adot.setBackground(half); auto.addView(adot, new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)));
-        TextView at = t(isText ? ui.t("Automatic (default text color)", "تلقائي (لون النص الافتراضي)") : ui.t("Automatic (red area / green line)", "تلقائي (أحمر للمساحة / أخضر للخط)"), 14, ui.text, false);
-        at.setPaddingRelative(ui.dp(10), 0, 0, 0); auto.addView(at, new LinearLayout.LayoutParams(0, -2, 1f));
-        CheckBoxView ack = new CheckBoxView(a, 0, 0, ui.primary, 0, 0); ack.setChecked(cur == 0); auto.addView(ack, new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)));
-        auto.setTag(0); auto.setOnClickListener(pick); box.addView(auto);
-        int[] sw = SWATCH;
-        if (cur != 0) { boolean in = false; for (int s : SWATCH) if (s == cur) in = true; if (!in) { sw = Arrays.copyOf(SWATCH, SWATCH.length + 1); sw[SWATCH.length] = cur; } }
-        LinearLayout row = null;
-        for (int i = 0; i < sw.length; i++) {
-            if (i % 5 == 0) { row = new LinearLayout(a); row.setGravity(Gravity.CENTER); box.addView(row, new LinearLayout.LayoutParams(-1, -2)); }
-            FrameLayout f = new FrameLayout(a);
-            GradientDrawable g = new GradientDrawable(); g.setShape(GradientDrawable.OVAL); g.setColor(Aci.rgb(sw[i], ui.dark)); g.setStroke(ui.dp(1), sw[i] == 7 && ui.dark ? 0xFFADB5BD : ui.line);
-            View c = new View(a); c.setBackground(g); f.addView(c, new FrameLayout.LayoutParams(ui.dp(34), ui.dp(34), Gravity.CENTER));
-            if (sw[i] == cur) { CheckBoxView k = new CheckBoxView(a, 0, 0, (sw[i] == 7 || sw[i] == 2) ? 0xFF212529 : Color.WHITE, 0, 0); k.setChecked(true); f.addView(k, new FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER)); }
-            f.setTag(sw[i]); f.setOnClickListener(pick);
-            row.addView(f, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
-        }
-        hd[0] = ui.dlg(a).setTitle(isText ? ui.t("Text color", "لون النص") : ui.t("Line color", "لون الخط")).setView(box).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
     }
 
     private void verticesAsPoints(Store.SLine l) {
@@ -2294,49 +2359,65 @@ final class CadUi {
         }
     }
 
-    /** Layer options (approved Dec 9): rename, colour, linetype, lineweight, zoom, delete. */
-    private void layerOpsSheet(String name, final String key) {
+    /** Layer options (approved Dec 9): one icon strip where every icon shows its function - visibility, color, linetype, weight, zoom, rename, delete.
+        Color, linetype and weight expand INSIDE the sheet instead of opening another dialog (no menu opens a menu). */
+    private void layerOpsSheet(String name, final String key) { layerOpsSheet(name, key, 0); }
+    private void layerOpsSheet(final String name, final String key, final int expand) {
         LinearLayout b = ui.vbox();
         Store.SLayer d = store.layerDef(key);
-        String sub = ui.t("Color ", "اللون ") + (d != null && d.color != 0 ? "ACI " + d.color : ui.t("Auto", "تلقائي")) + "  ·  " + ltypeLabel(d == null ? "" : d.ltype) + "  ·  " + (d != null && d.weight > 0 ? String.format(java.util.Locale.US, "%.2f", d.weight / 100.0) + " mm" : ui.t("Default weight", "سماكة افتراضية"));
+        String sub = ui.t("Color ", "اللون ") + (d != null && d.color != 0 ? "ACI " + d.color : ui.t("Auto", "تلقائي")) + "  -  " + ltypeLabel(d == null ? "" : d.ltype) + "  -  " + (d != null && d.weight > 0 ? String.format(java.util.Locale.US, "%.2f", d.weight / 100.0) + " mm" : ui.t("Default weight", "سماكة افتراضية"));
         b.addView(ui.label(sub, 13, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 8));
-        Dialog[] h = new Dialog[1];
-        b.addView(layerOpsRow("edit", ui.t("Rename", "إعادة تسمية"), v -> {
+        final Dialog[] h = new Dialog[1];
+        final boolean hid = store.hidden.contains(key);
+        LinearLayout strip = ui.hbox();
+        strip.addView(iconCell("eye", null, hid ? ui.t("Show", "إظهار") : ui.t("Hide", "إخفاء"), ui.primary, true, v -> {
+            if (hid) store.hidden.remove(key); else store.hidden.add(key); store.saveView(); changedLayers(); h[0].dismiss(); layerOpsSheet(name, key, expand); }), new LinearLayout.LayoutParams(0, -2, 1f));
+        strip.addView(iconCell("drop", null, ui.t("Color", "اللون"), ui.primary, true, v -> { h[0].dismiss(); layerOpsSheet(name, key, expand == 1 ? 0 : 1); }), new LinearLayout.LayoutParams(0, -2, 1f));
+        strip.addView(iconCell("dash", null, ui.t("Linetype", "نوع الخط"), ui.primary, true, v -> { h[0].dismiss(); layerOpsSheet(name, key, expand == 2 ? 0 : 2); }), new LinearLayout.LayoutParams(0, -2, 1f));
+        strip.addView(iconCell("wt", null, ui.t("Lineweight", "السماكة"), ui.primary, true, v -> { h[0].dismiss(); layerOpsSheet(name, key, expand == 3 ? 0 : 3); }), new LinearLayout.LayoutParams(0, -2, 1f));
+        strip.addView(iconCell("fit", null, ui.t("Zoom", "تقريب"), ui.primary, true, v -> { h[0].dismiss(); zoomLayer(key, name); }), new LinearLayout.LayoutParams(0, -2, 1f));
+        strip.addView(iconCell("edit", null, ui.t("Rename", "إعادة تسمية"), ui.primary, true, v -> {
             LinearLayout bx = ui.vbox(); bx.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
             EditText ne = a.edit(ui.t("New name", "الاسم الجديد"), false); ne.setText(name); bx.addView(ne);
             ui.dlg(a).setTitle(ui.t("Rename layer", "إعادة تسمية الطبقة")).setView(bx).setPositiveButton(ui.t("Rename", "إعادة تسمية"), (d2, w2) -> {
                 if (!renameLayer(key, ne.getText().toString())) Toast.makeText(a, ui.t("Name is empty or already used", "الاسم فارغ أو مستخدم"), Toast.LENGTH_SHORT).show();
                 h[0].dismiss(); layersSheet();
-            }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
-        }));
-        b.addView(layerOpsRow("set", ui.t("Color", "اللون"), v -> {
-            String[] names = {ui.t("Auto", "تلقائي"), "ACI 1 " + ui.t("Red", "أحمر"), "ACI 2 " + ui.t("Yellow", "أصفر"), "ACI 3 " + ui.t("Green", "أخضر"), "ACI 4 " + ui.t("Cyan", "سماوي"), "ACI 5 " + ui.t("Blue", "أزرق"), "ACI 6 " + ui.t("Magenta", "أرجواني"), "ACI 7 " + ui.t("White", "أبيض")};
-            int[] vals = {0, 1, 2, 3, 4, 5, 6, 7};
-            ui.dlg(a).setTitle(ui.t("Layer color", "لون الطبقة")).setItems(names, (d2, w2) -> { setLayerProp(key, vals[w2], null, -1); h[0].dismiss(); layersSheet(); }).show();
-        }));
-        b.addView(layerOpsRow("line", ui.t("Linetype", "نوع الخط"), v -> {
-            String[] lt = {"CONTINUOUS", "DASHED", "DOTTED", "DASHDOT", "CENTER"};
-            String[] names = new String[lt.length]; for (int i = 0; i < lt.length; i++) names[i] = ltypeLabel(lt[i]);
-            ui.dlg(a).setTitle(ui.t("Layer linetype", "نوع خط الطبقة")).setItems(names, (d2, w2) -> { setLayerProp(key, -1, lt[w2], -1); h[0].dismiss(); layersSheet(); }).show();
-        }));
-        b.addView(layerOpsRow("tools", ui.t("Lineweight", "سماكة الخط"), v -> {
-            String[] names = {ui.t("Default", "افتراضي"), "0.13 mm", "0.25 mm", "0.35 mm", "0.50 mm", "0.70 mm", "1.00 mm"};
-            ui.dlg(a).setTitle(ui.t("Layer lineweight", "سماكة خط الطبقة")).setItems(names, (d2, w2) -> { setLayerProp(key, -1, null, Store.LWEIGHTS[w2]); h[0].dismiss(); layersSheet(); }).show();
-        }));
-        b.addView(layerOpsRow("fit", ui.t("Zoom to layer", "التقريب على الطبقة"), v -> { h[0].dismiss(); zoomLayer(key, name); }));
-        TextView del = t(ui.t("Delete layer", "حذف الطبقة"), 15, 0xFFD64545, true); del.setPadding(0, ui.dp(12), 0, ui.dp(12));
-        del.setOnClickListener(v -> ui.dlg(a).setTitle(ui.t("Delete layer?", "حذف الطبقة؟")).setMessage(ui.t("Shapes on it move to the default layer. One undo brings them back.", "الأشكال عليها تنتقل للطبقة الافتراضية. تراجع واحد يعيدها."))
-            .setPositiveButton(ui.t("Delete", "حذف"), (d2, w2) -> { deleteLayer(key); h[0].dismiss(); layersSheet(); }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show());
-        b.addView(del);
+            }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show(); }), new LinearLayout.LayoutParams(0, -2, 1f));
+        strip.addView(iconCell("trash", null, ui.t("Delete", "حذف"), 0xFFD64545, true, v -> ui.dlg(a).setTitle(ui.t("Delete layer?", "حذف الطبقة؟")).setMessage(ui.t("Shapes on it move to the default layer. One undo brings them back.", "الأشكال عليها تنتقل للطبقة الافتراضية. تراجع واحد يعيدها."))
+            .setPositiveButton(ui.t("Delete", "حذف"), (d2, w2) -> { deleteLayer(key); h[0].dismiss(); layersSheet(); }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show()), new LinearLayout.LayoutParams(0, -2, 1f));
+        b.addView(strip, ui.lp(-1, -2, 0, 0, 0, 4));
+        if (expand == 1) b.addView(layerColorRow(key, name, h), ui.lp(-1, -2, 0, 4, 0, 0));
+        else if (expand == 2) b.addView(layerLtypeRow(key, name, h), ui.lp(-1, -2, 0, 4, 0, 0));
+        else if (expand == 3) b.addView(layerWeightRow(key, name, h), ui.lp(-1, -2, 0, 4, 0, 0));
         h[0] = a.sheet(name, null, b, null, null);
     }
 
-    private LinearLayout layerOpsRow(String icon, String label, View.OnClickListener cb) {
-        LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(12), 0, ui.dp(12));
-        r.addView(a.icon(icon, 22, ui.primary));
-        TextView x = t(label, 15, ui.text, false); x.setPaddingRelative(ui.dp(12), 0, 0, 0);
-        r.addView(x, new LinearLayout.LayoutParams(0, -2, 1f));
-        r.setOnClickListener(cb); return r;
+    /** Inline layer color chips (approved Dec 9): Auto plus ACI 1-7, current highlighted; a tap applies and collapses. */
+    private View layerColorRow(final String key, final String name, final Dialog[] h) {
+        LinearLayout wrap = chipScroll("inlineColor"); LinearLayout row = chipRowOf(wrap);
+        Store.SLayer d = store.layerDef(key); final int cur = d != null ? d.color : 0;
+        String[] names = {ui.t("Auto", "تلقائي"), "ACI 1", "ACI 2", "ACI 3", "ACI 4", "ACI 5", "ACI 6", "ACI 7"}; final int[] vals = {0, 1, 2, 3, 4, 5, 6, 7};
+        for (int k = 0; k < vals.length; k++) { final int q = k;
+            row.addView(chip(names[k], vals[k] == cur, v -> { setLayerProp(key, vals[q], null, -1); h[0].dismiss(); layerOpsSheet(name, key, 0); }), ui.lp(-2, -2, 4, 0, 4, 0)); }
+        return wrap;
+    }
+    /** Inline layer linetype chips (approved Dec 9). */
+    private View layerLtypeRow(final String key, final String name, final Dialog[] h) {
+        final String[] lt = {"", "CONTINUOUS", "DASHED", "DOTTED", "DASHDOT", "CENTER"};
+        LinearLayout wrap = chipScroll("inlineLtype"); LinearLayout row = chipRowOf(wrap);
+        Store.SLayer d = store.layerDef(key); final String cur = d == null || d.ltype == null ? "" : d.ltype;
+        for (int k = 0; k < lt.length; k++) { final int q = k;
+            row.addView(chip(k == 0 ? ui.t("ByLayer", "حسب الطبقة") : ltypeLabel(lt[k]), lt[k].equals(cur), v -> { setLayerProp(key, -1, lt[q], -1); h[0].dismiss(); layerOpsSheet(name, key, 0); }), ui.lp(-2, -2, 4, 0, 4, 0)); }
+        return wrap;
+    }
+    /** Inline layer lineweight chips (approved Dec 9). */
+    private View layerWeightRow(final String key, final String name, final Dialog[] h) {
+        String[] names = {ui.t("Default", "افتراضي"), "0.13 mm", "0.25 mm", "0.35 mm", "0.50 mm", "0.70 mm", "1.00 mm"};
+        LinearLayout wrap = chipScroll("inlineWeight"); LinearLayout row = chipRowOf(wrap);
+        Store.SLayer d = store.layerDef(key); final int cur = d != null ? d.weight : -1;
+        for (int k = 0; k < names.length; k++) { final int q = k;
+            row.addView(chip(names[k], Store.LWEIGHTS[q] == cur, v -> { setLayerProp(key, -1, null, Store.LWEIGHTS[q]); h[0].dismiss(); layerOpsSheet(name, key, 0); }), ui.lp(-2, -2, 4, 0, 4, 0)); }
+        return wrap;
     }
 
     private void changedLayers() { if (selKind == 1 && selIdx >= 0 && selIdx < store.lines.size() && store.hidden.contains(store.lines.get(selIdx).layer == null ? "" : store.lines.get(selIdx).layer)) clearSel(); a.afterEdit(); map.invalidate(); }
@@ -2382,9 +2463,12 @@ final class CadUi {
             tx.setTextSize(30); tx.setFakeBoldText(true); tx.setColor(Color.BLACK); halo.set(tx); halo.setStyle(Paint.Style.STROKE); halo.setStrokeWidth(7); halo.setColor(Color.WHITE);
             pill.setColor(Color.WHITE); pillS.setStyle(Paint.Style.STROKE); pillS.setStrokeWidth(3); pillS.setColor(0xFF4C88C8);
         }
-        void label(Canvas c, float x, float y, String s) {
+        void label(Canvas c, float x, float y, String s) { label(c, x, y, s, false); }
+        void label(Canvas c, float x, float y, String s, boolean sel) {
             Paint p = new Paint(tx); p.setTextSize(24); float w = p.measureText(s) + 20; RectF r = new RectF(x - w / 2, y - 18, x + w / 2, y + 18);
-            c.drawRoundRect(r, 18, 18, pill); c.drawRoundRect(r, 18, 18, pillS); c.drawText(s, x - w / 2 + 10, y + 8, p);
+            c.drawRoundRect(r, 18, 18, pill);
+            Paint ring = new Paint(pillS); if (sel) ring.setColor(ORANGE);
+            c.drawRoundRect(r, 18, 18, ring); c.drawText(s, x - w / 2 + 10, y + 8, p);
         }
         void draw(Canvas c, Projection pr, List<double[]> p, boolean closed, int color, boolean sq, boolean lbl) {
             if (p.isEmpty()) return; Path path = new Path();
@@ -2467,24 +2551,38 @@ final class CadUi {
         // ---- drag in select mode (approved mockup, Dec 8): text handle, arc anchors, circle centre and radius
         private double[] cpStart; private List<double[]> cpOrig; private int sdKind = 0, sdIdx = -1; private boolean sdUndo = false; private float sdDx, sdDy;
         /** Text box handle position in pixels: {handleX, handleY, anchorX, anchorY, boxRight}. */
-        /** Break-at-point tap (approved Dec 9): nearest plain polyline within tolerance; snap wins; splits it into two, or opens a closed ring at the tap. */
+        /** Break-at-point, two steps (approved Dec 9): step 1 picks the polyline, step 2 taps the split point on it; snap wins; one undo. */
         private void breakTap(float x, float y) {
             Projection pr = map.getProjection(); Point p0 = new Point(), p1 = new Point();
-            int bi = -1, bk = -1; double bt = 0, bd = ui.dp(28);
-            for (int i = 0; i < store.lines.size(); i++) {
-                Store.SLine l = store.lines.get(i); if (!l.isPlain() || l.pts.size() < 2) continue;
-                if (store.hidden.contains(l.layer == null ? "" : l.layer)) continue;
-                int n = l.pts.size(), segs = l.closed ? n : n - 1;
-                for (int k = 0; k < segs; k++) {
-                    double[] A = ll(l, k), B = ll(l, (k + 1) % n); pr.toPixels(new GeoPoint(A[0], A[1]), p0); pr.toPixels(new GeoPoint(B[0], B[1]), p1);
-                    double dx = p1.x - p0.x, dy = p1.y - p0.y, len2 = dx * dx + dy * dy; if (len2 < 1e-6) continue;
-                    double tt = ((x - p0.x) * dx + (y - p0.y) * dy) / len2; tt = Math.max(0, Math.min(1, tt));
-                    double d = Math.hypot(x - (p0.x + tt * dx), y - (p0.y + tt * dy));
-                    if (d < bd) { bd = d; bi = i; bk = k; bt = tt; }
+            if (breakStage == 0 || selKind != 1 || selIdx < 0 || selIdx >= store.lines.size() || !store.lines.get(selIdx).isPlain()) {   // step 1: pick the polyline
+                int bi = -1; double bd = ui.dp(28);
+                for (int i = 0; i < store.lines.size(); i++) {
+                    Store.SLine l = store.lines.get(i); if (!l.isPlain() || l.pts.size() < 2) continue;
+                    if (store.hidden.contains(l.layer == null ? "" : l.layer)) continue;
+                    int n = l.pts.size(), segs = l.closed ? n : n - 1;
+                    for (int k = 0; k < segs; k++) {
+                        double[] A = ll(l, k), B = ll(l, (k + 1) % n); pr.toPixels(new GeoPoint(A[0], A[1]), p0); pr.toPixels(new GeoPoint(B[0], B[1]), p1);
+                        double dx = p1.x - p0.x, dy = p1.y - p0.y, len2 = dx * dx + dy * dy; if (len2 < 1e-6) continue;
+                        double tt = ((x - p0.x) * dx + (y - p0.y) * dy) / len2; tt = Math.max(0, Math.min(1, tt));
+                        double d = Math.hypot(x - (p0.x + tt * dx), y - (p0.y + tt * dy));
+                        if (d < bd) { bd = d; bi = i; }
+                    }
                 }
+                if (bi < 0) { Toast.makeText(a, ui.t("No polyline here", "لا يوجد بولي لاين هنا"), Toast.LENGTH_SHORT).show(); return; }
+                selKind = 1; selIdx = bi; selSet.clear(); selPts.clear(); selTxts.clear(); selIns.clear();
+                breakStage = 1; refreshBar(); refreshCard(); map.invalidate();
+                return;
             }
-            if (bi < 0) { Toast.makeText(a, ui.t("No polyline here", "لا يوجد بولي لاين هنا"), Toast.LENGTH_SHORT).show(); return; }
-            Store.SLine l = store.lines.get(bi); int n = l.pts.size();
+            int bi = selIdx, bk = -1; double bt = 0, bd = ui.dp(28);   // step 2: split the selected polyline at the tap
+            Store.SLine l = store.lines.get(bi); int n = l.pts.size(), segs = l.closed ? n : n - 1;
+            for (int k = 0; k < segs; k++) {
+                double[] A = ll(l, k), B = ll(l, (k + 1) % n); pr.toPixels(new GeoPoint(A[0], A[1]), p0); pr.toPixels(new GeoPoint(B[0], B[1]), p1);
+                double dx = p1.x - p0.x, dy = p1.y - p0.y, len2 = dx * dx + dy * dy; if (len2 < 1e-6) continue;
+                double tt = ((x - p0.x) * dx + (y - p0.y) * dy) / len2; tt = Math.max(0, Math.min(1, tt));
+                double d = Math.hypot(x - (p0.x + tt * dx), y - (p0.y + tt * dy));
+                if (d < bd) { bd = d; bk = k; bt = tt; }
+            }
+            if (bk < 0) { Toast.makeText(a, ui.t("Tap on the selected polyline", "المس البولي لاين المحدد"), Toast.LENGTH_SHORT).show(); return; }
             int vAt = -1;
             if (bt < 1e-9) vAt = bk; else if (bt > 1 - 1e-9 && !(l.closed && bk == n - 1)) vAt = bk + 1;
             double[] en = null;
@@ -2514,7 +2612,7 @@ final class CadUi {
                 else { second.pts.add(en); for (int q = bk + 1; q < n; q++) second.pts.add(l.pts.get(q).clone()); while (l.pts.size() > bk + 1) l.pts.remove(l.pts.size() - 1); l.pts.add(en); }
                 store.lines.add(bi + 1, second);
             }
-            breakOp = false; store.edited(); changed();
+            breakOp = false; breakStage = 0; store.edited(); changed();
         }
 
         float[] textHandle(Store.SText x, Projection pr) {
@@ -2623,29 +2721,32 @@ final class CadUi {
                 }
             }
             if (mode == SELECT && selDrag(e, mv)) return true;   // handle drags (incl. a circle's centre) win over box select
-            if (mode == SELECT && cornerOp == 0 && !copyActive()) {   // box select: LONG PRESS on empty space, then drag (device feedback Dec 9); the map pans with two fingers (approved Dec 9)
+            if (mode == BOX && cornerOp == 0 && !copyActive()) {   // box select: only inside the Box tool (approved Dec 9): LONG PRESS on empty space, then drag; plain Select never arms, so its drags always pan
+                // Gesture arbitration (device bug Dec 9): the overlay NEVER consumes ACTION_DOWN while merely arming the box.
+                // A consumed DOWN starves the map's own pan detector of the gesture start, so a plain drag stopped panning
+                // (the view only jumped on later events) and empty-space taps never reached pick(). The overlay only starts
+                // consuming once the long press has actually armed; everything before that falls through to the map.
                 switch (e.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
                         boxActive = false; boxArm = false; boxX0 = boxX1 = e.getX(); boxY0 = boxY1 = e.getY();
                         boxPending = e.getPointerCount() == 1 && selKind != 2 && !hitShape(e.getX(), e.getY());
-                        if (boxPending) { mv.postDelayed(boxArmRun, android.view.ViewConfiguration.getLongPressTimeout()); return true; }
-                        break;
+                        if (boxPending) mv.postDelayed(boxArmRun, android.view.ViewConfiguration.getLongPressTimeout());
+                        return false;   // the map owns the gesture until the box actually arms
                     case MotionEvent.ACTION_POINTER_DOWN:
                         cancelBoxPending();
-                        if (boxArm) { boxArm = false; boxActive = false; mv.invalidate(); return false; }
-                        break;
+                        if (boxArm) { boxArm = false; boxActive = false; mv.invalidate(); }
+                        return false;   // two fingers always mean the map's pan/zoom
                     case MotionEvent.ACTION_MOVE:
-                        if (boxPending && !boxArm && Math.hypot(e.getX() - boxX0, e.getY() - boxY0) > ui.dp(10)) { cancelBoxPending(); return false; }   // moved before the long press: a pan, not a box
+                        if (boxPending && !boxArm && Math.hypot(e.getX() - boxX0, e.getY() - boxY0) > ui.dp(10)) cancelBoxPending();   // moved before the long press: a pan, not a box
                         if (boxArm) {
                             boxX1 = e.getX(); boxY1 = e.getY();
                             if (!boxActive && Math.hypot(boxX1 - boxX0, boxY1 - boxY0) > ui.dp(8)) boxActive = true;
                             if (boxActive) mv.invalidate();
-                            return true;
+                            return true;   // armed: the rubber band owns the rest of the gesture
                         }
-                        if (boxPending) return true;   // holding still while the long press arms
-                        break;
+                        return false;   // still arming: the map keeps its gesture (a still finger pans nothing)
                     case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL:
-                        boolean pend = boxPending; cancelBoxPending();
+                        cancelBoxPending();
                         if (boxArm) {
                             boolean was = boxActive; boxArm = false;
                             if (was) {   // right drag = window (fully inside), left drag = crossing (touched)
@@ -2654,8 +2755,7 @@ final class CadUi {
                             }
                             return true;
                         }
-                        if (pend) return true;
-                        break;
+                        return false;   // a plain tap: the map's detector completes it and pick() runs
                     default: break;
                 }
             }
@@ -2699,7 +2799,7 @@ final class CadUi {
                 Store.SText x = store.texts.get(i); if (store.hidden.contains(x.layer == null || x.layer.isEmpty() ? "TEXT" : x.layer)) continue;
                 double[] q = x.latLon(); pr.toPixels(new GeoPoint(q[0], q[1]), t0); boolean s = selKind == 2 && selIdx == i;
                 if (mv.getZoomLevelDouble() < 14 && !s) continue;
-                halo.setColor(a.darkMap() ? 0xFF101418 : Color.WHITE); tx.setColor(s ? ORANGE : Aci.textColor(x, a.darkMap(), a.darkMap() ? 0xFFE8EEF3 : 0xFF1B2733)); c.drawText(x.text, t0.x + 6, t0.y, halo); c.drawText(x.text, t0.x + 6, t0.y, tx);
+                label(c, t0.x + 6 + tx.measureText(x.text) / 2, t0.y - 12, x.text, s);   // dark text on a solid white pill on ANY base map and theme (device feedback Dec 9)
                 if (s) {   // selected text: blue box and a drag handle (move it with the finger)
                     float[] hh = textHandle(x, pr); Paint bx = new Paint(Paint.ANTI_ALIAS_FLAG); bx.setStyle(Paint.Style.STROKE); bx.setStrokeWidth(ui.dp(1.5f)); bx.setColor(0xFF4C88C8);
                     c.drawRect(t0.x + 2, t0.y - tx.getTextSize() - ui.dp(2), hh[4] + 4, t0.y + ui.dp(4), bx);

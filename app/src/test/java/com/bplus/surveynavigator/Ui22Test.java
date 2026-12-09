@@ -46,7 +46,7 @@ public class Ui22Test {
     @Test public void barIsSixCellsAndLabelsFit() {
         for (String lang : new String[]{"en", "ar"}) {
             setup(lang);
-            assertEquals("bar cells: Select, Point, Draw, Edit, Measure, Layers", 6, a.cad.bar.getChildCount());
+            assertEquals("bar cells: Select, Box, Draw, Edit, Measure, Layers - point is the first chip in the Draw grid, box select is its own tool (approved Dec 9)", 6, a.cad.bar.getChildCount());
             for (int i = 0; i < a.cad.bar.getChildCount(); i++) {
                 LinearLayout cell = (LinearLayout) a.cad.bar.getChildAt(i);
                 TextView tv = (TextView) cell.getChildAt(1);
@@ -106,13 +106,20 @@ public class Ui22Test {
             assertTrue("icon shows its function: " + k, p.containsKey(k) && p.get(k).length() > 5);
     }
 
-    @Test public void breakSplitsOpenPolyline() throws Exception {
+    private MotionEvent tap(float x, float y) { long t = SystemClock.uptimeMillis(); return MotionEvent.obtain(t, t, MotionEvent.ACTION_UP, x, y, 0); }
+
+    @Test public void breakSplitsOpenPolyline() {
         setup("en");
         Store.SLine l = new Store.SLine(); l.crs = s.crsKey(); l.layer = "DRAW"; l.color = 3; l.kind = "";
         l.pts.add(new double[]{553000, 2734000}); l.pts.add(new double[]{553100, 2734000}); l.pts.add(new double[]{553100, 2734100}); s.lines.add(l);
-        Method m = ov.getClass().getDeclaredMethod("breakTap", float.class, float.class); m.setAccessible(true);
-        Point mid = px(553050, 2734000);   // middle of the first segment
-        m.invoke(ov, (float) mid.x, (float) mid.y);
+        a.cad.startBreak();
+        Point on = px(553020, 2734000), mid = px(553050, 2734000);   // step 1 picks the line, step 2 picks the split point
+        assertTrue(a.cad.pick(tap(on.x, on.y)));
+        assertTrue("step 1 selects the polyline", a.cad.breakOp && a.cad.breakStage == 1);
+        assertEquals(1, a.cad.selKind); assertEquals(0, a.cad.selIdx);
+        assertEquals("nothing split yet", 1, s.lines.size());
+        assertTrue(a.cad.pick(tap(mid.x, mid.y)));
+        assertFalse("flow ends after the split", a.cad.breakOp);
         assertEquals("split into two", 2, s.lines.size());
         assertEquals(2, s.lines.get(0).pts.size());
         assertEquals(3, s.lines.get(1).pts.size());   // break point + the two remaining vertices
@@ -124,13 +131,14 @@ public class Ui22Test {
         assertEquals(3, s.lines.get(0).pts.size());
     }
 
-    @Test public void breakOpensClosedRing() throws Exception {
+    @Test public void breakOpensClosedRing() {
         setup("en");
         Store.SLine l = new Store.SLine(); l.crs = s.crsKey(); l.layer = "DRAW"; l.closed = true; l.kind = "";
         l.pts.add(new double[]{553000, 2734000}); l.pts.add(new double[]{553100, 2734000}); l.pts.add(new double[]{553100, 2734100}); s.lines.add(l);
-        Method m = ov.getClass().getDeclaredMethod("breakTap", float.class, float.class); m.setAccessible(true);
-        Point mid = px(553050, 2734000);
-        m.invoke(ov, (float) mid.x, (float) mid.y);
+        a.cad.startBreak();
+        Point on = px(553020, 2734000), mid = px(553050, 2734000);
+        assertTrue(a.cad.pick(tap(on.x, on.y)));
+        assertTrue(a.cad.pick(tap(mid.x, mid.y)));
         assertEquals("closed ring becomes one open polyline", 1, s.lines.size());
         assertFalse(s.lines.get(0).closed);
         assertEquals(5, s.lines.get(0).pts.size());   // 3 vertices + break point twice
@@ -165,6 +173,22 @@ public class Ui22Test {
         assertTrue(s.canUndo());
         s.undo();
         assertEquals(e0, s.lines.get(0).pts.get(0)[0], 1e-9);   // re-read from the store: undo restores copies
+    }
+
+    @Test public void breakOwnsTapsNearSurveyPoints() {
+        setup("en");
+        Store.SPoint p = new Store.SPoint(); p.name = "P1"; p.crs = s.crsKey(); p.e = 553020; p.n = 2734000; s.points.add(p);   // sits ON the line
+        Store.SLine l = new Store.SLine(); l.crs = s.crsKey(); l.layer = "DRAW"; l.kind = "";
+        l.pts.add(new double[]{553000, 2734000}); l.pts.add(new double[]{553100, 2734000}); s.lines.add(l);
+        a.cad.startBreak();
+        Point on = px(553020, 2734000);   // the tap is exactly on the survey point too
+        long t = SystemClock.uptimeMillis();
+        MotionEvent ev = MotionEvent.obtain(t, t, MotionEvent.ACTION_UP, on.x, on.y, 0);
+        boolean consumed = false;
+        for (Overlay o : a.map.getOverlays()) if (o.onSingleTapConfirmed(ev, a.map)) { consumed = true; break; }
+        assertTrue(consumed);
+        assertEquals("the pending Break op owns the tap, not point selection", -1, a.selected);
+        assertTrue("step 1 selected the polyline", a.cad.breakStage == 1 && a.cad.selIdx == 0);
     }
 
     @Test public void railKeepsEdgeInset() throws Exception {
