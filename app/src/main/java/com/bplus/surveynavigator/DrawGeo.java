@@ -100,6 +100,17 @@ public final class DrawGeo {
         return out;
     }
 
+    /** Point on the 3-point arc at exactly half its sweep (the true midpoint of the curve), in the units of the inputs.
+        Works for sweeps over 180 degrees. Null when the points are collinear (no arc). */
+    public static double[] arcMid(double ax, double ay, double mx, double my, double bx, double by) {
+        double[] g = arc3(ax, ay, mx, my, bx, by);
+        if (g == null) return null;
+        double span = ((g[4] - g[3]) % 360 + 360) % 360;
+        if (span < 1e-9) span = 360;
+        double a = Math.toRadians(g[3] + span / 2);
+        return new double[]{g[0] + g[2] * Math.cos(a), g[1] + g[2] * Math.sin(a)};
+    }
+
     /** Length of the 3-point arc (start, on-arc, end) in the units of the inputs; 0 when collinear. */
     public static double arcLength(double ax, double ay, double mx, double my, double bx, double by) {
         double[] g = arc3(ax, ay, mx, my, bx, by);

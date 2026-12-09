@@ -67,7 +67,7 @@ public class R20Test {
         for (float pxPerM : new float[]{0.05f, 0.3f, 1f, 3f, 10f, 100f, 1000f}) {
             double step = MainActivity.MapOverlay.gridStep(pxPerM);
             double span = step * pxPerM;
-            assertTrue("span " + span + " at " + pxPerM, span >= 24 && span <= 400);
+            assertTrue("span " + span + " at " + pxPerM, span >= 48 && span <= 400);   // wider 48-128 px band (approved Dec 9)
             double mag = Math.pow(10, Math.floor(Math.log10(step) + 1e-9));
             double m = step / mag;
             assertTrue("1-2-5 step, got " + step, Math.abs(m - 1) < 1e-9 || Math.abs(m - 2) < 1e-9 || Math.abs(m - 5) < 1e-9 || Math.abs(m - 10) < 1e-9);

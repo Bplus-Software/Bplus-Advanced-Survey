@@ -193,7 +193,7 @@ public final class Exporter {
     /** Leader as DXF entities: POLYLINE (tip, bend, end), a filled SOLID arrowhead and a TEXT at the end. true color only when rgbMode. */
     private static void leaderDxf(StringBuilder sb, Store.SLine l, Crs target, boolean g, double h, String lay, int aci, int rgb, boolean rgbMode) {
         double[][] q = leaderGeo(l, target, h);
-        sb.append("0\nPOLYLINE\n8\n").append(lay); if (rgbMode) col(sb, aci, rgb); else sb.append("\n62\n").append(aci); sb.append("\n66\n1\n70\n0\n");
+        sb.append("0\nPOLYLINE\n8\n").append(lay); if (rgbMode) col(sb, aci, rgb); else sb.append("\n62\n").append(aci); st(sb, l); sb.append("\n66\n1\n70\n0\n");
         for (int i = 0; i < 3; i++) { sb.append("0\nVERTEX\n8\n").append(lay); if (rgbMode) col(sb, aci, rgb); else sb.append("\n62\n").append(aci); sb.append("\n10\n").append(num(q[i][0], g)).append("\n20\n").append(num(q[i][1], g)).append("\n30\n0\n"); }
         sb.append("0\nSEQEND\n");
         sb.append("0\nSOLID\n8\n").append(lay); if (rgbMode) col(sb, aci, rgb); else sb.append("\n62\n").append(aci);
@@ -207,6 +207,12 @@ public final class Exporter {
     }
 
     /** "62 nearest ACI" plus, for AC1018, "420 exact 24-bit color" (AutoCAD prefers 420 when both exist). */
+    /** Entity linetype (group 6) and lineweight (group 370), only when the entity overrides the layer (approved Dec 9). */
+    private static void st(StringBuilder sb, Store.SLine l) {
+        if (l.ltype != null && !l.ltype.isEmpty()) sb.append("\n6\n").append(l.ltype);
+        if (l.weight != 0) sb.append("\n370\n").append(l.weight);
+    }
+
     private static void col(StringBuilder sb, int aci, int rgb) {
         if (aci != 0) sb.append("\n62\n").append(aci);
         if (rgb != 0) { if (aci == 0) sb.append("\n62\n").append(Aci.nearest(rgb)); sb.append("\n420\n").append(rgb & 0xFFFFFF); }
@@ -215,6 +221,9 @@ public final class Exporter {
     /** AC1018 (AutoCAD 2000) DXF with exact 24-bit true color (group 420) next to the nearest ACI (group 62).
         R12 readers cannot open it; use dxf(...) for that. Tables section declares the used layers. */
     public static String dxf2000(List<Store.SPoint> pts, List<Store.SLine> lines, List<Store.SText> texts, Crs target, boolean withPoints, boolean withLines, int pdmode, double pdsize) {
+        return dxf2000(pts, lines, texts, target, withPoints, withLines, pdmode, pdsize, new java.util.ArrayList<>());
+    }
+    public static String dxf2000(List<Store.SPoint> pts, List<Store.SLine> lines, List<Store.SText> texts, Crs target, boolean withPoints, boolean withLines, int pdmode, double pdsize, List<Store.SLayer> defs) {
         boolean g = target.geographic;
         double h = g ? 0.00002 : 1.0, off = g ? 0.00001 : 0.5;
         StringBuilder sb = new StringBuilder("0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1018\n9\n$INSUNITS\n70\n6\n");
@@ -227,7 +236,14 @@ public final class Exporter {
         if (withLines) for (Store.SLine l : lines) if (l.layer != null && !l.layer.isEmpty()) lrs.add(l.layer);
         if (withLines) for (Store.SText t2 : texts) if (t2.layer != null && !t2.layer.isEmpty()) lrs.add(t2.layer);
         sb.append(lrs.size()).append('\n');
-        for (String nm : lrs) sb.append("0\nLAYER\n2\n").append(nm.replace('\n', ' ')).append("\n70\n0\n62\n7\n6\nCONTINUOUS\n");
+        for (String nm : lrs) {
+            Store.SLayer d = null; for (Store.SLayer x : defs) if (x.name.equals(nm)) { d = x; break; }
+            sb.append("0\nLAYER\n2\n").append(nm.replace('\n', ' ')).append("\n70\n0\n62\n").append(d != null && d.color != 0 ? d.color : 7);
+            if (d != null && d.colorRgb != 0) sb.append("\n420\n").append(d.colorRgb & 0xFFFFFF);
+            sb.append("\n6\n").append(d != null && d.ltype != null && !d.ltype.isEmpty() ? d.ltype : "CONTINUOUS");
+            if (d != null && d.weight != 0) sb.append("\n370\n").append(d.weight);
+            sb.append('\n');
+        }
         sb.append("0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n");
         if (withPoints) for (Store.SPoint p : pts) {
             double[] ll = p.latLon(); double[] en = target.fromLatLon(ll[0], ll[1]);
@@ -244,7 +260,7 @@ public final class Exporter {
                 if (l.isLeader() && l.pts.size() >= 3) { leaderDxf(sb, l, target, g, h, lay, aci, rgb, true); continue; }
                 if (l.isCircle() && !l.pts.isEmpty()) {
                     double[] ll = c.toLatLon(l.pts.get(0)[0], l.pts.get(0)[1]); double[] en = target.fromLatLon(ll[0], ll[1]);
-                    sb.append("0\nCIRCLE\n8\n").append(lay); col(sb, aci, rgb);
+                    sb.append("0\nCIRCLE\n8\n").append(lay); col(sb, aci, rgb); st(sb, l);
                     sb.append("\n10\n").append(num(en[0], g)).append("\n20\n").append(num(en[1], g)).append("\n30\n0\n40\n").append(num(l.param, g)).append('\n');
                     continue;
                 }
@@ -254,13 +270,13 @@ public final class Exporter {
                     double[] bb = c.toLatLon(l.pts.get(2)[0], l.pts.get(2)[1]); double[] enb = target.fromLatLon(bb[0], bb[1]);
                     double[] ag = DrawGeo.arc3(en[0], en[1], enm[0], enm[1], enb[0], enb[1]);
                     if (ag == null) continue;
-                    sb.append("0\nARC\n8\n").append(lay); col(sb, aci, rgb);
+                    sb.append("0\nARC\n8\n").append(lay); col(sb, aci, rgb); st(sb, l);
                     sb.append("\n10\n").append(num(ag[0], g)).append("\n20\n").append(num(ag[1], g)).append("\n30\n0\n40\n").append(num(ag[2], g))
                       .append("\n50\n").append(String.format(Locale.US, "%.6f", ag[3])).append("\n51\n").append(String.format(Locale.US, "%.6f", ag[4])).append('\n');
                     continue;
                 }
                 if (l.isCloud()) {   // LWPOLYLINE with per-vertex bulges (AC1015+)
-                    sb.append("0\nLWPOLYLINE\n8\n").append(lay); col(sb, aci, rgb);
+                    sb.append("0\nLWPOLYLINE\n8\n").append(lay); col(sb, aci, rgb); st(sb, l);
                     sb.append("\n90\n").append(l.pts.size()).append("\n70\n1\n");
                     double b = l.param != 0 ? l.param : DrawGeo.CLOUD_BULGE;
                     for (double[] d : l.pts) {
@@ -269,7 +285,7 @@ public final class Exporter {
                     }
                     continue;
                 }
-                sb.append("0\nPOLYLINE\n8\n").append(lay); col(sb, aci, rgb); sb.append("\n66\n1\n70\n").append(l.closed ? 1 : 0).append('\n');
+                sb.append("0\nPOLYLINE\n8\n").append(lay); col(sb, aci, rgb); st(sb, l); sb.append("\n66\n1\n70\n").append(l.closed ? 1 : 0).append('\n');
                 for (double[] d : l.pts) {
                     double[] ll = c.toLatLon(d[0], d[1]); double[] en = target.fromLatLon(ll[0], ll[1]);
                     sb.append("0\nVERTEX\n8\n").append(lay); col(sb, aci, rgb);

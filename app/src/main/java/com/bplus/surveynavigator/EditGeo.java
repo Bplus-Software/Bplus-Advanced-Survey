@@ -34,6 +34,28 @@ final class EditGeo {
         else if (how == 4) { for (int i = 1; i < o.size(); i++) chain.add(0, o.get(i)); }
     }
 
+    /** Intersection of the infinite lines through (A1,B1) and (A2,B2): {x, y, t on the first segment, u on the second}; null when parallel. */
+    static double[] lineX(double[] A1, double[] B1, double[] A2, double[] B2) {
+        double d = (B1[0] - A1[0]) * (B2[1] - A2[1]) - (B1[1] - A1[1]) * (B2[0] - A2[0]);
+        if (Math.abs(d) < 1e-12) return null;
+        double t = ((A2[0] - A1[0]) * (B2[1] - A2[1]) - (A2[1] - A1[1]) * (B2[0] - A2[0])) / d;
+        double u = ((A2[0] - A1[0]) * (B1[1] - A1[1]) - (A2[1] - A1[1]) * (B1[0] - A1[0])) / d;
+        return new double[]{A1[0] + t * (B1[0] - A1[0]), A1[1] + t * (B1[1] - A1[1]), t, u};
+    }
+
+    /** Parameter of point P along segment A-B (0 at A, 1 at B; outside that range when P is off the segment). */
+    static double param(double[] A, double[] B, double[] P) {
+        double dx = B[0] - A[0], dy = B[1] - A[1], l2 = dx * dx + dy * dy;
+        return l2 == 0 ? 0 : ((P[0] - A[0]) * dx + (P[1] - A[1]) * dy) / l2;
+    }
+
+    /** Point on segment A-B at parameter t, with Z interpolated when both ends carry it (2-element otherwise). Source Zs are never altered. */
+    static double[] at(double[] A, double[] B, double t) {
+        double x = A[0] + (B[0] - A[0]) * t, y = A[1] + (B[1] - A[1]) * t;
+        if (A.length > 2 && B.length > 2) return new double[]{x, y, A[2] + (B[2] - A[2]) * t};
+        return new double[]{x, y};
+    }
+
     /** Chamfer cut points {c1 on V-P side, c2 on V-N side} at distance d from the corner; null when the corner is too short. */
     static double[][] cutPoints(double[] P, double[] V, double[] N, double d) {
         double[] w1 = norm(sub(P, V)), w2 = norm(sub(N, V));

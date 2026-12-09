@@ -121,17 +121,22 @@ public class R13Test {
 
     @Test public void drawRowShowsFourNamedIconsAndToggles() throws Exception {
         for (String lang : new String[]{"ar", "en"}) {
-            MainActivity a = app(lang); layout(a); View root = a.getWindow().getDecorView();
+            MainActivity a = app(lang); layout(a);
             String[] names = lang.equals("ar") ? new String[]{"نص", "دائرة", "منحنى", "سحابة", "مستطيل", "خط إشارة"} : new String[]{"Text", "Circle", "Arc", "Cloud", "Rectangle", "Leader"};
             assertFalse(a.cad.hasDrawRow());
             a.cad.drawSheet(); layout(a); assertTrue(a.cad.hasDrawRow());
-            for (String n : names) assertNotNull(n, find(root, n));
+            assertNotNull("draw dropdown popup", a.cad.toolPopup);   // anchored dropdown with caret (approved Dec 9)
+            View content = a.cad.toolPopup.getContentView();
+            for (String n : names) assertNotNull(n, find(content, n));
             File dir = new File(System.getProperty("shots", "/tmp/shots")); dir.mkdirs();
-            Bitmap b = Bitmap.createBitmap(1080, 2280, Bitmap.Config.ARGB_8888); root.draw(new Canvas(b));
-            try (FileOutputStream o = new FileOutputStream(new File(dir, "r13-drawrow-" + lang + ".png"))) { Bitmap.createBitmap(b, 0, 1500, 1080, 780).compress(Bitmap.CompressFormat.PNG, 100, o); }
+            content.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            content.layout(0, 0, content.getMeasuredWidth(), content.getMeasuredHeight());
+            Bitmap b = Bitmap.createBitmap(Math.max(1, content.getMeasuredWidth()), Math.max(1, content.getMeasuredHeight()), Bitmap.Config.ARGB_8888); content.draw(new Canvas(b));
+            try (FileOutputStream o = new FileOutputStream(new File(dir, "r13-drawrow-" + lang + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
             a.cad.drawSheet(); assertFalse(a.cad.hasDrawRow());   // second tap closes it
             a.cad.drawSheet(); a.cad.setMode(CadUi.POINT); assertFalse(a.cad.hasDrawRow());   // picking a tool closes it
-            a.cad.setMode(CadUi.SELECT); a.cad.drawSheet(); layout(a); ((View) find(root, names[1]).getParent()).performClick();
+            a.cad.setMode(CadUi.SELECT); a.cad.drawSheet(); layout(a);
+            ((View) find(a.cad.toolPopup.getContentView(), names[1]).getParent()).performClick();
             assertFalse(a.cad.hasDrawRow()); assertEquals(CadUi.CIRCLE, a.cad.mode);
         }
     }

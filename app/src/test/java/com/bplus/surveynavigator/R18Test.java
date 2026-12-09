@@ -65,7 +65,7 @@ public class R18Test {
 
     @Test public void barHasSevenToolsAndRows() {
         MainActivity a = app("en");
-        assertEquals(7, a.cad.bar.getChildCount());   // 4 draw tools + Draw + Edit + Measure (approved mockup, Dec 9)
+        assertEquals(8, a.cad.bar.getChildCount());   // 4 draw tools + Draw + Edit + Measure + Layers far right (approved Dec 9)
         assertFalse(a.cad.hasFloatRow());
         a.cad.editRowToggle(); assertTrue(a.cad.hasFloatRow());
         a.cad.editRowToggle(); assertFalse(a.cad.hasFloatRow());
@@ -103,23 +103,28 @@ public class R18Test {
         assertEquals(0, a.cad.selKind);   // selection cleared after exploding its shape
     }
 
-    @Test public void chamferAndFilletOnSquareCorner() {
+    @Test public void chamferAndFilletTwoObjects() {   // AutoCAD two-pick flow (approved Dec 9), replacing the same-shape corner tap
         MainActivity a = app("en"); Store s = a.store; String crs = s.crsKey();
-        s.lines.add(line(crs, true, 553000, 2734000, 553010, 2734000, 553010, 2734010, 553000, 2734010));
-        a.cad.selKind = 1; a.cad.selIdx = 0;
-        a.cad.cornerOp = 1; a.cad.cornerVal = 2;
-        a.cad.applyCorner(1);
-        Store.SLine l = s.lines.get(0);
-        assertEquals(5, l.pts.size());
-        assertArrayEquals(new double[]{553008, 2734000}, l.pts.get(1), 1e-6);
-        assertArrayEquals(new double[]{553010, 2734002}, l.pts.get(2), 1e-6);
-        a.cad.cornerOp = 2; a.cad.cornerVal = 2;
-        a.cad.applyCorner(1);   // rounds the 90-degree chamfer corner at (553008, 2734000)
-        assertEquals(5 - 1 + 9, s.lines.get(0).pts.size());
-        a.cad.cornerOp = 1; a.cad.cornerVal = 500;   // too large: refused, shape untouched, op stays pending
-        int before = s.lines.get(0).pts.size();
-        a.cad.applyCorner(3);
-        assertEquals(before, s.lines.get(0).pts.size()); assertEquals(1, a.cad.cornerOp);
+        s.lines.add(line(crs, false, 553000, 2734000, 553010, 2734000));
+        s.lines.add(line(crs, false, 553010, 2734000, 553010, 2734010));
+        a.cad.startCornerOp(1, 2);
+        a.cad.cornerPick(0, true); a.cad.cornerPick(1, false);
+        assertEquals(2, a.cad.cornerStage);
+        a.cad.applyCorner2();
+        assertArrayEquals(new double[]{553008, 2734000}, s.lines.get(0).pts.get(1), 1e-6);
+        assertArrayEquals(new double[]{553010, 2734002}, s.lines.get(1).pts.get(0), 1e-6);
+        assertEquals(3, s.lines.size());   // the chamfer connector
+        assertTrue(s.undo()); assertEquals(2, s.lines.size());
+        assertArrayEquals(new double[]{553010, 2734000}, s.lines.get(0).pts.get(1), 1e-9);
+        a.cad.startCornerOp(2, 2);   // fillet: a native arc between the cuts
+        a.cad.cornerPick(0, true); a.cad.cornerPick(1, false);
+        a.cad.applyCorner2();
+        assertTrue(s.lines.get(2).isArc());
+        assertArrayEquals(new double[]{553008, 2734000}, s.lines.get(0).pts.get(1), 1e-6);
+        a.cad.startCornerOp(2, 500);   // too large: preview rejected, still waiting for a valid pick, shapes untouched
+        a.cad.cornerPick(0, true); a.cad.cornerPick(1, false);
+        assertEquals(1, a.cad.cornerStage);
+        assertArrayEquals(new double[]{553008, 2734000}, s.lines.get(0).pts.get(1), 1e-9);
     }
 
     @Test public void measureKindsNeverEditTheDrawing() {
