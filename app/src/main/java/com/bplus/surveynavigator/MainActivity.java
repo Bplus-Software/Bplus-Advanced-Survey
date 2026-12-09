@@ -45,7 +45,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private FrameLayout content; private final View[] panels = new View[4]; private View guidePanel; private int tab = 0;
     private LinearLayout nav;
     private boolean guiding = false, guideMap = false;
-    FrameLayout locFab; private Icon locIcon; private android.animation.ObjectAnimator pulse;
+    FrameLayout locFab; private Icon locIcon; FrameLayout attrFab; android.widget.PopupWindow addPopup, attrPopup;
     private boolean followReq = false, followPaused = false; private final float[] dragXY = new float[2];
     int workItems = 0;   // how many things workBounds() found (points + shape vertices + texts)
     // map
@@ -362,7 +362,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         locFab.setOnLongClickListener(v -> { toggleFollow(); return true; });
         fabs.addView(locFab, ui.lp(ui.dp(46), ui.dp(46), 0, 0, 0, 10));
         fabs.addView(fab("fit", false, 46, v -> fitToWork()), ui.lp(ui.dp(46), ui.dp(46), 0, 0, 0, 10));
-        fabs.addView(fab("plus", true, 46, v -> addMenu()), new LinearLayout.LayoutParams(ui.dp(46), ui.dp(46)));
+        fabs.addView(fab("plus", true, 46, v -> addMenu(v)), new LinearLayout.LayoutParams(ui.dp(46), ui.dp(46)));
         FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START); fp.setMargins(ui.dp(12), ui.dp(150), ui.dp(12), 0);
         f.addView(fabs, fp); mapNormalFabs = fabs;
         makeRailMovable(f, fabs);
@@ -396,10 +396,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         Button mb = ui.button(ui.t("Add point manually", "إدخال نقطة يدويًا"), false); mb.setOnClickListener(v -> addManual());
         ec.addView(ib, ui.lp(-1, -2, 0, 8, 0, 0)); ec.addView(mb, ui.lp(-1, -2, 0, 6, 0, 0));
         f.addView(ec, new FrameLayout.LayoutParams(ui.dp(290), -2, Gravity.CENTER)); emptyCard = ec;
-        TextView attr = ui.label("© OpenStreetMap · Esri, Maxar, Earthstar Geographics", 10, Color.DKGRAY, false);
-        attr.setBackgroundColor(0xAAFFFFFF); attr.setPadding(ui.dp(4), 0, ui.dp(4), 0);
-        FrameLayout.LayoutParams ap = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END); ap.setMargins(0, 0, 0, ui.dp(72));
-        f.addView(attr, ap);
+        // map credit: small (i) in the bottom-left corner opens the attribution card (approved mockup, Dec 9); hidden in No Map by applyStyle
+        attrFab = fab("info", false, 34, v -> attrCard());
+        FrameLayout.LayoutParams ap = new FrameLayout.LayoutParams(ui.dp(34), ui.dp(34), Gravity.BOTTOM | Gravity.LEFT); ap.setMargins(ui.dp(10), 0, 0, ui.dp(72));
+        f.addView(attrFab, ap);
         cad = new CadUi(this); cad.attach(f);
         applyStyle();
         return f;
@@ -452,16 +452,16 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         return b;
     }
 
-    private void rebuildStyleSeg() {
+    void rebuildStyleSeg() {
         styleSeg.removeAllViews();
-        String[] keys = {"street", "sat", "hybrid", "white", "black"}; int act = Arrays.asList(keys).indexOf(store.mapStyle()); if (act < 0) act = 0;
-        styleSeg.addView(segmented(new String[]{ui.t("Street", "تخطيط"), ui.t("Satellite", "واقعي"), ui.t("Hybrid", "هجين"), ui.t("White", "أبيض"), ui.t("Black", "أسود")}, act, i -> { store.prefs.edit().putString("map", keys[i]).apply(); applyStyle(); rebuildStyleSeg(); }));
+        String[] keys = {"nomap", "street", "sat", "hybrid"}; int act = Arrays.asList(keys).indexOf(store.mapStyle()); if (act < 0) act = Arrays.asList(keys).indexOf("street");   // unknown/unset pref must still land on Street (Dec 9)
+        styleSeg.addView(segmented(new String[]{ui.t("No Map", "بدون خريطة"), ui.t("Street", "تخطيط"), ui.t("Satellite", "واقعي"), ui.t("Hybrid", "هجين")}, act, i -> { store.prefs.edit().putString("map", keys[i]).apply(); applyStyle(); rebuildStyleSeg(); }));
     }
 
-    private void styleDialog() {
-        String[] keys = {"street", "sat", "hybrid", "white", "black"};
+    void styleDialog() {
+        String[] keys = {"nomap", "street", "sat", "hybrid"};
         LinearLayout b = ui.vbox(); Dialog[] h = new Dialog[1];
-        String[] names = {ui.t("Street plan", "تخطيط"), ui.t("Satellite (realistic)", "واقعي (أقمار صناعية)"), ui.t("Hybrid (satellite with labels)", "هجين (أقمار صناعية مع الأسماء)"), ui.t("White (blank, no map)", "أبيض (بدون خريطة)"), ui.t("Black (blank, no map)", "أسود (بدون خريطة)")};
+        String[] names = {ui.t("No Map (blank background)", "بدون خريطة (خلفية فارغة)"), ui.t("Street plan", "تخطيط"), ui.t("Satellite (realistic)", "واقعي (أقمار صناعية)"), ui.t("Hybrid (satellite with labels)", "هجين (أقمار صناعية مع الأسماء)")};
         for (int i = 0; i < keys.length; i++) { final int k = i; LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(12), 0, ui.dp(12));
             TextView t = ui.label(names[i], 15, ui.text, keys[i].equals(store.mapStyle())); r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
             if (keys[i].equals(store.mapStyle())) r.addView(icon("check", 22, ui.primary));
@@ -486,21 +486,14 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     void pauseFollow() { if (followReq && !followPaused) { followPaused = true; updateFollowButton(); } }
     /** Follow recenters only in plain map view: never while guiding, on another tab, or mid-drawing. */
     boolean followWantsRecenter() { return following() && !guiding && tab == 0 && !(cad != null && cad.drawing()); }
+    static final int FOLLOW_RED = 0xFFD63031;   // glyph color while follow is on (approved mockup, Dec 9): no pulse, button keeps its normal card background in both themes
     void updateFollowButton() {
         if (locFab == null) return;
         boolean on = following();
-        locFab.setBackground(ui.round(on ? ui.primary : ui.card, 23f));
+        locFab.setBackground(ui.round(ui.card, 23f));
         if (locIcon == null && locFab.getChildCount() > 0 && locFab.getChildAt(0) instanceof Icon) locIcon = (Icon) locFab.getChildAt(0);
-        if (locIcon != null) locIcon.setColor(on ? Color.WHITE : ui.primary);
-        if (pulse != null) { pulse.cancel(); pulse = null; }
+        if (locIcon != null) locIcon.setColor(on ? FOLLOW_RED : ui.primary);
         locFab.setScaleX(1f); locFab.setScaleY(1f);
-        if (on) {
-            android.animation.PropertyValuesHolder sx = android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f, 1.12f);
-            android.animation.PropertyValuesHolder sy = android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f, 1.12f);
-            pulse = android.animation.ObjectAnimator.ofPropertyValuesHolder(locFab, sx, sy);
-            pulse.setDuration(700); pulse.setRepeatCount(android.animation.ValueAnimator.INFINITE); pulse.setRepeatMode(android.animation.ValueAnimator.REVERSE);
-            pulse.start();
-        }
     }
 
     // ---- zoom to fit all the work: points, shape vertices and texts
@@ -516,6 +509,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         return count == 0 ? null : new BoundingBox(n, e, so, w);
     }
     void fitToWork() {
+        if (followReq) { followReq = false; followPaused = false; updateFollowButton(); }   // zoom-to-work cancels follow (approved, Dec 9) so the map stops dragging back
         BoundingBox bb = workBounds();
         if (bb == null) { Toast.makeText(this, ui.t("Nothing to zoom to yet", "مفيش شغل لسه"), Toast.LENGTH_SHORT).show(); return; }
         if (workItems == 1) { map.getController().animateTo(new GeoPoint(bb.getLatNorth(), bb.getLonEast())); map.getController().setZoom(18.0); }
@@ -529,15 +523,24 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         ui.dlg(this).setTitle(ui.t("Find a point", "ابحث عن نقطة")).setItems(names, (d, w) -> { select(w); focusSelected(); }).show();
     }
 
-    private void addMenu() {
-        LinearLayout b = ui.vbox(); Dialog[] h = new Dialog[1];
+    /** The 4 add actions, shared by the dropdown body and reachable by tests. */
+    private LinearLayout addMenuBody(Runnable dismiss) {
+        LinearLayout b = ui.vbox(); b.setPadding(ui.dp(10), ui.dp(6), ui.dp(10), ui.dp(6));
         String[][] items = {{"imp", ui.t("Import CAD / points file (DXF, CSV, KML)", "استيراد ملف كاد / نقاط (DXF, CSV, KML)"), "i"}, {"pin", ui.t("Add point manually", "إدخال نقطة يدويًا"), "m"}, {"text", ui.t("Add text at map center", "إضافة نص في وسط الخريطة"), "t"}, {"save", ui.t("Save points file (choose system and format)", "حفظ ملف النقاط (اختر النظام والصيغة)"), "s"}};
         for (String[] it : items) {
             LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(13), 0, ui.dp(13)); r.addView(icon(it[0], 24, ui.primary));
             TextView t = ui.label(it[1], 15, ui.text, false); t.setPaddingRelative(ui.dp(14), 0, 0, 0); r.addView(t);
-            r.setOnClickListener(v -> { h[0].dismiss(); if (it[2].equals("i")) pickFile(); else if (it[2].equals("m")) addManual(); else if (it[2].equals("t")) cad.addText(); else exportFlow(); }); b.addView(r);
+            r.setOnClickListener(v -> { dismiss.run(); if (it[2].equals("i")) pickFile(); else if (it[2].equals("m")) addManual(); else if (it[2].equals("t")) cad.addText(); else exportFlow(); }); b.addView(r);
         }
-        h[0] = sheet(ui.t("Points", "النقاط"), null, b, null, null);
+        return b;
+    }
+    /** + opens a small dropdown anchored at the tapped button, dismissed by any tap outside (approved mockup, Dec 9). */
+    void addMenu(View anchor) {
+        if (addPopup != null && addPopup.isShowing()) { addPopup.dismiss(); addPopup = null; return; }
+        addPopup = new android.widget.PopupWindow(addMenuBody(() -> { if (addPopup != null) addPopup.dismiss(); }), ui.dp(300), -2, true);
+        addPopup.setBackgroundDrawable(ui.round(ui.card, 14)); addPopup.setElevation(ui.dp(8)); addPopup.setOutsideTouchable(true);
+        addPopup.setOnDismissListener(() -> addPopup = null);
+        addPopup.showAsDropDown(anchor, 0, ui.dp(6), Gravity.BOTTOM | Gravity.END);
     }
 
     private void refreshMap() {
@@ -576,10 +579,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     void applyStyle() {
         String s = store.mapStyle();
         if (labelOverlay != null) { map.getOverlays().remove(labelOverlay); labelOverlay = null; }
-        if (s.equals("white") || s.equals("black")) {   // blank background without map tiles (approved mockup, Dec 9): no downloads, works offline
+        if (s.equals("nomap")) {   // blank background without map tiles (approved mockup, Dec 9): no downloads, works offline; background follows the app theme
             if (map.getTileProvider().getTileSource() == null) map.setTileSource(TileSourceFactory.MAPNIK);   // unused while the tiles overlay is off
             map.getOverlayManager().getTilesOverlay().setEnabled(false);
-            mapBg = s.equals("black") ? 0xFF101418 : 0xFFFFFFFF;
+            mapBg = ui.dark ? 0xFF23272D : 0xFFFFFFFF;   // approved lighter dark, Dec 9
             map.setBackgroundColor(mapBg);
             map.setMaxZoomLevel(21.0);   // no tile source to cap the zoom; 21 is beyond any survey need
         } else {
@@ -597,17 +600,25 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             }
             map.setMaxZoomLevel((double) map.getTileProvider().getTileSource().getMaximumZoomLevel());   // past the source max the tiles 404 and the map goes gray (his screenshots, Dec 9)
         }
+        if (attrFab != null) attrFab.setVisibility(s.equals("nomap") ? View.GONE : View.VISIBLE);   // no provider content on screen in No Map
         map.invalidate();
     }
 
-    /** Rendering darkness of the map canvas: the blank styles decide it themselves, the tiled styles follow the theme. */
-    int mapBg = Color.TRANSPARENT;
-    boolean darkMap() {
-        String s = store.mapStyle();
-        if (s.equals("black")) return true;
-        if (s.equals("white")) return false;
-        return ui.dark;
+    /** The (i) corner card: full provider credit, and the same text lives in About (settings). */
+    void attrCard() {
+        if (attrPopup != null && attrPopup.isShowing()) { attrPopup.dismiss(); return; }
+        LinearLayout b = ui.vbox(); b.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
+        b.addView(ui.label(ui.t("Maps: © OpenStreetMap contributors", "الخرائط: © مساهمو OpenStreetMap"), 14, ui.text, false));
+        b.addView(ui.label(ui.t("Imagery: © Esri, Maxar, Earthstar Geographics", "الصور: © Esri, Maxar, Earthstar Geographics"), 14, ui.text, false));
+        TextView ab = ui.label(ui.t("The full text is also in About", "النص الكامل موجود كمان في صفحة عن التطبيق"), 12, ui.sub, false); ab.setPadding(0, ui.dp(6), 0, 0); b.addView(ab);
+        attrPopup = new android.widget.PopupWindow(b, -2, -2, true);
+        attrPopup.setBackgroundDrawable(ui.round(ui.card, 14)); attrPopup.setElevation(ui.dp(6)); attrPopup.setOutsideTouchable(true);
+        attrPopup.showAsDropDown(attrFab, 0, -ui.dp(8), Gravity.TOP | Gravity.LEFT);
     }
+
+    /** Rendering darkness of the map canvas: every style follows the app theme (No Map included, approved Dec 9). */
+    int mapBg = Color.TRANSPARENT;
+    boolean darkMap() { return ui.dark; }
 
     private String fmtCoord(Store.SPoint p) {
         Crs c = Crs.fromKey(p.crs);
@@ -625,7 +636,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         return new double[]{Crs.distance(o[0], o[1]), Crs.bearing(o[0], o[1]), o[0], o[1]};
     }
 
-    private final class MapOverlay extends Overlay {
+    final class MapOverlay extends Overlay {
         final List<GeoPoint> pts = new ArrayList<>();
         final List<List<GeoPoint>> lines = new ArrayList<>();
         final List<Boolean> closed = new ArrayList<>();
@@ -648,9 +659,37 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             }
         }
         private final java.util.IdentityHashMap<List<GeoPoint>, Object[]> cloudCache = new java.util.IdentityHashMap<>();
+        final Paint gridp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        /** Metre grid step: a 1-2-5 round value keeping lines ~24-64 px apart at the current zoom. */
+        static double gridStep(float pxPerMeter) {
+            double target = 48.0 / Math.max(pxPerMeter, 1e-6);   // metres that would span 48 px
+            double mag = Math.pow(10, Math.floor(Math.log10(target)));
+            for (double m : new double[]{1, 2, 5, 10}) if (m * mag >= target * 0.5) { double st = m * mag; if (st * pxPerMeter >= 24) return st; }
+            return 10 * mag;
+        }
+        /** Subtle metre grid under the work, only in the No Map style (approved mockup, Dec 9); aligned to the project CRS easting/northing near the screen center. */
+        void drawGrid(Canvas c, MapView mv, Projection pr) {
+            float pxPerM = pr.metersToPixels(1f);
+            if (pxPerM <= 0) return;
+            double step = gridStep(pxPerM); float spx = (float) (step * pxPerM);
+            if (spx < 20 || spx > 400) return;
+            gridp.setStyle(Paint.Style.STROKE); gridp.setStrokeWidth(2); gridp.setColor(darkMap() ? 0xFF30353C : 0xFFE8EBF0);
+            GeoPoint gc = (GeoPoint) pr.fromPixels(mv.getWidth() / 2, mv.getHeight() / 2);
+            Crs crs = Crs.fromKey(store.crsKey());
+            double[] en = crs.fromLatLon(gc.getLatitude(), gc.getLongitude());
+            double mPerUnit = crs.geographic ? 111320.0 * Math.max(0.2, Math.cos(Math.toRadians(gc.getLatitude()))) : 1.0;
+            float ox = (float) ((((en[0] * mPerUnit) % step) + step) % step * pxPerM);
+            float oy = (float) ((((en[1] * mPerUnit) % step) + step) % step * pxPerM);
+            int cx = mv.getWidth() / 2, cy = mv.getHeight() / 2, w = mv.getWidth(), h = mv.getHeight(), n = 0;
+            for (float x = cx - ox; x >= -spx && n < 200; x -= spx, n++) c.drawLine(x, 0, x, h, gridp);
+            for (float x = cx - ox + spx; x <= w + spx && n < 400; x += spx, n++) c.drawLine(x, 0, x, h, gridp);
+            for (float y = cy + oy; y >= -spx && n < 600; y -= spx, n++) c.drawLine(0, y, w, y, gridp);
+            for (float y = cy + oy + spx; y <= h + spx && n < 800; y += spx, n++) c.drawLine(0, y, w, y, gridp);
+        }
         @Override public void draw(Canvas c, MapView mv, boolean shadow) {
             if (shadow) return;
             Projection pr = mv.getProjection();
+            if (store.mapStyle().equals("nomap") && store.prefs.getBoolean("grid", true)) drawGrid(c, mv, pr);
             for (int i = 0; i < lines.size(); i++) {
                 if (store.hidden.contains(store.lines.get(i).layer == null ? "" : store.lines.get(i).layer)) continue;
                 lp.setColor(Aci.lineColor(store.lines.get(i), darkMap()));   /* stored color, else closed red / open green, same as the CAD export (ACI 1 / ACI 3) */
@@ -913,7 +952,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         LinearLayout tr = ui.hbox(); tr.setPadding(ui.dp(14), ui.dp(28), ui.dp(14), ui.dp(8));
         tr.addView(projectChip(false), new LinearLayout.LayoutParams(0, ui.dp(42), 1f));
         tr.addView(fab("search", false, 42, v -> { filterBox.setVisibility(filterBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE); }), new LinearLayout.LayoutParams(ui.dp(42), ui.dp(42)));
-        tr.addView(fab("plus", true, 42, v -> addMenu()), ui.lp(ui.dp(42), ui.dp(42), 10, 0, 0, 0));
+        tr.addView(fab("plus", true, 42, v -> addMenu(v)), ui.lp(ui.dp(42), ui.dp(42), 10, 0, 0, 0));
         root.addView(tr, none);
         // Export lives only in the Tools tab (user decision, Dec 8).
         filterBox = edit(ui.t("Filter by name", "تصفية بالاسم"), false); filterBox.setVisibility(View.GONE);
@@ -2143,6 +2182,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         // Editing card: snap, loupe, button rail (approved mockup, Dec 8)
         LinearLayout ce = ui.cardBox(); col.addView(ce);
         ce.addView(ui.label(ui.t("Editing", "التحرير"), 13, ui.sub, true), ui.lp(-2, -2, 0, 4, 0, 4));
+        boolean grd = store.prefs.getBoolean("grid", true);
+        ce.addView(switchRow("grid", ui.t("Background grid", "شبكة مربعات في الخلفية"), ui.t("Subtle metre grid in the No Map style", "خطوط خفيفة بالمتر في نمط بدون خريطة"), grd, v -> { store.prefs.edit().putBoolean("grid", !grd).apply(); recreate(); }));
+        ce.addView(ui.divider());
         boolean snp = store.prefs.getBoolean("snap", true);
         ce.addView(switchRow("magnet", ui.t("Snap to nearby points", "التقاط النقاط القريبة"), ui.t("Magnet pulls to points and vertices while dragging", "المغناطيس يلتقط النقاط والرؤوس أثناء السحب"), snp, v -> { store.prefs.edit().putBoolean("snap", !snp).apply(); recreate(); }));
         ce.addView(ui.divider());
