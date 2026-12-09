@@ -454,15 +454,15 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     private void rebuildStyleSeg() {
         styleSeg.removeAllViews();
-        String[] keys = {"street", "sat", "hybrid"}; int act = Arrays.asList(keys).indexOf(store.mapStyle()); if (act < 0) act = 0;
-        styleSeg.addView(segmented(new String[]{ui.t("Street", "تخطيط"), ui.t("Satellite", "واقعي"), ui.t("Hybrid", "هجين")}, act, i -> { store.prefs.edit().putString("map", keys[i]).apply(); applyStyle(); rebuildStyleSeg(); }));
+        String[] keys = {"street", "sat", "hybrid", "white", "black"}; int act = Arrays.asList(keys).indexOf(store.mapStyle()); if (act < 0) act = 0;
+        styleSeg.addView(segmented(new String[]{ui.t("Street", "تخطيط"), ui.t("Satellite", "واقعي"), ui.t("Hybrid", "هجين"), ui.t("White", "أبيض"), ui.t("Black", "أسود")}, act, i -> { store.prefs.edit().putString("map", keys[i]).apply(); applyStyle(); rebuildStyleSeg(); }));
     }
 
     private void styleDialog() {
-        String[] keys = {"street", "sat", "hybrid"};
+        String[] keys = {"street", "sat", "hybrid", "white", "black"};
         LinearLayout b = ui.vbox(); Dialog[] h = new Dialog[1];
-        String[] names = {ui.t("Street plan", "تخطيط"), ui.t("Satellite (realistic)", "واقعي (أقمار صناعية)"), ui.t("Hybrid (satellite with labels)", "هجين (أقمار صناعية مع الأسماء)")};
-        for (int i = 0; i < 3; i++) { final int k = i; LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(12), 0, ui.dp(12));
+        String[] names = {ui.t("Street plan", "تخطيط"), ui.t("Satellite (realistic)", "واقعي (أقمار صناعية)"), ui.t("Hybrid (satellite with labels)", "هجين (أقمار صناعية مع الأسماء)"), ui.t("White (blank, no map)", "أبيض (بدون خريطة)"), ui.t("Black (blank, no map)", "أسود (بدون خريطة)")};
+        for (int i = 0; i < keys.length; i++) { final int k = i; LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(12), 0, ui.dp(12));
             TextView t = ui.label(names[i], 15, ui.text, keys[i].equals(store.mapStyle())); r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
             if (keys[i].equals(store.mapStyle())) r.addView(icon("check", 22, ui.primary));
             r.setOnClickListener(v -> { store.prefs.edit().putString("map", keys[k]).apply(); applyStyle(); rebuildStyleSeg(); h[0].dismiss(); }); b.addView(r); }
@@ -573,20 +573,40 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         };
     }
 
-    private void applyStyle() {
+    void applyStyle() {
         String s = store.mapStyle();
         if (labelOverlay != null) { map.getOverlays().remove(labelOverlay); labelOverlay = null; }
-        if (s.equals("street")) map.setTileSource(TileSourceFactory.MAPNIK);
-        else {
-            map.setTileSource(esri("EsriWorldImagery", "World_Imagery", 19));
-            if (s.equals("hybrid")) {
-                MapTileProviderBasic p = new MapTileProviderBasic(getApplicationContext(), esri("EsriLabels", "Reference/World_Boundaries_and_Places", 19));
-                labelOverlay = new TilesOverlay(p, this); labelOverlay.setLoadingBackgroundColor(Color.TRANSPARENT); labelOverlay.setLoadingLineColor(Color.TRANSPARENT);
-                map.getOverlays().add(0, labelOverlay);
+        if (s.equals("white") || s.equals("black")) {   // blank background without map tiles (approved mockup, Dec 9): no downloads, works offline
+            if (map.getTileProvider().getTileSource() == null) map.setTileSource(TileSourceFactory.MAPNIK);   // unused while the tiles overlay is off
+            map.getOverlayManager().getTilesOverlay().setEnabled(false);
+            mapBg = s.equals("black") ? 0xFF101418 : 0xFFFFFFFF;
+            map.setBackgroundColor(mapBg);
+            map.setMaxZoomLevel(21.0);   // no tile source to cap the zoom; 21 is beyond any survey need
+        } else {
+            map.getOverlayManager().getTilesOverlay().setEnabled(true);
+            mapBg = Color.TRANSPARENT;
+            map.setBackgroundColor(mapBg);
+            if (s.equals("street")) map.setTileSource(TileSourceFactory.MAPNIK);
+            else {
+                map.setTileSource(esri("EsriWorldImagery", "World_Imagery", 19));
+                if (s.equals("hybrid")) {
+                    MapTileProviderBasic p = new MapTileProviderBasic(getApplicationContext(), esri("EsriLabels", "Reference/World_Boundaries_and_Places", 19));
+                    labelOverlay = new TilesOverlay(p, this); labelOverlay.setLoadingBackgroundColor(Color.TRANSPARENT); labelOverlay.setLoadingLineColor(Color.TRANSPARENT);
+                    map.getOverlays().add(0, labelOverlay);
+                }
             }
+            map.setMaxZoomLevel((double) map.getTileProvider().getTileSource().getMaximumZoomLevel());   // past the source max the tiles 404 and the map goes gray (his screenshots, Dec 9)
         }
-        map.setMaxZoomLevel((double) map.getTileProvider().getTileSource().getMaximumZoomLevel());   // past the source max the tiles 404 and the map goes gray (his screenshots, Dec 9)
         map.invalidate();
+    }
+
+    /** Rendering darkness of the map canvas: the blank styles decide it themselves, the tiled styles follow the theme. */
+    int mapBg = Color.TRANSPARENT;
+    boolean darkMap() {
+        String s = store.mapStyle();
+        if (s.equals("black")) return true;
+        if (s.equals("white")) return false;
+        return ui.dark;
     }
 
     private String fmtCoord(Store.SPoint p) {
@@ -633,7 +653,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             Projection pr = mv.getProjection();
             for (int i = 0; i < lines.size(); i++) {
                 if (store.hidden.contains(store.lines.get(i).layer == null ? "" : store.lines.get(i).layer)) continue;
-                lp.setColor(Aci.lineColor(store.lines.get(i), ui.dark));   /* stored color, else closed red / open green, same as the CAD export (ACI 1 / ACI 3) */
+                lp.setColor(Aci.lineColor(store.lines.get(i), darkMap()));   /* stored color, else closed red / open green, same as the CAD export (ACI 1 / ACI 3) */
                 Store.SLine sl = store.lines.get(i);
                 if (sl.isCircle() && !sl.pts.isEmpty()) {   // circle: anchor is its center, param the radius
                     pr.toPixels(pts0(sl), tmp); c.drawCircle(tmp.x, tmp.y, pr.metersToPixels((float) sl.param), lp); continue;

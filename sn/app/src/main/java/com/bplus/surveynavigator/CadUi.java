@@ -1771,7 +1771,7 @@ final class CadUi {
                 Store.SText x = store.texts.get(i); if (store.hidden.contains(x.layer == null || x.layer.isEmpty() ? "TEXT" : x.layer)) continue;
                 double[] q = x.latLon(); pr.toPixels(new GeoPoint(q[0], q[1]), t0); boolean s = selKind == 2 && selIdx == i;
                 if (mv.getZoomLevelDouble() < 14 && !s) continue;
-                tx.setColor(s ? ORANGE : Aci.textColor(x, ui.dark, 0xFF1B2733)); c.drawText(x.text, t0.x + 6, t0.y, halo); c.drawText(x.text, t0.x + 6, t0.y, tx);
+                halo.setColor(a.darkMap() ? 0xFF101418 : Color.WHITE); tx.setColor(s ? ORANGE : Aci.textColor(x, a.darkMap(), a.darkMap() ? 0xFFE8EEF3 : 0xFF1B2733)); c.drawText(x.text, t0.x + 6, t0.y, halo); c.drawText(x.text, t0.x + 6, t0.y, tx);
                 if (s) {   // selected text: blue box and a drag handle (move it with the finger)
                     float[] hh = textHandle(x, pr); Paint bx = new Paint(Paint.ANTI_ALIAS_FLAG); bx.setStyle(Paint.Style.STROKE); bx.setStrokeWidth(ui.dp(1.5f)); bx.setColor(0xFF4C88C8);
                     c.drawRect(t0.x + 2, t0.y - tx.getTextSize() - ui.dp(2), hh[4] + 4, t0.y + ui.dp(4), bx);
@@ -1841,7 +1841,7 @@ final class CadUi {
                 Store.SLine l = store.lines.get(i); if (store.hidden.contains(l.layer == null ? "" : l.layer)) continue;
                 boolean sel = selKind == 1 && i == selIdx;
                 Paint lp = new Paint(Paint.ANTI_ALIAS_FLAG); lp.setStyle(Paint.Style.STROKE); lp.setStrokeCap(Paint.Cap.ROUND);
-                lp.setColor(sel ? ORANGE : Aci.lineColor(l, ui.dark)); lp.setStrokeWidth(sel ? 9 : 6);
+                lp.setColor(sel ? ORANGE : Aci.lineColor(l, a.darkMap())); lp.setStrokeWidth(sel ? 9 : 6);
                 Path path = new Path();
                 for (int k = 0; k < l.pts.size(); k++) {
                     double[] q = ll(l, k); pr.toPixels(new GeoPoint(q[0], q[1]), t);
