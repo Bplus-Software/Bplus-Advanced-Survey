@@ -43,6 +43,15 @@ public class MapLabelsTest {
     @Test public void nothingApplicableFallsBackToNumber() {
         assertEquals("7", MapLabels.horizontal(pt("7", false, 0, ""), prefs(false, true, true, false)));
     }
+    @Test public void everyFieldOffHidesLabelsEntirely() {
+        SharedPreferences p = prefs(false, false, false, false);
+        assertTrue("vertical layout: no parts at all (device feedback Dec 10)", MapLabels.parts(pt("12", true, 613.05, "TREE"), p).isEmpty());
+        assertEquals("horizontal layout: empty label", "", MapLabels.horizontal(pt("12", true, 613.05, "TREE"), p));
+        assertEquals("", MapLabels.horizontal(pt("7", false, 0, ""), p));
+    }
+    @Test public void fallbackOnlyWhenAFieldIsOn() {
+        assertEquals("a point lacking the chosen fields still shows its number", "7", MapLabels.horizontal(pt("7", false, 0, ""), prefs(false, true, true, false)));
+    }
     @Test public void elevationWithoutNumber() {
         assertEquals("613.05 \u00b7 TREE", MapLabels.horizontal(pt("12", true, 613.05, "TREE"), prefs(false, true, true, false)));
     }

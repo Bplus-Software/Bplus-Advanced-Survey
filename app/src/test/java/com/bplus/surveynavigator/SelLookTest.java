@@ -32,7 +32,10 @@ public class SelLookTest {
         Rec(float x, float y, float r, Paint p) { this.x = x; this.y = y; this.r = r; this.color = p.getColor(); this.style = p.getStyle(); } }
     static final class RecCanvas extends Canvas {
         final List<Rec> circles = new ArrayList<>();
+        int texts, pills;
         @Override public void drawCircle(float cx, float cy, float radius, Paint paint) { circles.add(new Rec(cx, cy, radius, paint)); }
+        @Override public void drawText(String text, float x, float y, Paint paint) { texts++; }
+        @Override public void drawRoundRect(android.graphics.RectF rect, float rx, float ry, Paint paint) { pills++; }
     }
 
     private void setup() {
@@ -69,6 +72,28 @@ public class SelLookTest {
         assertEquals("exactly one ring: only the selected point looks selected", 1, rings);
         // the off-screen point drew nothing at all: 2 on-screen markers x 2 circles + 1 ring = 5, never 7
         assertEquals("off-screen points cost nothing (no marker, no label)", 5, rec.circles.size());
+    }
+
+    @Test public void allLabelFieldsOffDrawsNoLabelAndNoPill() {
+        setup();
+        a.store.prefs.edit().putBoolean("labNum", false).putBoolean("labZ", false).putBoolean("labCode", false).commit();
+        RecCanvas rec = new RecCanvas();   // horizontal layout
+        overlay().draw(rec, a.map, false);
+        assertEquals("no label text when every field is off (device feedback Dec 10)", 0, rec.texts);
+        assertEquals("no empty pill either", 0, rec.pills);
+        assertEquals("markers still draw", 4, rec.circles.size());
+        a.store.prefs.edit().putBoolean("labVertical", true).commit();   // vertical layout: same rule
+        RecCanvas rec2 = new RecCanvas();
+        overlay().draw(rec2, a.map, false);
+        assertEquals(0, rec2.texts); assertEquals(0, rec2.pills);
+    }
+
+    @Test public void labelsOnDrawTextAndPills() {
+        setup();   // defaults: Number on
+        RecCanvas rec = new RecCanvas();
+        overlay().draw(rec, a.map, false);
+        assertTrue("labels draw when a field is on", rec.texts >= 2);
+        assertTrue("each label on its pill", rec.pills >= 2);
     }
 
     @Test public void unselectedDrawsNoRing() {

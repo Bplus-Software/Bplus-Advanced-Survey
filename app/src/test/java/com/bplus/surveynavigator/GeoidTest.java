@@ -19,7 +19,7 @@ public class GeoidTest {
         File f = new File("src/main/assets/geoid_egm2008_ksa.bin");
         byte[] b;
         try (FileInputStream in = new FileInputStream(f)) { b = read(in); }
-        Geoid g = Geoid.parseBin(b);
+        Geoid g = Geoid.parseBin(b, "EGM2008", false);
         assertNotNull(g);
         // Verified against the official NGA EGM2008 grid (via PROJ us_nga_egm08_25.tif):
         assertEquals(-7.3, g.undulation(24.71, 46.68), 0.2);   // Riyadh
@@ -32,7 +32,7 @@ public class GeoidTest {
         File f = new File("src/main/assets/geoid_egm2008_ksa.bin");
         byte[] b;
         try (FileInputStream in = new FileInputStream(f)) { b = read(in); }
-        Geoid g = Geoid.parseBin(b);
+        Geoid g = Geoid.parseBin(b, "EGM2008", false);
         // Far outside must not throw and returns an edge value (documented clamp).
         double v = g.undulation(0, 0);
         assertTrue(Math.abs(v) < 200);
