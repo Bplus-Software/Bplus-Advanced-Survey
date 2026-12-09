@@ -45,14 +45,14 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private FrameLayout content; private final View[] panels = new View[4]; private View guidePanel; private int tab = 0;
     private LinearLayout nav;
     private boolean guiding = false, guideMap = false;
-    FrameLayout locFab; private Icon locIcon; FrameLayout attrFab; android.widget.PopupWindow addPopup, attrPopup;
+    FrameLayout locFab; private Icon locIcon; FrameLayout attrFab; android.widget.PopupWindow addPopup, attrPopup; View attrSegBtn;
     private boolean followReq = false, followPaused = false; private final float[] dragXY = new float[2];
     int workItems = 0;   // how many things workBounds() found (points + shape vertices + texts)
     // map
     MapView map; private MapOverlay mapOverlay; private TilesOverlay labelOverlay;
     private View mapNormalTop, mapNormalFabs, selCard, mapGuideTop, mapGuideBottom, emptyCard;
     private TextView selTitle, selSub, mapDistChip, mapGuideInfo, mapGuideTitle;
-    private LinearLayout styleSeg;
+    LinearLayout styleSeg;
     private boolean fitted = false;
     int selected = -1; private Location loc; private float heading = 0; private boolean hasHeading = false;
     private LocationManager lm; private SensorManager sm;
@@ -425,9 +425,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             switch (ev.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN: down[0] = ev.getRawX(); down[1] = ev.getRawY(); down[2] = p.leftMargin; down[3] = p.topMargin; break;
                 case MotionEvent.ACTION_MOVE:
-                    if (drag[0]) {
-                        int x = Math.round(down[2] + ev.getRawX() - down[0]), y = Math.round(down[3] + ev.getRawY() - down[1]);
-                        x = Math.max(0, Math.min(x, Math.max(0, f.getWidth() - fabs.getWidth()))); y = Math.max(0, Math.min(y, Math.max(0, f.getHeight() - fabs.getHeight())));
+                    if (drag[0]) {   // vertical slide only; the rail snaps live to the nearer screen edge (approved Dec 9)
+                        int y = Math.round(down[3] + ev.getRawY() - down[1]);
+                        y = Math.max(0, Math.min(y, Math.max(0, f.getHeight() - fabs.getHeight())));
+                        int maxX = Math.max(0, f.getWidth() - fabs.getWidth());
+                        int x = (down[2] + ev.getRawX() - down[0]) < maxX / 2f ? 0 : maxX;
                         p.gravity = Gravity.TOP | Gravity.LEFT; p.leftMargin = x; p.topMargin = y; fabs.setLayoutParams(p);
                         return true;
                     }
@@ -456,6 +458,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         styleSeg.removeAllViews();
         String[] keys = {"nomap", "street", "sat", "hybrid"}; int act = Arrays.asList(keys).indexOf(store.mapStyle()); if (act < 0) act = Arrays.asList(keys).indexOf("street");   // unknown/unset pref must still land on Street (Dec 9)
         styleSeg.addView(segmented(new String[]{ui.t("No Map", "بدون خريطة"), ui.t("Street", "تخطيط"), ui.t("Satellite", "واقعي"), ui.t("Hybrid", "هجين")}, act, i -> { store.prefs.edit().putString("map", keys[i]).apply(); applyStyle(); rebuildStyleSeg(); }));
+        attrSegBtn = fab("info", false, 34, v -> attrCard(v));   // (i) last in the style bar: credit card only, never a style (approved Dec 9)
+        attrSegBtn.setTag("attrSeg");
+        attrSegBtn.setVisibility(store.mapStyle().equals("nomap") ? View.GONE : View.VISIBLE);
+        styleSeg.addView(attrSegBtn, ui.lp(ui.dp(34), ui.dp(34), 6, 0, 0, 0));
     }
 
     void styleDialog() {
@@ -601,11 +607,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             map.setMaxZoomLevel((double) map.getTileProvider().getTileSource().getMaximumZoomLevel());   // past the source max the tiles 404 and the map goes gray (his screenshots, Dec 9)
         }
         if (attrFab != null) attrFab.setVisibility(s.equals("nomap") ? View.GONE : View.VISIBLE);   // no provider content on screen in No Map
+        if (attrSegBtn != null) attrSegBtn.setVisibility(s.equals("nomap") ? View.GONE : View.VISIBLE);
         map.invalidate();
     }
 
     /** The (i) corner card: full provider credit, and the same text lives in About (settings). */
-    void attrCard() {
+    void attrCard() { attrCard(attrFab); }
+    void attrCard(View anchor) {
         if (attrPopup != null && attrPopup.isShowing()) { attrPopup.dismiss(); return; }
         LinearLayout b = ui.vbox(); b.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
         b.addView(ui.label(ui.t("Maps: © OpenStreetMap contributors", "الخرائط: © مساهمو OpenStreetMap"), 14, ui.text, false));
@@ -613,20 +621,31 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         TextView ab = ui.label(ui.t("The full text is also in About", "النص الكامل موجود كمان في صفحة عن التطبيق"), 12, ui.sub, false); ab.setPadding(0, ui.dp(6), 0, 0); b.addView(ab);
         attrPopup = new android.widget.PopupWindow(b, -2, -2, true);
         attrPopup.setBackgroundDrawable(ui.round(ui.card, 14)); attrPopup.setElevation(ui.dp(6)); attrPopup.setOutsideTouchable(true);
-        attrPopup.showAsDropDown(attrFab, 0, -ui.dp(8), Gravity.TOP | Gravity.LEFT);
+        attrPopup.showAsDropDown(anchor == null ? attrFab : anchor, 0, -ui.dp(8), Gravity.TOP | Gravity.LEFT);
     }
 
     /** Rendering darkness of the map canvas: every style follows the app theme (No Map included, approved Dec 9). */
     int mapBg = Color.TRANSPARENT;
     boolean darkMap() { return ui.dark; }
 
-    private String fmtCoord(Store.SPoint p) {
-        Crs c = Crs.fromKey(p.crs);
-        if (c.geographic) return String.format(Locale.US, "lat %.7f  lon %.7f", p.n, p.e);
-        return String.format(Locale.US, "E %.3f  N %.3f  Z %.2f", p.e, p.n, p.z);
+    /** Display precision for distances (decimals, default 1) and geographic coordinate format (decimal / DMS) - settings, approved Dec 9. */
+    int prec() { return store.prefs.getInt("prec", 1); }
+    boolean dmsFmt() { return store.prefs.getInt("crdFmt", 0) == 1; }
+    /** Degrees-minutes-seconds with a hemisphere letter, 0.1" resolution. */
+    static String dms(double v, char pos, char neg) {
+        char h = v < 0 ? neg : pos; double x = Math.abs(v);
+        int d = (int) x; double rem = (x - d) * 60; int m = (int) rem; double sec = (rem - m) * 60;
+        if (sec >= 59.95) { sec = 0; m++; if (m == 60) { m = 0; d++; } }
+        return String.format(Locale.US, "%d\u00B0%02d'%04.1f\"%c", d, m, sec, h);
     }
 
-    String fmtDist(double m) { return m >= 1000 ? String.format(Locale.US, "%.2f ", m / 1000) + ui.t("km", "كم") : String.format(Locale.US, "%.1f ", m) + ui.t("m", "م"); }
+    private String fmtCoord(Store.SPoint p) {
+        Crs c = Crs.fromKey(p.crs);
+        if (c.geographic) return dmsFmt() ? dms(p.n, 'N', 'S') + "  " + dms(p.e, 'E', 'W') : String.format(Locale.US, "lat %.7f  lon %.7f", p.n, p.e);
+        return String.format(Locale.US, "E %1$." + (prec() + 2) + "f  N %2$." + (prec() + 2) + "f  Z %3$.2f", p.e, p.n, p.z);
+    }
+
+    String fmtDist(double m) { return m >= 1000 ? String.format(Locale.US, "%.2f ", m / 1000) + ui.t("km", "كم") : String.format(Locale.US, "%1$." + prec() + "f ", m) + ui.t("m", "م"); }
 
     /** {distance, bearing, dE, dN} from current location to point, or null without a fix. */
     private double[] distTo(Store.SPoint p) {
@@ -640,7 +659,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         final List<GeoPoint> pts = new ArrayList<>();
         final List<List<GeoPoint>> lines = new ArrayList<>();
         final List<Boolean> closed = new ArrayList<>();
-        final Paint pp = new Paint(Paint.ANTI_ALIAS_FLAG), tp = new Paint(Paint.ANTI_ALIAS_FLAG), lp = new Paint(Paint.ANTI_ALIAS_FLAG), gp = new Paint(Paint.ANTI_ALIAS_FLAG), halo = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint pp = new Paint(Paint.ANTI_ALIAS_FLAG), tp = new Paint(Paint.ANTI_ALIAS_FLAG), lp = new Paint(Paint.ANTI_ALIAS_FLAG), gp = new Paint(Paint.ANTI_ALIAS_FLAG), halo = new Paint(Paint.ANTI_ALIAS_FLAG), hfp = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Point tmp = new Point(), tmp2 = new Point();
         MapOverlay() {
             lp.setStyle(Paint.Style.STROKE); lp.setStrokeWidth(4); lp.setColor(0xFF0B7285);
@@ -660,14 +679,142 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         }
         private final java.util.IdentityHashMap<List<GeoPoint>, Object[]> cloudCache = new java.util.IdentityHashMap<>();
         final Paint gridp = new Paint(Paint.ANTI_ALIAS_FLAG);
-        /** Metre grid step: a 1-2-5 round value keeping lines ~24-64 px apart at the current zoom. */
+        /** Metre grid step: a 1-2-5 round value keeping lines ~48-128 px apart at the current zoom (wider band, approved Dec 9). */
         static double gridStep(float pxPerMeter) {
-            double target = 48.0 / Math.max(pxPerMeter, 1e-6);   // metres that would span 48 px
+            double target = 96.0 / Math.max(pxPerMeter, 1e-6);   // metres that would span 96 px
             double mag = Math.pow(10, Math.floor(Math.log10(target)));
-            for (double m : new double[]{1, 2, 5, 10}) if (m * mag >= target * 0.5) { double st = m * mag; if (st * pxPerMeter >= 24) return st; }
+            for (double m : new double[]{1, 2, 5, 10}) if (m * mag >= target * 0.5) { double st = m * mag; if (st * pxPerMeter >= 48) return st; }
             return 10 * mag;
         }
         /** Subtle metre grid under the work, only in the No Map style (approved mockup, Dec 9); aligned to the project CRS easting/northing near the screen center. */
+        /** Draws one block placement: member shapes (and nested inserts, depth-guarded with a cycle
+            guard) rotated/scaled about the insert point (approved Dec 9). Nested transforms compose by
+            adding rotations and multiplying scales; a rotated non-uniform nested scale is approximate. */
+        void drawIns(Canvas c, Projection pr, Store.SIns ins, int depth, java.util.Set<String> guard) {
+            if (depth > 8 || !guard.add(ins.name)) return;
+            Store.SBlk bk = store.blockDef(ins.name); if (bk == null) { guard.remove(ins.name); return; }
+            Crs ic = ins.crs == null || ins.crs.isEmpty() ? Crs.fromKey(bk.members.isEmpty() ? "GEO" : bk.members.get(0).crs) : Crs.fromKey(ins.crs);
+            double ca = Math.cos(Math.toRadians(ins.rot)), sa = Math.sin(Math.toRadians(ins.rot));
+            for (Store.SLine ml : bk.members) {
+                if (store.hidden.contains(ml.layer == null ? "" : ml.layer)) continue;
+                lp.setColor(Aci.lineColor(ml, darkMap())); lp.setStrokeWidth(4); lp.setPathEffect(null);
+                if (ml.isCircle() && !ml.pts.isEmpty()) {
+                    double[] d = ml.pts.get(0); double dx = d[0] * ins.sx, dy = d[1] * ins.sy;
+                    double[] ll2 = ic.toLatLon(ins.e + dx * ca - dy * sa, ins.n + dx * sa + dy * ca);
+                    pr.toPixels(new GeoPoint(ll2[0], ll2[1]), tmp);
+                    c.drawCircle(tmp.x, tmp.y, pr.metersToPixels((float) (ml.param * (Math.abs(ins.sx) + Math.abs(ins.sy)) / 2)), lp); continue;
+                }
+                if (ml.isHatch() && ml.pts.size() >= 3) { drawHatchX(c, pr, ml, ins.e, ins.n, ca, sa, ins.sx, ins.sy, ic, lp); continue; }
+                Path bp = new Path(); boolean bf = true;
+                for (double[] d : ml.pts) {
+                    double dx = d[0] * ins.sx, dy = d[1] * ins.sy;
+                    double[] ll2 = ic.toLatLon(ins.e + dx * ca - dy * sa, ins.n + dx * sa + dy * ca);
+                    pr.toPixels(new GeoPoint(ll2[0], ll2[1]), tmp);
+                    if (bf) { bp.moveTo(tmp.x, tmp.y); bf = false; } else bp.lineTo(tmp.x, tmp.y);
+                }
+                if (ml.closed) bp.close();
+                c.drawPath(bp, lp);
+            }
+            for (Store.SIns ni : bk.inserts) {   // nested inserts (approved Dec 9)
+                double dx = ni.e * ins.sx, dy = ni.n * ins.sy;
+                Store.SIns w = new Store.SIns(); w.name = ni.name; w.crs = ins.crs;
+                w.e = ins.e + dx * ca - dy * sa; w.n = ins.n + dx * sa + dy * ca;
+                w.sx = ins.sx * ni.sx; w.sy = ins.sy * ni.sy; w.rot = ins.rot + ni.rot;
+                drawIns(c, pr, w, depth + 1, guard);
+            }
+            guard.remove(ins.name);
+        }
+
+        /** Top-level hatch: fill (solid dense, pattern light) + clipped pattern segments (approved Dec 9). */
+        void drawHatch(Canvas c, Projection pr, Store.SLine sl, List<GeoPoint> g, Paint p) {
+            Crs hc = Crs.fromKey(sl.crs);
+            Path path = new Path(); path.setFillType(Path.FillType.EVEN_ODD);
+            boolean first = true;
+            for (GeoPoint q : g) { pr.toPixels(q, tmp); if (first) { path.moveTo(tmp.x, tmp.y); first = false; } else path.lineTo(tmp.x, tmp.y); }
+            path.close();
+            for (List<double[]> ring : sl.islands) {
+                boolean f2 = true;
+                for (double[] v : ring) { double[] ll2 = hc.toLatLon(v[0], v[1]); pr.toPixels(new GeoPoint(ll2[0], ll2[1]), tmp);
+                    if (f2) { path.moveTo(tmp.x, tmp.y); f2 = false; } else path.lineTo(tmp.x, tmp.y); }
+                path.close();
+            }
+            int col = Aci.lineColor(sl, darkMap());
+            int alpha = sl.hatchSolid ? 0x88 : 0x22;
+            hfp.setStyle(Paint.Style.FILL); hfp.setColor((col & 0xFFFFFF) | (alpha << 24)); c.drawPath(path, hfp);
+            c.drawPath(path, p);   // boundary stroke with the entity's own paint
+            if (sl.hatchSolid) return;
+            long key = Hatch.key(sl.pts, sl.islands);
+            if (sl.hatchSegs == null || sl.hatchKey != key) { sl.hatchSegs = hatchSegs(sl); sl.hatchKey = key; }
+            p.setPathEffect(null);
+            for (double[] sg : sl.hatchSegs) {
+                double[] a = hc.toLatLon(sg[0], sg[1]); double[] b2 = hc.toLatLon(sg[2], sg[3]);
+                pr.toPixels(new GeoPoint(a[0], a[1]), tmp); float x1 = tmp.x, y1 = tmp.y;
+                pr.toPixels(new GeoPoint(b2[0], b2[1]), tmp);
+                c.drawLine(x1, y1, tmp.x, tmp.y, p);
+            }
+        }
+
+        /** Block-member hatch: same as drawHatch but every file-space point passes the insert transform first. */
+        void drawHatchX(Canvas c, Projection pr, Store.SLine ml, double e, double n, double ca, double sa, double sx, double sy, Crs ic, Paint p) {
+            Path path = new Path(); path.setFillType(Path.FillType.EVEN_ODD);
+            boolean first = true;
+            for (double[] d : ml.pts) {
+                double dx = d[0] * sx, dy = d[1] * sy;
+                double[] ll2 = ic.toLatLon(e + dx * ca - dy * sa, n + dx * sa + dy * ca);
+                pr.toPixels(new GeoPoint(ll2[0], ll2[1]), tmp);
+                if (first) { path.moveTo(tmp.x, tmp.y); first = false; } else path.lineTo(tmp.x, tmp.y);
+            }
+            path.close();
+            for (List<double[]> ring : ml.islands) {
+                boolean f2 = true;
+                for (double[] v : ring) { double dx = v[0] * sx, dy = v[1] * sy;
+                    double[] ll2 = ic.toLatLon(e + dx * ca - dy * sa, n + dx * sa + dy * ca);
+                    pr.toPixels(new GeoPoint(ll2[0], ll2[1]), tmp);
+                    if (f2) { path.moveTo(tmp.x, tmp.y); f2 = false; } else path.lineTo(tmp.x, tmp.y); }
+                path.close();
+            }
+            int col = Aci.lineColor(ml, darkMap());
+            hfp.setStyle(Paint.Style.FILL); hfp.setColor((col & 0xFFFFFF) | ((ml.hatchSolid ? 0x88 : 0x22) << 24)); c.drawPath(path, hfp);
+            c.drawPath(path, p);
+            if (ml.hatchSolid) return;
+            long key = Hatch.key(ml.pts, ml.islands);
+            if (ml.hatchSegs == null || ml.hatchKey != key) { ml.hatchSegs = hatchSegs(ml); ml.hatchKey = key; }
+            p.setPathEffect(null);
+            for (double[] sg : ml.hatchSegs) {
+                double ax = sg[0] * sx, ay = sg[1] * sy, bx2 = sg[2] * sx, by2 = sg[3] * sy;
+                double[] la = ic.toLatLon(e + ax * ca - ay * sa, n + ax * sa + ay * ca);
+                double[] lb = ic.toLatLon(e + bx2 * ca - by2 * sa, n + bx2 * sa + by2 * ca);
+                pr.toPixels(new GeoPoint(la[0], la[1]), tmp); float x1 = tmp.x, y1 = tmp.y;
+                pr.toPixels(new GeoPoint(lb[0], lb[1]), tmp);
+                c.drawLine(x1, y1, tmp.x, tmp.y, p);
+            }
+        }
+
+        /** Clipped pattern segments for a hatch (file coordinates). Falls back to a 45-degree family
+            (spacing 0.125 x scale, ANSI31-like) when the file carries no definition lines. */
+        static List<double[]> hatchSegs(Store.SLine sl) {
+            List<List<double[]>> rings = new ArrayList<>();
+            List<double[]> outer = new ArrayList<>();
+            for (double[] v : sl.pts) outer.add(new double[]{v[0], v[1]});
+            rings.add(outer);
+            rings.addAll(sl.islands);
+            List<Hatch.Def> defs = new ArrayList<>();
+            double sc = sl.hatchScale > 0 ? sl.hatchScale : 1;
+            for (double[] row : sl.hatchDefs) {
+                Hatch.Def d = new Hatch.Def();
+                d.angle = row[0] + sl.hatchAngle; d.bx = row[1] * sc; d.by = row[2] * sc; d.dx = row[3] * sc; d.dy = row[4] * sc;
+                int k = (int) row[5];
+                if (k > 0 && row.length >= 6 + k) { d.dashes = new double[k]; for (int q = 0; q < k; q++) d.dashes[q] = row[6 + q] * sc; }
+                defs.add(d);
+            }
+            if (defs.isEmpty()) {   // flagged fallback: definition lines missing from the file
+                Hatch.Def d = new Hatch.Def(); d.angle = 45 + sl.hatchAngle;
+                double sp = 0.125 * sc; d.dx = -sp * Math.sin(Math.toRadians(45)); d.dy = sp * Math.cos(Math.toRadians(45));
+                defs.add(d);
+            }
+            return Hatch.segments(rings, defs);
+        }
+
         void drawGrid(Canvas c, MapView mv, Projection pr) {
             float pxPerM = pr.metersToPixels(1f);
             if (pxPerM <= 0) return;
@@ -694,6 +841,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 if (store.hidden.contains(store.lines.get(i).layer == null ? "" : store.lines.get(i).layer)) continue;
                 lp.setColor(Aci.lineColor(store.lines.get(i), darkMap()));   /* stored color, else closed red / open green, same as the CAD export (ACI 1 / ACI 3) */
                 Store.SLine sl = store.lines.get(i);
+                Store.SLayer ld = store.layerDef(sl.layer);   /* linetype/weight: entity setting wins, else the layer's (approved Dec 9) */
+                String lt = sl.ltype != null && !sl.ltype.isEmpty() ? sl.ltype : (ld == null || ld.ltype == null ? "" : ld.ltype);
+                int lw = sl.weight != 0 ? sl.weight : (ld == null ? 0 : ld.weight);
+                float lsw = lw > 0 ? (float) (3 + lw / 12.0) : 4;
+                lp.setStrokeWidth(lsw); lp.setPathEffect(Store.dashFor(lt, Math.max(1.5f, lsw / 2f)));
                 if (sl.isCircle() && !sl.pts.isEmpty()) {   // circle: anchor is its center, param the radius
                     pr.toPixels(pts0(sl), tmp); c.drawCircle(tmp.x, tmp.y, pr.metersToPixels((float) sl.param), lp); continue;
                 }
@@ -732,9 +884,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     }
                     c.save(); c.translate(o.x, o.y); c.drawPath((Path) ce[1], lp); c.restore(); continue;
                 }
+                if (sl.isHatch() && g.size() >= 3) { drawHatch(c, pr, sl, g, lp); continue; }
                 for (GeoPoint q : g) { pr.toPixels(q, tmp); if (first) { path.moveTo(tmp.x, tmp.y); first = false; } else path.lineTo(tmp.x, tmp.y); }
                 if (closed.get(i)) path.close();
                 c.drawPath(path, lp);
+            }
+            for (Store.SIns ins : store.inserts) {   // placed blocks: member shapes rotated/scaled about the insert point (approved Dec 9)
+                drawIns(c, pr, ins, 0, new java.util.HashSet<String>());
             }
             boolean showNames = mv.getZoomLevelDouble() >= 15;
             if (loc != null) {
@@ -1434,7 +1590,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         final boolean dxf = c.format.equals("dxf");
         if (dxf) {   // Java writers: AC1018 (exact 24-bit color, default) or R12 (ACI only)
             pendingExport = c.ver == -1 ? Exporter.dxf(store.points, store.lines, store.texts, c.crs, c.withPoints, c.withLines, c.pdmode, c.pdsize)
-                                        : Exporter.dxf2000(store.points, store.lines, store.texts, c.crs, c.withPoints, c.withLines, c.pdmode, c.pdsize);
+                                        : Exporter.dxf2000(store.points, store.lines, store.texts, c.crs, c.withPoints, c.withLines, c.pdmode, c.pdsize, store.layers);
             pendingMime = "application/dxf"; pendingName = fname;
             if (canReplace()) exportSheet(); else newFileDialog();
             return;
@@ -1601,6 +1757,12 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 String lower = name.toLowerCase(Locale.ROOT);
                 if (Importer.looksLikeDwg(bytes) || lower.endsWith(".dwg")) { final byte[] bb = bytes; final String nn = name; runOnUiThread(() -> openedFromOutside(bb, nn)); return; }
                 if (Importer.looksBinaryDxf(bytes)) throw new IOException(ui.t("Binary DXF is not supported. Save as ASCII DXF.", "DXF الثنائي غير مدعوم. احفظه بصيغة ASCII."));
+                if (lower.endsWith(".pdf")) {
+                    final Importer.Result pr = pdfResult(bytes); final String pn = name;
+                    final String pkb = (bytes.length / 1024 + 1) + ui.t(" KB", " ك.ب");
+                    runOnUiThread(() -> { if (pr.lines.isEmpty()) toast(ui.t("No vector lines found in this PDF", "لم يُعثر على خطوط متجهة في هذا الملف")); else cadSheet(pr, pn, pkb, false); });
+                    return;
+                }
                 String text = new String(bytes, "UTF-8");
                 Importer.Result r;
                 if (lower.endsWith(".dxf")) r = Importer.parseDxf(text);
@@ -1696,6 +1858,17 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         h[0] = sheet(name, (dwg ? ui.t("DWG drawing", "رسم DWG") : ui.t("CAD drawing", "رسم كاد")) + " \u00B7 " + r.points.size() + ui.t(" points", " نقطة") + " \u00B7 " + r.lines.size() + ui.t(" lines", " خط") + " \u00B7 \u200F" + kb, b, null, null);
     }
 
+    /** Vector PDF import (approved Dec 9): paths become lines on a "PDF" layer, paper millimetres read as drawing millimetres
+        scaled to metres (best effort - paper scale is not georeferenced). */
+    private Importer.Result pdfResult(byte[] bytes) {
+        Importer.Result r = new Importer.Result();
+        for (Importer.Line l : PdfImport.parse(bytes)) {
+            for (int i = 0; i < l.pts.size(); i++) { double[] d = l.pts.get(i); l.pts.set(i, d.length > 2 ? new double[]{d[0] * 0.001, d[1] * 0.001, d[2]} : new double[]{d[0] * 0.001, d[1] * 0.001}); }
+            r.lines.add(l);
+        }
+        return r;
+    }
+
     private void openedFromOutside(byte[] bytes, String name) {
         if (bytes.length > 15_000_000) toast(ui.t("Large file (" + bytes.length / 1_000_000 + " MB). Reading may be slow, and on a small phone it may fail. Keep the app open.", "ملف كبير (" + bytes.length / 1_000_000 + " ميجا). القراءة قد تكون بطيئة وقد تفشل على الهواتف الصغيرة. ابقَ في التطبيق."));
         String lower = name.toLowerCase(Locale.ROOT);
@@ -1703,6 +1876,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         String kb = (bytes.length / 1024 + 1) + ui.t(" KB", " ك.ب");
         if (Importer.looksLikeDwg(bytes) || lower.endsWith(".dwg")) { dwgChooser(bytes, name, kb); return; }
         if (Importer.looksBinaryDxf(bytes)) { ui.dlg(this).setView(ui.msg(ui.t("Binary DXF is not supported. Save as ASCII DXF.", "DXF الثنائي غير مدعوم. احفظه بصيغة ASCII."))).setPositiveButton(ui.t("OK", "حسنًا"), null).show(); return; }
+        if (lower.endsWith(".pdf")) {
+            Importer.Result pr = pdfResult(bytes);
+            if (pr.lines.isEmpty()) toast(ui.t("No vector lines found in this PDF", "لم يُعثر على خطوط متجهة في هذا الملف")); else cadSheet(pr, name, kb, false);
+            return;
+        }
         final String text;
         try { text = new String(bytes, "UTF-8"); } catch (Exception e) { return; }
         if (lower.endsWith(".dxf") || text.startsWith("  0\nSECTION") || text.startsWith("0\r\nSECTION") || text.startsWith("  0\r\nSECTION") || text.startsWith("0\nSECTION")) {
@@ -1861,6 +2039,29 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     /** Gate before finishImport: when imported numeric point names collide with existing ones, ask first (approved mockup, Dec 8). */
+    /** Copies hatch fields from an imported line to a stored line; definition base points shift by (ox,oy). */
+    private static void copyHatch(Importer.Line from, Store.SLine to, double ox, double oy) {
+        if (!"H".equals(from.kind)) return;
+        to.hatchSolid = from.hatchSolid; to.hatchPattern = from.hatchPattern == null ? "" : from.hatchPattern;
+        to.hatchAngle = from.hatchAngle; to.hatchScale = from.hatchScale;
+        for (java.util.List<double[]> ring : from.islands) {
+            java.util.List<double[]> r2 = new java.util.ArrayList<>();
+            for (double[] v : ring) r2.add(new double[]{v[0] - ox, v[1] - oy});
+            to.islands.add(r2);
+        }
+        for (double[] row : from.hatchDefs) { double[] r2 = row.clone(); r2[1] -= ox; r2[2] -= oy; to.hatchDefs.add(r2); }
+    }
+
+
+    private void adoptLayerStyles(Importer.Result r) {
+        for (Map.Entry<String, Importer.LayerSt> en : r.layerStyles.entrySet()) {
+            Store.SLayer d = store.layerDef(en.getKey());
+            if (d != null) continue;   // an existing project layer keeps its settings
+            d = store.layerDefOrAdd(en.getKey());
+            Importer.LayerSt ls = en.getValue(); if (ls.ltype != null) d.ltype = ls.ltype; d.weight = ls.weight;
+        }
+    }
+
     private void finishImportChecked(Importer.Result r, String name, Set<String> layers, Crs crs) {
         Set<Integer> ex = ImportDup.existingNums(store.points);
         int coll = ImportDup.collisionCount(r, ex);
@@ -1969,9 +2170,37 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             store.layouts.clear();
             for (Importer.Layout lo : r.layouts) { Store.SLayout sl = new Store.SLayout(); sl.name = lo.name; sl.paperW = lo.paperW; sl.paperH = lo.paperH; sl.paperName = lo.paperName == null ? "" : lo.paperName; store.layouts.add(sl); }
         }
+        adoptLayerStyles(r);
+        for (Importer.Block b : r.blocks) {   // block definitions: member coordinates relative to the base point (approved Dec 9)
+            Store.SBlk bk = new Store.SBlk(b.name);
+            double obx = b.baseRelative ? 0 : b.bx, oby = b.baseRelative ? 0 : b.by;
+            for (Importer.Line ml : b.lines) {
+                Store.SLine sl = new Store.SLine(); sl.crs = crs.key; sl.layer = ml.layer; sl.closed = ml.closed; sl.color = ml.color; sl.colorRgb = ml.colorRgb;
+                sl.kind = ml.kind == null ? "" : ml.kind; sl.param = ml.param; sl.ltype = ml.ltype == null ? "" : ml.ltype; sl.weight = ml.weight;
+                for (double[] d : ml.pts) sl.pts.add(d.length > 2 ? new double[]{d[0] - obx, d[1] - oby, d[2]} : new double[]{d[0] - obx, d[1] - oby});
+                copyHatch(ml, sl, obx, oby);
+                bk.members.add(sl);
+            }
+            for (Importer.Ins ni : b.inserts) {   // nested inserts stay base-relative
+                Store.SIns ins = new Store.SIns(); ins.name = ni.name; ins.crs = ""; ins.e = ni.x - obx; ins.n = ni.y - oby; ins.sx = ni.sx; ins.sy = ni.sy; ins.rot = ni.rot;
+                bk.inserts.add(ins);
+            }
+            store.blocks.add(bk);
+        }
+        for (Importer.Ins i2 : r.inserts) {   // INSERT placements from the file; MINSERT grids expand (approved Dec 9)
+            double ca = Math.cos(Math.toRadians(i2.rot)), sa = Math.sin(Math.toRadians(i2.rot));
+            for (int row = 0; row < i2.nr; row++) for (int col = 0; col < i2.nc; col++) {
+                double gx = col * i2.cs, gy = row * i2.rs;
+                Store.SIns ins = new Store.SIns(); ins.name = i2.name; ins.crs = crs.key;
+                ins.e = i2.x + gx * ca - gy * sa; ins.n = i2.y + gx * sa + gy * ca;
+                ins.sx = i2.sx; ins.sy = i2.sy; ins.rot = i2.rot;
+                store.inserts.add(ins);
+            }
+        }
         for (Importer.Line l : r.lines) {
             if (layers != null && !layers.contains(l.layer)) continue;
-            Store.SLine s = new Store.SLine(); s.crs = crs.key; s.layer = l.layer; s.closed = l.closed; s.pts = l.pts; s.color = l.color; s.colorRgb = l.colorRgb; s.kind = l.kind == null ? "" : l.kind; s.param = l.param;
+            Store.SLine s = new Store.SLine(); s.crs = crs.key; s.layer = l.layer; s.closed = l.closed; s.pts = l.pts; s.color = l.color; s.colorRgb = l.colorRgb; s.kind = l.kind == null ? "" : l.kind; s.param = l.param; s.ltype = l.ltype == null ? "" : l.ltype; s.weight = l.weight;
+            copyHatch(l, s, 0, 0);
             double[] ll = crs.toLatLon(l.pts.get(0)[0], l.pts.get(0)[1]);
             if (Double.isNaN(ll[0]) || Math.abs(ll[0]) > 90) { bad++; continue; }
             store.lines.add(s); nl++;
@@ -2191,10 +2420,17 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         int st = store.prefs.getInt("snapTol", 24);
         ce.addView(valueRow(ui.t("Snap distance", "مسافة الالتقاط"), ui.t("About 2 mm on screen", "حوالي 2 ملم على الشاشة"), st + " px", v -> optionSheet(ui.t("Snap distance", "مسافة الالتقاط"), new String[]{"12", "16", "24", "32", "48"}, new String[]{"12 px", "16 px", "24 px", "32 px", "48 px"}, String.valueOf(st), x -> { store.prefs.edit().putInt("snapTol", Integer.parseInt(x)).apply(); recreate(); })));
         ce.addView(ui.divider());
+        int pr = store.prefs.getInt("prec", 1);
+        ce.addView(valueRow(ui.t("Distance decimals", "الكسور العشرية للمسافات"), ui.t("Shown in every distance and length", "تظهر في كل المسافات والأطوال"), String.valueOf(pr), v -> optionSheet(ui.t("Distance decimals", "الكسور العشرية للمسافات"), new String[]{"0", "1", "2", "3"}, new String[]{"0", "1", "2", "3"}, String.valueOf(pr), x -> { store.prefs.edit().putInt("prec", Integer.parseInt(x)).apply(); recreate(); })));
+        ce.addView(ui.divider());
+        final String[] cfv = {"0", "1"}; final String[] cfn = {ui.t("Decimal degrees", "درجات عشرية"), ui.t("Degrees, minutes, seconds", "درجات ودقائق وثوانٍ")};
+        int cf = store.prefs.getInt("crdFmt", 0);
+        ce.addView(valueRow(ui.t("Geographic coordinates", "الإحداثيات الجغرافية"), ui.t("How latitudes and longitudes are shown", "كيفية عرض خطوط الطول والعرض"), cfn[cf], v -> optionSheet(ui.t("Geographic coordinates", "الإحداثيات الجغرافية"), cfv, cfn, cfv[cf], x -> { store.prefs.edit().putInt("crdFmt", Integer.parseInt(x)).apply(); recreate(); })));
+        ce.addView(ui.divider());
         boolean lup = store.prefs.getBoolean("loupe", true);
         ce.addView(switchRow("search", ui.t("Magnifier loupe", "العدسة المكبرة"), ui.t("Shows above your finger while dragging", "تظهر فوق إصبعك أثناء السحب"), lup, v -> { store.prefs.edit().putBoolean("loupe", !lup).apply(); recreate(); }));
         ce.addView(ui.divider());
-        ce.addView(valueRow(ui.t("Map button position", "موضع أزرار الخريطة"), ui.t("Right side · long-press to drag · tap to reset", "الجهة اليمنى · اضغط مطولًا للسحب · المس لإعادة الضبط"), ui.t("Reset", "إعادة"), v -> { store.prefs.edit().remove("railX").remove("railY").apply(); recreate(); }));
+        ce.addView(valueRow(ui.t("Map button position", "موضع أزرار الخريطة"), ui.t("Right side · long-press and slide up or down · snaps to the nearer edge · tap to reset", "الجهة اليمنى · اضغط مطولًا واسحب رأسيًا · يثبت على أقرب حافة · المس لإعادة الضبط"), ui.t("Reset", "إعادة"), v -> { store.prefs.edit().remove("railX").remove("railY").apply(); recreate(); }));
         // Map labels card: which parts a point label shows + layout (approved mockup, Dec 8)
         LinearLayout cl = ui.cardBox(); col.addView(cl);
         cl.addView(ui.label(ui.t("Map labels", "تسميات النقاط على الخريطة"), 13, ui.sub, true), ui.lp(-2, -2, 0, 4, 0, 4));

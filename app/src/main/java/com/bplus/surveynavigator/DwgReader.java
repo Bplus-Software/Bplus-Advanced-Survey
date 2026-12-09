@@ -29,14 +29,58 @@ public final class DwgReader {
     public static Out parse(String text) {
         Out o = new Out();
         java.util.Map<String, int[]> layerColors = new java.util.HashMap<>(); // LAYER name -> {aci, rgb}
+        Importer.Block curBlock = null;   // between "B" and "b" records (approved Dec 9)
+        java.util.List<Importer.Line> sink = null;   // curBlock.lines inside a block, o.r.lines outside (set per record below)
+        Importer.Line curHatch = null;    // between "F" and the next non-hatch record (approved Dec 9)
         for (String ln : text.split("\n")) {
             String[] c = ln.split("\t", -1);
-            if (c.length < 2) continue;
+            if (c.length < 2 && !"b".equals(c[0])) continue;   // "b" (block close) is a single-field record
+            sink = curBlock != null ? curBlock.lines : o.r.lines;
             try {
                 switch (c[0]) {
                     case "V": o.version = Integer.parseInt(c[1].trim()); break;
                     case "S": o.skippedObjects = Integer.parseInt(c[1].trim()); break;
                     case "E": o.error = Integer.parseInt(c[1].trim()); break;
+                    case "B": {   // block definition opens: "B name baseX baseY"
+                        curBlock = new Importer.Block(); curBlock.name = c[1];
+                        curBlock.bx = Double.parseDouble(c[2].trim()); curBlock.by = Double.parseDouble(c[3].trim());
+                        curBlock.baseRelative = true;   // the C emitter already subtracts the base point
+                        curHatch = null; break; }
+                    case "b":   // block definition closes
+                        if (curBlock != null) { o.r.blocks.add(curBlock); curBlock = null; }
+                        curHatch = null; break;
+                    case "I": {   // insert: "I layer aci rgb name x y sx sy rotDeg ncols nrows colspacing rowspacing"
+                        if (c.length < 10) break;
+                        Importer.Ins ins = new Importer.Ins(); ins.name = c[4]; ins.layer = c[1];
+                        ins.x = Double.parseDouble(c[5]); ins.y = Double.parseDouble(c[6]);
+                        ins.sx = Double.parseDouble(c[7]); ins.sy = Double.parseDouble(c[8]); ins.rot = Double.parseDouble(c[9]);
+                        if (c.length >= 14) { ins.nc = Math.max(1, Integer.parseInt(c[10].trim())); ins.nr = Math.max(1, Integer.parseInt(c[11].trim()));
+                            ins.cs = Double.parseDouble(c[12]); ins.rs = Double.parseDouble(c[13]); }
+                        (curBlock != null ? curBlock.inserts : o.r.inserts).add(ins);
+                        curHatch = null; break; }
+                    case "F": {   // hatch header: "F layer aci rgb solid pattern angleDeg scale"
+                        if (c.length < 8) break;
+                        Importer.Line l = new Importer.Line(); l.kind = "H"; l.layer = c[1]; l.closed = true;
+                        l.hatchSolid = "1".equals(c[4]); l.hatchPattern = c[5];
+                        l.hatchAngle = Double.parseDouble(c[6]); l.hatchScale = Double.parseDouble(c[7]);
+                        int[] cc = color(c[2], c[3], l.layer, layerColors); l.color = cc[0]; l.colorRgb = cc[1];
+                        (curBlock != null ? curBlock.lines : o.r.lines).add(l);
+                        curHatch = l; break; }
+                    case "h": {   // hatch boundary ring: "h n x y ..."
+                        if (curHatch == null || c.length < 2) break;
+                        int n = Integer.parseInt(c[1].trim());
+                        java.util.List<double[]> ring = new java.util.ArrayList<>();
+                        for (int k = 0; k < n && 2 + 2 * k + 1 < c.length; k++) ring.add(new double[]{Double.parseDouble(c[2 + 2 * k]), Double.parseDouble(c[3 + 2 * k])});
+                        if (ring.size() >= 3) { if (curHatch.pts.isEmpty()) curHatch.pts = ring; else curHatch.islands.add(ring); }
+                        break; }
+                    case "d": {   // hatch pattern definition line: "d angleDeg baseX baseY offX offY k dash..."
+                        if (curHatch == null || c.length < 7) break;
+                        int k = Integer.parseInt(c[6].trim());
+                        double[] row = new double[6 + Math.max(k, 0)];
+                        for (int q2 = 0; q2 < 5; q2++) row[q2] = Double.parseDouble(c[1 + q2].trim());
+                        row[5] = k;
+                        for (int q2 = 0; q2 < k && 7 + q2 < c.length; q2++) row[6 + q2] = Double.parseDouble(c[7 + q2]);
+                        curHatch.hatchDefs.add(row); break; }
                     case "Y": if (c.length >= 4) { int aci; long rgb; try { aci = Integer.parseInt(c[2].trim()); } catch (RuntimeException e) { aci = 7; }
                         try { rgb = Long.parseLong(c[3].trim()) & 0xFFFFFF; } catch (RuntimeException e) { rgb = 0; }
                         layerColors.put(c[1], new int[]{aci, (int) rgb}); } break;
@@ -47,13 +91,13 @@ public final class DwgReader {
                         Importer.Line l = new Importer.Line(); l.layer = c[1];
                         l.pts.add(new double[]{Double.parseDouble(c[4]), Double.parseDouble(c[5])}); l.pts.add(new double[]{Double.parseDouble(c[6]), Double.parseDouble(c[7])});
                         int[] cc = color(c[2], c[3], l.layer, layerColors); l.color = cc[0]; l.colorRgb = cc[1];
-                        o.r.lines.add(l); break; }
+                        sink.add(l); break; }
                     case "W": {
                         Importer.Line l = new Importer.Line(); l.layer = c[1]; l.closed = "1".equals(c[4]);
                         int n = Integer.parseInt(c[5]);
                         for (int k = 0; k < n && 6 + 2 * k + 1 < c.length; k++) l.pts.add(new double[]{Double.parseDouble(c[6 + 2 * k]), Double.parseDouble(c[7 + 2 * k])});
                         int[] cc = color(c[2], c[3], l.layer, layerColors); l.color = cc[0]; l.colorRgb = cc[1];
-                        if (l.pts.size() >= 2) o.r.lines.add(l); else o.r.skipped++;
+                        if (l.pts.size() >= 2) sink.add(l); else o.r.skipped++;
                         break; }
                     case "W3": { // polyline with per-vertex Z; "nan" = vertex without an elevation
                         Importer.Line l = new Importer.Line(); l.layer = c[1]; l.closed = "1".equals(c[4]);
@@ -62,13 +106,13 @@ public final class DwgReader {
                             double x = Double.parseDouble(c[6 + 3 * k]), y = Double.parseDouble(c[7 + 3 * k]);
                             if ("nan".equals(c[8 + 3 * k])) l.pts.add(new double[]{x, y}); else l.pts.add(new double[]{x, y, Double.parseDouble(c[8 + 3 * k])}); }
                         int[] cc = color(c[2], c[3], l.layer, layerColors); l.color = cc[0]; l.colorRgb = cc[1];
-                        if (l.pts.size() >= 2) o.r.lines.add(l); else o.r.skipped++;
+                        if (l.pts.size() >= 2) sink.add(l); else o.r.skipped++;
                         break; }
                     case "C": {
                         Importer.Line l = new Importer.Line(); l.layer = c[1]; l.closed = true; l.kind = "C"; l.param = Double.parseDouble(c[6]);
                         l.pts.add(new double[]{Double.parseDouble(c[4]), Double.parseDouble(c[5])});
                         int[] cc = color(c[2], c[3], l.layer, layerColors); l.color = cc[0]; l.colorRgb = cc[1];
-                        o.r.lines.add(l); break; }
+                        sink.add(l); break; }
                     case "A": {   // center, radius, CCW degrees -> start / mid / end points
                         double cx = Double.parseDouble(c[4]), cy = Double.parseDouble(c[5]), rr = Double.parseDouble(c[6]);
                         double a0 = Double.parseDouble(c[7]), a1 = Double.parseDouble(c[8]); if (a1 <= a0) a1 += 360;
@@ -78,7 +122,7 @@ public final class DwgReader {
                         l.pts.add(new double[]{cx + rr * Math.cos(am), cy + rr * Math.sin(am)});
                         l.pts.add(new double[]{cx + rr * Math.cos(Math.toRadians(a1)), cy + rr * Math.sin(Math.toRadians(a1))});
                         int[] cc = color(c[2], c[3], l.layer, layerColors); l.color = cc[0]; l.colorRgb = cc[1];
-                        o.r.lines.add(l); break; }
+                        sink.add(l); break; }
                     case "G": {   // paper-space layout: name, paper width mm, paper height mm
                         if (c.length >= 4 && !c[1].equalsIgnoreCase("Model")) {
                             double w = 0, h = 0; try { w = Double.parseDouble(c[2].trim()); } catch (RuntimeException ignored) {}

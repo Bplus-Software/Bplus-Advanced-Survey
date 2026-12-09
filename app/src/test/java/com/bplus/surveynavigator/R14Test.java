@@ -116,10 +116,15 @@ public class R14Test {
             a.cad.drawSheet();
             root.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2280, View.MeasureSpec.EXACTLY)); root.layout(0, 0, 1080, 2280);
             String[] names = lang.equals("ar") ? new String[]{"نص", "دائرة", "منحنى", "سحابة", "مستطيل", "خط إشارة"} : new String[]{"Text", "Circle", "Arc", "Cloud", "Rectangle", "Leader"};
+            assertNotNull("draw dropdown popup", a.cad.toolPopup);   // anchored dropdown (approved Dec 9); the row lives in the popup, not the decor view
+            View content = a.cad.toolPopup.getContentView();
+            content.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); content.layout(0, 0, content.getMeasuredWidth(), content.getMeasuredHeight());
             View row = null;
-            for (String n : names) { TextView t = find(root, n); assertNotNull(n, t); assertNotNull(t.getLayout()); assertEquals(n + " is cut off", 0, t.getLayout().getEllipsisCount(0)); View item = (View) t.getParent(); row = (View) item.getParent();
+            for (String n : names) { TextView t = find(content, n); assertNotNull(n, t); assertNotNull(t.getLayout()); assertEquals(n + " is cut off", 0, t.getLayout().getEllipsisCount(0)); View item = (View) t.getParent(); row = (View) item.getParent();
                 assertTrue(n + " wider than its slot", t.getWidth() <= item.getWidth()); }
-            assertTrue("row wider than the phone", row.getWidth() <= 1080 - 2 * (int) (4 * 3));
+            int left = Integer.MAX_VALUE, right = 0;   // the row view is match_parent inside the popup; measure the items' real extent
+            for (int i = 0; i < ((android.view.ViewGroup) row).getChildCount(); i++) { View it = ((android.view.ViewGroup) row).getChildAt(i); left = Math.min(left, it.getLeft()); right = Math.max(right, it.getRight()); }
+            assertTrue("row wider than the phone", right - left <= 1080 - 2 * (int) (4 * 3));
             a.cad.setMode(CadUi.LEADER); a.cad.drawSheet();
         }
     }
