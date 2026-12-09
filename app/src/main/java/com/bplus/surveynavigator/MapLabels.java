@@ -7,7 +7,8 @@ import java.util.List;
 import java.util.Locale;
 
 /** What the map draws next to a point: any of number / elevation / code (user picks, multi-select).
-    Anything a point does not have is left out; if nothing selected applies, the number still shows. */
+    Anything a point does not have is left out. Turning every field off hides labels entirely (device feedback
+    Dec 10); with at least one field on, a point that has none of them still shows its number. */
 public final class MapLabels {
     private MapLabels() {}
 
@@ -22,9 +23,11 @@ public final class MapLabels {
         if (num(prefs)) out.add(p.name);
         if (z(prefs) && p.hasZ) out.add(String.format(Locale.US, "%.2f", p.z));
         if (code(prefs) && p.code != null && !p.code.isEmpty()) out.add(p.code);
-        if (out.isEmpty()) out.add(p.name);
+        if (out.isEmpty() && anySelected(prefs)) out.add(p.name);   // empty selection means NO label, not the number (device feedback Dec 10)
         return out;
     }
+
+    private static boolean anySelected(SharedPreferences p) { return num(p) || z(p) || code(p); }
 
     /** Horizontal one-line label: parts joined with " · ". */
     public static String horizontal(Store.SPoint p, SharedPreferences prefs) {

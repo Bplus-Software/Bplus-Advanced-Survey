@@ -680,7 +680,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         final List<GeoPoint> pts = new ArrayList<>();
         final List<List<GeoPoint>> lines = new ArrayList<>();
         final List<Boolean> closed = new ArrayList<>();
-        final Paint pp = new Paint(Paint.ANTI_ALIAS_FLAG), tp = new Paint(Paint.ANTI_ALIAS_FLAG), lp = new Paint(Paint.ANTI_ALIAS_FLAG), gp = new Paint(Paint.ANTI_ALIAS_FLAG), halo = new Paint(Paint.ANTI_ALIAS_FLAG), hfp = new Paint(Paint.ANTI_ALIAS_FLAG), selRing = new Paint(Paint.ANTI_ALIAS_FLAG), pwp = new Paint(Paint.ANTI_ALIAS_FLAG), prp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint pp = new Paint(Paint.ANTI_ALIAS_FLAG), tp = new Paint(Paint.ANTI_ALIAS_FLAG), lp = new Paint(Paint.ANTI_ALIAS_FLAG), gp = new Paint(Paint.ANTI_ALIAS_FLAG), halo = new Paint(Paint.ANTI_ALIAS_FLAG), hfp = new Paint(Paint.ANTI_ALIAS_FLAG), selRing = new Paint(Paint.ANTI_ALIAS_FLAG), pwp = new Paint(Paint.ANTI_ALIAS_FLAG), prp = new Paint(Paint.ANTI_ALIAS_FLAG), mkSt = new Paint(Paint.ANTI_ALIAS_FLAG), mkSh = new Paint(Paint.ANTI_ALIAS_FLAG);
         final RectF tmpR = new RectF();
         final Point tmp = new Point(), tmp2 = new Point();
         MapOverlay() {
@@ -931,14 +931,16 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             android.graphics.Rect scr = pr.getScreenRect();   // only points near the screen are drawn or labeled (performance, device feedback Dec 9)
             int mgn = 90, scrW = scr.width(), scrH = scr.height();
             selRing.setStyle(Paint.Style.STROKE); selRing.setStrokeWidth(5); selRing.setColor(0xFFD9480F);
+            final String ptShape = PtMarker.shape(store.prefs); final int ptSize = PtMarker.size(store.prefs);   // hoisted once per draw (point marker setting, Dec 10)
             for (int i = 0; i < pts.size(); i++) {
                 if (store.hidden.contains(ptLayer(store.points.get(i)))) continue;
                 pr.toPixels(pts.get(i), tmp);
                 if (tmp.x < -mgn || tmp.y < -mgn || tmp.x > scrW + mgn || tmp.y > scrH + mgn) continue;   // off-screen: no marker, no label
                 boolean sel = i == selected;
                 boolean cadSel = cad != null && !cad.selPts.isEmpty() && cad.selPts.contains(i);   // box/tap-selected survey point (device feedback Dec 9)
-                pp.setStyle(Paint.Style.FILL); pp.setColor(Color.WHITE); c.drawCircle(tmp.x, tmp.y, sel ? 17 : 13, pp);
-                pp.setColor(sel ? 0xFFD9480F : (store.points.get(i).reached ? 0xFF2F9E44 : 0xFF14532D)); c.drawCircle(tmp.x, tmp.y, sel ? 12 : 9, pp);
+                boolean circleShape = "circle".equals(ptShape);
+                int pcol = sel ? 0xFFD9480F : (store.points.get(i).reached ? 0xFF2F9E44 : (circleShape ? 0xFF14532D : PtMarker.NORMAL_GREEN));
+                PtMarker.draw(c, pp, mkSt, mkSh, ptShape, ptSize, tmp.x, tmp.y, pcol, sel);
                 if (cadSel) c.drawCircle(tmp.x, tmp.y, 19, selRing);   // selection halo ring, visible on any base map
                 if (sel || cadSel) pointLabel(c, i, tmp.x, tmp.y, placed, sel);   // selected points keep their labels (the GPS-selected one always)
             }
@@ -960,6 +962,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             Store.SPoint sp = store.points.get(i);
             List<String> parts = MapLabels.vertical(store.prefs) ? MapLabels.parts(sp, store.prefs) : null;
             String one = parts == null ? MapLabels.horizontal(sp, store.prefs) : null;
+            if (parts != null ? parts.isEmpty() : one.isEmpty()) return;   // every label field off: no label, no pill (device feedback Dec 10)
             int lines = parts != null ? parts.size() : 1;
             float w = 0;
             if (parts != null) for (String q : parts) w = Math.max(w, tp.measureText(q)); else w = tp.measureText(one);
@@ -1684,8 +1687,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 }
                 String err = Geoid.importGra(this, bo.toByteArray());
                 runOnUiThread(() -> {
-                    if (err != null) ui.dlg(this).setTitle(ui.t("Could not read the grid", "تعذرت قراءة الشبكة")).setView(ui.msg(ui.t("Expected a Gravsoft (.gra) grid: limits line, spacing line, then the values.", "المتوقع شبكة Gravsoft (.gra): سطر الحدود، سطر الخطوة، ثم القيم.") + "\n" + err)).setPositiveButton(ui.t("OK", "حسنًا"), null).show();
-                    else { Toast.makeText(this, ui.t("KSA-GEOID21 active · about 2 cm", "تم تفعيل KSA-GEOID21 · دقة حوالي 2 سم"), Toast.LENGTH_LONG).show(); recreate(); }
+                    if (err != null) ui.dlg(this).setTitle(ui.t("Could not read the grid", "تعذرت قراءة الشبكة")).setView(ui.msg(ui.t("Expected a Gravsoft (.gra) or TNL (.ggf) grid file.", "المتوقع ملف شبكة Gravsoft (.gra) أو TNL (.ggf).") + "\n" + err)).setPositiveButton(ui.t("OK", "حسنًا"), null).show();
+                    else { Geoid ga = Geoid.active(this); Toast.makeText(this, ga.label(ui) + " " + ui.t("active", "نشط") + " · " + ga.accuracy(ui), Toast.LENGTH_LONG).show(); recreate(); }
                 });
             } catch (Exception ex) {
                 runOnUiThread(() -> ui.dlg(this).setView(ui.msg(ui.t("Could not read the file", "تعذرت قراءة الملف"))).setPositiveButton(ui.t("OK", "حسنًا"), null).show());
@@ -2407,6 +2410,23 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         h[0] = sheet(ui.t("Layouts and PDF print", "المخططات والطباعة PDF"), null, b, null, null);
     }
 
+    /** Geoid model radio row (approved mockup geoid25, Dec 10). Tapping "Imported file" with no file yet opens the picker. */
+    private View geoidRow(String key, String name, String sub, String acc, boolean on) {
+        LinearLayout row = ui.hbox(); row.setGravity(android.view.Gravity.CENTER_VERTICAL); row.setPadding(0, ui.dp(8), 0, ui.dp(8));
+        View dot = new View(this); android.graphics.drawable.GradientDrawable dg = ui.round(on ? 0xFF2F9E44 : 0x00000000, 9); dg.setStroke(ui.dp(2), on ? 0xFF2F9E44 : 0xFF9AA4AE); dot.setBackground(dg);
+        row.addView(dot, new LinearLayout.LayoutParams(ui.dp(18), ui.dp(18)));
+        LinearLayout tx = ui.vbox();
+        tx.addView(ui.label(name, 15, ui.text, on));
+        tx.addView(ui.label(sub, 12, ui.sub, false));
+        tx.addView(ui.label(acc, 12, ui.sub, false));
+        LinearLayout.LayoutParams txp = new LinearLayout.LayoutParams(0, -2, 1f); txp.setMarginStart(ui.dp(12)); row.addView(tx, txp);
+        row.setOnClickListener(v -> {
+            if ("custom".equals(key) && !new java.io.File(getFilesDir(), Geoid.CUSTOM_FILE).exists()) openGeoidFile();
+            else { Geoid.setModel(this, key); recreate(); }
+        });
+        return row;
+    }
+
     private View toolRow(String ic, String titleText, String sub, boolean isNew, View.OnClickListener l) {
         LinearLayout r = ui.hbox(); r.setGravity(Gravity.CENTER_VERTICAL); r.setPadding(0, ui.dp(13), 0, ui.dp(13));
         r.addView(icon(ic, 24, ui.primary));
@@ -2467,6 +2487,30 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         ce.addView(switchRow("search", ui.t("Magnifier loupe", "العدسة المكبرة"), ui.t("Shows above your finger while dragging", "تظهر فوق إصبعك أثناء السحب"), lup, v -> { store.prefs.edit().putBoolean("loupe", !lup).apply(); recreate(); }));
         ce.addView(ui.divider());
         ce.addView(valueRow(ui.t("Map button position", "موضع أزرار الخريطة"), ui.t("Right side · long-press and slide up or down · snaps to the nearer edge · tap to reset", "الجهة اليمنى · اضغط مطولًا واسحب رأسيًا · يثبت على أقرب حافة · المس لإعادة الضبط"), ui.t("Reset", "إعادة"), v -> { store.prefs.edit().remove("railX").remove("railY").apply(); recreate(); }));
+        // Point marker card (approved mockup ptshape25c/d, Dec 10): shape + size of every survey point; default = today's circle
+        LinearLayout pm = ui.cardBox(); col.addView(pm);
+        pm.addView(ui.label(ui.t("Point marker", "علامة النقطة"), 13, ui.sub, true), ui.lp(-2, -2, 0, 4, 0, 4));
+        pm.addView(ui.label(ui.t("Shape of every survey point", "شكل كل نقطة مساحية"), 15, ui.text, true), ui.lp(-2, -2, 0, 8, 0, 6));
+        String curSh = PtMarker.shape(store.prefs); int curSz = PtMarker.size(store.prefs);
+        String[] shNames = {ui.t("Circle", "دائرة"), ui.t("Plus", "زائد"), ui.t("X", "×"), ui.t("Circle + Plus", "دائرة وزائد"), ui.t("Circle + X", "دائرة و×")};
+        LinearLayout shp = ui.hbox();
+        for (int i = 0; i < PtMarker.SHAPES.length; i++) {
+            final String sh = PtMarker.SHAPES[i]; boolean on = sh.equals(curSh);
+            LinearLayout cell = ui.vbox(); cell.setGravity(android.view.Gravity.CENTER); cell.setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(8));
+            android.graphics.drawable.GradientDrawable cb = ui.round(ui.card, 14); cb.setStroke(ui.dp(2), on ? ui.primary : ui.line); cell.setBackground(cb);
+            cell.addView(new PtMarker.Glyph(this, sh, curSz), new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)));
+            cell.addView(ui.label(shNames[i], 11, on ? ui.text : ui.sub, on), ui.lp(-2, -2, 0, 4, 0, 0));
+            cell.setOnClickListener(v -> { store.prefs.edit().putString("ptShape", sh).apply(); recreate(); });
+            shp.addView(cell, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        pm.addView(shp, ui.lp(-1, -2, 0, 2, 0, 4));
+        pm.addView(ui.divider());
+        pm.addView(ui.label(ui.t("Size", "الحجم"), 15, ui.text, true), ui.lp(-2, -2, 0, 8, 0, 6));
+        LinearLayout sseg = segmented(new String[]{ui.t("Small", "صغير"), ui.t("Normal", "عادي"), ui.t("Large", "كبير")}, curSz, i -> { store.prefs.edit().putInt("ptSize", i).apply(); recreate(); });
+        pm.addView(sseg, ui.lp(-1, -2, 0, 2, 0, 4));
+        LinearLayout prev = ui.hbox(); prev.setGravity(android.view.Gravity.CENTER); prev.setPadding(0, ui.dp(6), 0, ui.dp(6));
+        for (String sh : PtMarker.SHAPES) prev.addView(new PtMarker.Glyph(this, sh, curSz), new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
+        pm.addView(prev, ui.lp(-1, -2, 0, 6, 0, 2));
         // Map labels card: which parts a point label shows + layout (approved mockup, Dec 8)
         LinearLayout cl = ui.cardBox(); col.addView(cl);
         cl.addView(ui.label(ui.t("Map labels", "تسميات النقاط على الخريطة"), 13, ui.sub, true), ui.lp(-2, -2, 0, 4, 0, 4));
@@ -2486,20 +2530,16 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         // Elevation and geoid card (approved mockup, Dec 8)
         LinearLayout cg = ui.cardBox(); col.addView(cg);
         cg.addView(ui.label(ui.t("Elevation and geoid", "المنسوب والجيود"), 13, ui.sub, true), ui.lp(-2, -2, 0, 4, 0, 4));
-        Geoid gg = Geoid.active(this);
-        LinearLayout am = ui.hbox(); am.setPadding(0, ui.dp(10), 0, ui.dp(10));
-        View gd = new View(this); gd.setBackground(ui.round(0xFF2F9E44, 6)); am.addView(gd, new LinearLayout.LayoutParams(ui.dp(12), ui.dp(12)));
-        LinearLayout amc = ui.vbox();
-        amc.addView(ui.label(ui.t("Active model", "النموذج النشط"), 15, ui.text, true));
-        amc.addView(ui.label(gg.label(ui) + (gg.custom ? ui.t(" · imported grid · approx ±2 cm", " · ملف مستورد · تقريبي ±2 سم") : ui.t(" · Saudi subset · approx ±0.3 m", " · جزء السعودية · تقريبي ±0.3 م")), 12, ui.sub, false));
-        LinearLayout.LayoutParams amcp = new LinearLayout.LayoutParams(0, -2, 1f); amcp.setMarginStart(ui.dp(14)); am.addView(amc, amcp);
-        cg.addView(am);
+        cg.addView(ui.label(ui.t("Geoid model", "نموذج الجيود"), 15, ui.text, true), ui.lp(-2, -2, 0, 8, 0, 6));
+        String gmode = Geoid.model(this); Geoid gg = Geoid.active(this);
+        boolean hasCustom = new java.io.File(getFilesDir(), Geoid.CUSTOM_FILE).exists();
+        cg.addView(geoidRow("egmksa", "EGM-KSA 2.5 (Saudi)", ui.t("Built in · 2.5-minute grid · preferred for Saudi", "مدمج · شبكة 2.5 دقيقة · المفضل للسعودية"), ui.t("Accuracy not stated in the file", "الدقة غير مذكورة في الملف"), gmode.equals("egmksa")));
+        cg.addView(geoidRow("egm2008", "EGM2008", ui.t("Built in · Saudi subset", "مدمج · جزء السعودية"), ui.t("approx ±0.3 m", "تقريبي ±0.3 م"), gmode.equals("egm2008")));
+        cg.addView(geoidRow("custom", "custom".equals(gmode) && hasCustom ? gg.label(ui) : ui.t("Imported file", "ملف مستورد"), hasCustom ? ui.t("Imported grid", "شبكة مستوردة") : ui.t("KSA-GEOID21 from GEOSA (.gra) or any .ggf", "KSA-GEOID21 من الهيئة (.gra) أو أي ملف .ggf"), "custom".equals(gmode) ? gg.accuracy(ui) : ui.t("KSA-GEOID21: approx ±2 cm", "KSA-GEOID21: تقريبي ±2 سم"), gmode.equals("custom") && hasCustom));
         cg.addView(ui.divider());
-        cg.addView(settingRow("imp", ui.t("Import geoid grid", "استيراد شبكة جيود"), null, v -> openGeoidFile()));
+        cg.addView(settingRow("imp", ui.t("Import geoid file (.gra / .ggf)", "استيراد ملف جيود (.gra / .ggf)"), null, v -> openGeoidFile()));
         cg.addView(ui.divider());
-        TextView n1 = ui.label(ui.t("After import: ~2 cm accuracy instead of ±0.3 m", "بعد الاستيراد: دقة ~2 سم بدل ±0.3 م"), 12, 0xFF2F9E44, false); cg.addView(n1, ui.lp(-1, -2, 0, 8, 0, 2));
-        cg.addView(ui.label(ui.t("KSA-GEOID21 file from GEOSA, Gravsoft (.gra). Official file by email from GEOSA: info@geosa.gov.sa", "ملف KSA-GEOID21 من الهيئة العامة للمساحة، بصيغة Gravsoft (.gra). الملف الرسمي بالبريد من الهيئة: info@geosa.gov.sa"), 12, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 6));
-        if (gg.custom) { cg.addView(ui.divider()); cg.addView(settingRow("undo", ui.t("Restore default (EGM2008)", "استعادة الافتراضي (EGM2008)"), null, v -> { Geoid.restoreDefault(this); recreate(); })); }
+        cg.addView(ui.label(ui.t("EGM-KSA 2.5 comes from a receiver grid file; its origin and terms are unverified (bundled at the owner's request). The official Saudi model is GEOSA's KSA-GEOID21, by email: info@geosa.gov.sa", "نموذج EGM-KSA 2.5 من ملف شبكة جهاز استقبال؛ مصدره وشروطه غير موثقة (أُدرج بطلب المالك). النموذج السعودي الرسمي هو KSA-GEOID21 من الهيئة العامة للمساحة بالبريد: info@geosa.gov.sa"), 12, ui.sub, false), ui.lp(-1, -2, 0, 8, 0, 6));
         LinearLayout c2 = ui.cardBox(); col.addView(c2);
         c2.addView(settingRow("upd", ui.t("Check for updates", "التحقق من التحديثات"), null, v -> checkUpdates()));
         c2.addView(ui.divider());
