@@ -81,7 +81,7 @@ public final class Icon extends View {
         P.put("block", "M4 4H20V20H4Z M12 8.5V15.5 M8.5 12H15.5");   // block: square with its insert mark
         P.put("print", "M6 9V3H18V9 M6 18H4 a2 2 0 0 1 -2 -2 V11 a2 2 0 0 1 2 -2 H20 a2 2 0 0 1 2 2 V16 a2 2 0 0 1 -2 2 H18 M6 14 H18 V21 H6 Z");
         P.put("circle", c(12, 12, 8) + c(12, 12, 1.2));
-        P.put("arc", "M4 18 A9 9 0 0 1 20 18 " + c(4, 18, 1.4) + c(12, 9.6, 1.4) + c(20, 18, 1.4));
+        P.put("arc", "M4 18 A9 9 0 0 1 20 18 " + c(4, 18, 1.4) + c(12, 13.12, 1.4) + c(20, 18, 1.4));   // middle dot ON the arc top: chord (4,18)-(20,18), r 9, centre (12, 18+sqrt(17)) -> top y = 13.12 (standing instruction Dec 9)
         P.put("cloud", "M7 18 a4 4 0 1 1 0.6 -7.96 A5.5 5.5 0 0 1 18 8.5 a4.2 4.2 0 0 1 -1 9.5 Z");
         P.put("pd_dot", c(12, 12, 1.7));
         P.put("pd_xc", c(12, 12, 7) + "M7.05 7.05 L16.95 16.95 M16.95 7.05 L7.05 16.95");
@@ -98,6 +98,7 @@ public final class Icon extends View {
     public void set(String name) { path = PathParser.createPathFromPathData(P.get(name)); invalidate(); }
     public void setColor(int c) { p.setColor(c); invalidate(); }
     int color() { return p.getColor(); }
+    static String pathData(String name) { return P.get(name); }   // tests: geometry checks (dots on strokes)
     @Override protected void onDraw(Canvas cv) {
         if (path == null) return;
         float s = Math.min(getWidth(), getHeight()) / 24f;

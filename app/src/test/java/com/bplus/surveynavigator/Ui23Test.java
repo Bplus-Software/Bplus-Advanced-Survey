@@ -164,7 +164,8 @@ public class Ui23Test {
         color.performClick(); ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         Dialog expanded = ShadowDialog.getLatestDialog();
         View inline = findByCd(expanded.getWindow().getDecorView(), "inlineColor"); assertNotNull(inline);   // same sheet, expanded in place
-        TextView aci3 = findText(inline, "ACI 3"); assertNotNull(aci3);
+        View aci3 = findByCd(inline, "ACI 3"); assertNotNull("a swatch tile, not a text chip (device feedback Dec 9)", aci3);
+        assertNull("no ACI text chips in the color row", findText(inline, "ACI 3"));
         aci3.performClick(); ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         assertEquals(3, s.layerDef("WALL").color);
     }
