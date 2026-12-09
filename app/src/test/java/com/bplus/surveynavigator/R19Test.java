@@ -22,17 +22,17 @@ public class R19Test {
     @Test public void nomapDisablesTilesAndCapsAt21() {
         MainActivity a = app("en", "light");
         assertTrue(a.map.getOverlayManager().getTilesOverlay().isEnabled());   // street default
-        assertEquals(19.0, a.map.getMaxZoomLevel(), 0.01);
+        assertEquals(21.0, a.map.getMaxZoomLevel(), 0.01);   // 21 on every style: over-zoom approximates tiles (device feedback Dec 9)
         a.store.prefs.edit().putString("map", "nomap").apply(); a.applyStyle();
         assertFalse(a.map.getOverlayManager().getTilesOverlay().isEnabled());
         assertEquals(21.0, a.map.getMaxZoomLevel(), 0.01);
         assertEquals(0xFFFFFFFF, a.mapBg);
         a.store.prefs.edit().putString("map", "street").apply(); a.applyStyle();   // back to tiles
         assertTrue(a.map.getOverlayManager().getTilesOverlay().isEnabled());
-        assertEquals(19.0, a.map.getMaxZoomLevel(), 0.01);
+        assertEquals(21.0, a.map.getMaxZoomLevel(), 0.01);   // 21 on every style: over-zoom approximates tiles (device feedback Dec 9)
         a.store.prefs.edit().putString("map", "sat").apply(); a.applyStyle();
         assertTrue(a.map.getOverlayManager().getTilesOverlay().isEnabled());
-        assertEquals(19.0, a.map.getMaxZoomLevel(), 0.01);
+        assertEquals(21.0, a.map.getMaxZoomLevel(), 0.01);   // 21 on every style: over-zoom approximates tiles (device feedback Dec 9)
     }
 
     @Test public void whiteAndBlackMigrateToNomap() {

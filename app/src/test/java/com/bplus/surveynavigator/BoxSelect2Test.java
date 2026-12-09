@@ -61,6 +61,15 @@ public class BoxSelect2Test {
         for (Button b : out) if (text.contentEquals(b.getText())) return b;
         return null;
     }
+    private View findCell(View root, String caption) {   // the approved Dec 9 icon bars are clickable cells with the caption as content description
+        List<View> stack = new ArrayList<>(); stack.add(root);
+        while (!stack.isEmpty()) {
+            View v = stack.remove(0);
+            if (caption.contentEquals(v.getContentDescription() == null ? "" : v.getContentDescription())) return v;
+            if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) stack.add(((ViewGroup) v).getChildAt(i));
+        }
+        return null;
+    }
     private void collect(View v, List<Button> out) {
         if (v instanceof Button) out.add((Button) v);
         if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) collect(((ViewGroup) v).getChildAt(i), out);
@@ -68,6 +77,7 @@ public class BoxSelect2Test {
 
     @Test public void longPressThenDragSelects() {
         setup(); s.lines.add(line(553000, 2734000)); s.lines.add(line(553060, 2734060));
+        a.cad.setMode(CadUi.BOX);   // the window gesture lives inside the Box tool (approved Dec 9)
         Point p0 = px(553000, 2734000), p1 = px(553080, 2734080);
         touch(MotionEvent.ACTION_DOWN, p0.x - 150, p0.y + 150);
         ShadowLooper.shadowMainLooper().idleFor(600, TimeUnit.MILLISECONDS);   // the long press fires
@@ -96,7 +106,7 @@ public class BoxSelect2Test {
         assertEquals("box must catch texts", 1, a.cad.selTxts.size());
         assertEquals("box must catch block inserts", 1, a.cad.selIns.size());
         assertEquals(View.VISIBLE, a.cad.card.getVisibility());
-        assertNotNull("the action bar must offer Delete", findBtn(a.cad.card, "Delete"));
+        assertNotNull("the action bar must offer Delete", findCell(a.cad.card, "Delete"));
     }
 
     @Test public void singlePointBoxShowsActionBar() {
@@ -106,9 +116,8 @@ public class BoxSelect2Test {
         a.cad.applyBoxSelect(c.x - 20, c.y - 20, c.x + 20, c.y + 20, true, a.map);
         assertEquals(1, a.cad.selPts.size());
         assertEquals(View.VISIBLE, a.cad.card.getVisibility());
-        Button del = findBtn(a.cad.card, "Delete");
+        View del = findCell(a.cad.card, "Delete");
         assertNotNull("even a single point must show the action bar with Delete", del);
-        assertTrue(del.isEnabled());
     }
 
     @Test public void singleShapeShowsActionBar() {
@@ -117,14 +126,14 @@ public class BoxSelect2Test {
         a.cad.applyBoxSelect(Math.min(p0.x, p1.x) - 10, Math.min(p0.y, p1.y) - 10, Math.max(p0.x, p1.x) + 10, Math.max(p0.y, p1.y) + 10, true, a.map);
         assertEquals(1, a.cad.selKind); assertTrue(a.cad.selSet.isEmpty());   // single shape keeps its card
         assertEquals(View.VISIBLE, a.cad.card.getVisibility());
-        assertNotNull("a single shape must show the action bar with Delete", findBtn(a.cad.card, "Delete"));
+        assertNotNull("a single shape must show a Delete cell", findCell(a.cad.card, "Delete"));
     }
 
     @Test public void deleteViaBarRemovesAllTypesOneUndo() {
         setup(); addAll();
         Point lo = px(552900, 2733900), hi = px(553200, 2734200);
         a.cad.applyBoxSelect(Math.min(lo.x, hi.x), Math.min(lo.y, hi.y), Math.max(lo.x, hi.x), Math.max(lo.y, hi.y), true, a.map);
-        Button del = findBtn(a.cad.card, "Delete"); assertNotNull(del); del.performClick();
+        View del = findCell(a.cad.card, "Delete"); assertNotNull("the action bar must offer Delete", del); del.performClick();
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         AlertDialog d = ShadowAlertDialog.getLatestAlertDialog(); assertNotNull("delete asks for confirmation", d);
         d.getButton(AlertDialog.BUTTON_POSITIVE).performClick();

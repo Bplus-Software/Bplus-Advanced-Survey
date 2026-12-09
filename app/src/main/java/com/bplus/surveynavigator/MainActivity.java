@@ -24,7 +24,14 @@ import android.text.TextWatcher;
 import android.view.*;
 import android.widget.*;
 import org.osmdroid.config.Configuration;
+import org.osmdroid.tileprovider.MapTileProviderArray;
 import org.osmdroid.tileprovider.MapTileProviderBasic;
+import org.osmdroid.tileprovider.modules.TileWriter;
+import org.osmdroid.tileprovider.modules.MapTileApproximater;
+import org.osmdroid.tileprovider.modules.MapTileDownloader;
+import org.osmdroid.tileprovider.modules.MapTileFilesystemProvider;
+import org.osmdroid.tileprovider.modules.MapTileModuleProviderBase;
+import org.osmdroid.tileprovider.modules.NetworkAvailabliltyCheck;
 import org.osmdroid.tileprovider.tilesource.*;
 import org.osmdroid.util.BoundingBox;
 import org.osmdroid.util.GeoPoint;
@@ -45,8 +52,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private FrameLayout content; private final View[] panels = new View[4]; private View guidePanel; private int tab = 0;
     private LinearLayout nav;
     private boolean guiding = false, guideMap = false;
-    FrameLayout locFab; private Icon locIcon; FrameLayout attrFab; android.widget.PopupWindow addPopup, attrPopup; View attrSegBtn;
-    private boolean followReq = false, followPaused = false; private final float[] dragXY = new float[2];
+    FrameLayout locFab; private Icon locIcon; android.widget.PopupWindow addPopup, attrPopup; View attrSegBtn;
+    private boolean followReq = false, followPaused = false, mapTouched = false; private final float[] dragXY = new float[2];
     int workItems = 0;   // how many things workBounds() found (points + shape vertices + texts)
     // map
     MapView map; private MapOverlay mapOverlay; private TilesOverlay labelOverlay;
@@ -337,9 +344,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         map.getController().setZoom(5.0); map.getController().setCenter(new GeoPoint(24.7, 46.7));
         map.setOnTouchListener((v, ev) -> {   // follow mode: a real finger drag pauses it (a tap does not), a tap on the locate button resumes it
             switch (ev.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN: dragXY[0] = ev.getX(); dragXY[1] = ev.getY(); break;
+                case MotionEvent.ACTION_DOWN:
+                    dragXY[0] = ev.getX(); dragXY[1] = ev.getY(); mapTouched = true;
+                    map.getController().stopAnimation(false);   // a finger on the map kills any in-flight recenter, so a pan can never snap back when it ends (device bug Dec 9)
+                    break;
                 case MotionEvent.ACTION_POINTER_DOWN: pauseFollow(); break;
                 case MotionEvent.ACTION_MOVE: if (Math.hypot(ev.getX() - dragXY[0], ev.getY() - dragXY[1]) > ViewConfiguration.get(this).getScaledTouchSlop() * 2) pauseFollow(); break;
+                case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL: mapTouched = false; break;
                 default: break;
             }
             return false;
@@ -402,10 +413,6 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         Button mb = ui.button(ui.t("Add point manually", "إدخال نقطة يدويًا"), false); mb.setOnClickListener(v -> addManual());
         ec.addView(ib, ui.lp(-1, -2, 0, 8, 0, 0)); ec.addView(mb, ui.lp(-1, -2, 0, 6, 0, 0));
         f.addView(ec, new FrameLayout.LayoutParams(ui.dp(290), -2, Gravity.CENTER)); emptyCard = ec;
-        // map credit: small (i) in the bottom-left corner opens the attribution card (approved mockup, Dec 9); hidden in No Map by applyStyle
-        attrFab = fab("info", false, 34, v -> attrCard());
-        FrameLayout.LayoutParams ap = new FrameLayout.LayoutParams(ui.dp(34), ui.dp(34), Gravity.BOTTOM | Gravity.LEFT); ap.setMargins(ui.dp(10), 0, 0, ui.dp(72));
-        f.addView(attrFab, ap);
         cad = new CadUi(this); cad.attach(f);
         applyStyle();
         return f;
@@ -497,7 +504,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
     void pauseFollow() { if (followReq && !followPaused) { followPaused = true; updateFollowButton(); } }
     /** Follow recenters only in plain map view: never while guiding, on another tab, or mid-drawing. */
-    boolean followWantsRecenter() { return following() && !guiding && tab == 0 && !(cad != null && cad.drawing()); }
+    boolean followWantsRecenter() { return following() && !guiding && tab == 0 && !mapTouched && !(cad != null && cad.drawing()); }   // never while his finger is on the map (device bug Dec 9)
     static final int FOLLOW_RED = 0xFFD63031;   // glyph color while follow is on (approved mockup, Dec 9): no pulse, button keeps its normal card background in both themes
     void updateFollowButton() {
         if (locFab == null) return;
@@ -588,6 +595,17 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         };
     }
 
+    /** Tile chain with graceful over-zoom (device feedback Dec 9): past the source's deepest level the deepest
+        real tiles are upscaled (approximated) instead of 404 gray, so the map zoom can stay at 21 everywhere. */
+    private MapTileProviderArray approxProvider(org.osmdroid.tileprovider.tilesource.ITileSource ts) {
+        org.osmdroid.tileprovider.IRegisterReceiver rr = new org.osmdroid.tileprovider.util.SimpleRegisterReceiver(getApplicationContext());
+        MapTileFilesystemProvider fs = new MapTileFilesystemProvider(rr, ts);
+        MapTileDownloader dl = new MapTileDownloader(ts, new TileWriter(), new NetworkAvailabliltyCheck(getApplicationContext()));
+        MapTileApproximater ap = new MapTileApproximater();
+        ap.addProvider(fs); ap.addProvider(dl);
+        return new MapTileProviderArray(ts, rr, new MapTileModuleProviderBase[]{fs, dl, ap});
+    }
+
     void applyStyle() {
         String s = store.mapStyle();
         if (labelOverlay != null) { map.getOverlays().remove(labelOverlay); labelOverlay = null; }
@@ -601,24 +619,21 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             map.getOverlayManager().getTilesOverlay().setEnabled(true);
             mapBg = Color.TRANSPARENT;
             map.setBackgroundColor(mapBg);
-            if (s.equals("street")) map.setTileSource(TileSourceFactory.MAPNIK);
-            else {
-                map.setTileSource(esri("EsriWorldImagery", "World_Imagery", 19));
-                if (s.equals("hybrid")) {
-                    MapTileProviderBasic p = new MapTileProviderBasic(getApplicationContext(), esri("EsriLabels", "Reference/World_Boundaries_and_Places", 19));
-                    labelOverlay = new TilesOverlay(p, this); labelOverlay.setLoadingBackgroundColor(Color.TRANSPARENT); labelOverlay.setLoadingLineColor(Color.TRANSPARENT);
-                    map.getOverlays().add(0, labelOverlay);
-                }
+            org.osmdroid.tileprovider.tilesource.ITileSource ts = s.equals("street") ? TileSourceFactory.MAPNIK : esri("EsriWorldImagery", "World_Imagery", 19);
+            map.setTileProvider(approxProvider(ts)); map.setTileSource(ts);
+            if (!s.equals("street") && s.equals("hybrid")) {
+                MapTileProviderArray p = approxProvider(esri("EsriLabels", "Reference/World_Boundaries_and_Places", 19));
+                labelOverlay = new TilesOverlay(p, this); labelOverlay.setLoadingBackgroundColor(Color.TRANSPARENT); labelOverlay.setLoadingLineColor(Color.TRANSPARENT);
+                map.getOverlays().add(0, labelOverlay);
             }
-            map.setMaxZoomLevel((double) map.getTileProvider().getTileSource().getMaximumZoomLevel());   // past the source max the tiles 404 and the map goes gray (his screenshots, Dec 9)
+            map.setMaxZoomLevel(21.0);   // deep zoom for CAD precision on EVERY style (device feedback Dec 9): past the source max the chain upscales the deepest real tiles instead of capping or going gray
         }
-        if (attrFab != null) attrFab.setVisibility(s.equals("nomap") ? View.GONE : View.VISIBLE);   // no provider content on screen in No Map
-        if (attrSegBtn != null) attrSegBtn.setVisibility(s.equals("nomap") ? View.GONE : View.VISIBLE);
+        if (attrSegBtn != null) attrSegBtn.setVisibility(View.VISIBLE);   // one (i) only, in the map-options bar, always visible - the credit lives in About when No Map (approved Dec 9)
         map.invalidate();
     }
 
     /** The (i) corner card: full provider credit, and the same text lives in About (settings). */
-    void attrCard() { attrCard(attrFab); }
+    void attrCard() { attrCard(attrSegBtn); }
     void attrCard(View anchor) {
         if (attrPopup != null && attrPopup.isShowing()) { attrPopup.dismiss(); return; }
         LinearLayout b = ui.vbox(); b.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
@@ -627,7 +642,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         TextView ab = ui.label(ui.t("The full text is also in About", "النص الكامل موجود كمان في صفحة عن التطبيق"), 12, ui.sub, false); ab.setPadding(0, ui.dp(6), 0, 0); b.addView(ab);
         attrPopup = new android.widget.PopupWindow(b, -2, -2, true);
         attrPopup.setBackgroundDrawable(ui.round(ui.card, 14)); attrPopup.setElevation(ui.dp(6)); attrPopup.setOutsideTouchable(true);
-        attrPopup.showAsDropDown(anchor == null ? attrFab : anchor, 0, -ui.dp(8), Gravity.TOP | Gravity.LEFT);
+        attrPopup.showAsDropDown(anchor == null ? attrSegBtn : anchor, 0, -ui.dp(8), Gravity.TOP | Gravity.LEFT);
     }
 
     /** Rendering darkness of the map canvas: every style follows the app theme (No Map included, approved Dec 9). */
@@ -863,7 +878,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     if (d > 1) { double ux = dx / d, uy = dy / d, L = Math.min(26, d * 0.9), W = 9; float bx = (float) (p0.x + ux * L), by = (float) (p0.y + uy * L);
                         Path ah = new Path(); ah.moveTo(p0.x, p0.y); ah.lineTo((float) (bx - uy * W), (float) (by + ux * W)); ah.lineTo((float) (bx + uy * W), (float) (by - ux * W)); ah.close();
                         Paint.Style st = lp.getStyle(); lp.setStyle(Paint.Style.FILL); c.drawPath(ah, lp); lp.setStyle(st); }
-                    if (sl.text != null && !sl.text.isEmpty() && mv.getZoomLevelDouble() >= 14) { c.drawText(sl.text, p2.x + 6, p2.y - 8, halo); c.drawText(sl.text, p2.x + 6, p2.y - 8, tp); }
+                    if (sl.text != null && !sl.text.isEmpty() && mv.getZoomLevelDouble() >= 14) { float w = tp.measureText(sl.text); labelPill(c, p2.x + 2, p2.y - 40, p2.x + 16 + w, p2.y - 4); c.drawText(sl.text, p2.x + 9, p2.y - 12, tp); }
                     continue;
                 }
                 if (sl.isArc() && g.size() >= 3) {   // three-point arc through start / on-arc / end
@@ -926,6 +941,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 pointLabel(c, i, tmp.x, tmp.y, placed, false);
             }
         }
+        /** White pill with a thin ring behind on-map text: dark text stays readable over ANY base map and theme (device feedback Dec 9). */
+        void labelPill(Canvas c, float l, float t, float rr, float b) {
+            Paint pw = new Paint(Paint.ANTI_ALIAS_FLAG); pw.setColor(Color.WHITE); c.drawRoundRect(new RectF(l, t, rr, b), 14, 14, pw);
+            Paint pr2 = new Paint(Paint.ANTI_ALIAS_FLAG); pr2.setStyle(Paint.Style.STROKE); pr2.setStrokeWidth(2); pr2.setColor(0xFF9AA4AE); c.drawRoundRect(new RectF(l, t, rr, b), 14, 14, pr2);
+        }
         /** Point name label with declutter: tries above-right, below-right, above-left, below-left; hides when every slot
             overlaps an already drawn label. force (the selected point) draws the first slot regardless. */
         void pointLabel(Canvas c, int i, float x, float y, List<RectF> placed, boolean force) {
@@ -943,8 +963,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 boolean hit = false;
                 for (RectF q : placed) if (RectF.intersects(r, q)) { hit = true; break; }
                 if (hit && !(force && k == 0)) continue;
-                if (parts != null) for (int q = 0; q < parts.size(); q++) { float ly = slots[k][1] + q * 34; c.drawText(parts.get(q), slots[k][0], ly, halo); c.drawText(parts.get(q), slots[k][0], ly, tp); }
-                else { c.drawText(one, slots[k][0], slots[k][1], halo); c.drawText(one, slots[k][0], slots[k][1], tp); }
+                labelPill(c, r.left, r.top, r.right, r.bottom);   // solid white pill: readable over satellite on any theme (device feedback Dec 9)
+                if (parts != null) for (int q = 0; q < parts.size(); q++) { float ly = slots[k][1] + q * 34; c.drawText(parts.get(q), slots[k][0], ly, tp); }
+                else { c.drawText(one, slots[k][0], slots[k][1], tp); }
                 placed.add(r); return;
             }
         }
@@ -983,6 +1004,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             }
             if (cad != null && cad.mode == CadUi.VERTEX) return cad.pick(e);   // vertex edit owns taps; empty taps keep editing
             if (cad != null && cad.drawing()) return false;
+            if (cad != null && (cad.breakOp || cad.cornerOp != 0)) return cad.pick(e);   // a pending CAD op (break, fillet, trim...) owns taps, even near survey points (device feedback Dec 9)
             Projection pr = mv.getProjection(); int best = -1; double bd = ui.dp(32);
             for (int i = 0; i < pts.size(); i++) {
                 if (store.hidden.contains(ptLayer(store.points.get(i)))) continue;

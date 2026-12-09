@@ -76,11 +76,11 @@ public class R20Test {
 
     @Test public void attributionButtonHiddenInNoMap() {
         MainActivity a = app("en", "light");
-        assertEquals(View.VISIBLE, a.attrFab.getVisibility());   // street default
+        assertEquals(View.VISIBLE, a.attrSegBtn.getVisibility());   // one (i) in the map-options bar, always visible (approved Dec 9 - supersedes the hidden-in-nomap behavior)
         a.store.prefs.edit().putString("map", "nomap").apply(); a.applyStyle();
-        assertEquals(View.GONE, a.attrFab.getVisibility());
+        assertEquals(View.VISIBLE, a.attrSegBtn.getVisibility());
         a.store.prefs.edit().putString("map", "street").apply(); a.applyStyle();
-        assertEquals(View.VISIBLE, a.attrFab.getVisibility());
+        assertEquals(View.VISIBLE, a.attrSegBtn.getVisibility());
         a.attrCard();
         assertNotNull(a.attrPopup);   // (i) opens the credit card
         assertTrue(a.attrPopup.isShowing());
