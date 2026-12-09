@@ -19,20 +19,20 @@ public class R19Test {
         return Robolectric.buildActivity(MainActivity.class).setup().get();
     }
 
-    @Test public void nomapDisablesTilesAndCapsAt21() {
+    @Test public void nomapDisablesTilesAndCapsAt22() {
         MainActivity a = app("en", "light");
         assertTrue(a.map.getOverlayManager().getTilesOverlay().isEnabled());   // street default
-        assertEquals(21.0, a.map.getMaxZoomLevel(), 0.01);   // 21 on every style: over-zoom approximates tiles (device feedback Dec 9)
+        assertEquals(22.0, a.map.getMaxZoomLevel(), 0.01);   // 21 on every style: over-zoom approximates tiles (device feedback Dec 9)
         a.store.prefs.edit().putString("map", "nomap").apply(); a.applyStyle();
         assertFalse(a.map.getOverlayManager().getTilesOverlay().isEnabled());
-        assertEquals(21.0, a.map.getMaxZoomLevel(), 0.01);
+        assertEquals(22.0, a.map.getMaxZoomLevel(), 0.01);
         assertEquals(0xFFFFFFFF, a.mapBg);
         a.store.prefs.edit().putString("map", "street").apply(); a.applyStyle();   // back to tiles
         assertTrue(a.map.getOverlayManager().getTilesOverlay().isEnabled());
-        assertEquals(21.0, a.map.getMaxZoomLevel(), 0.01);   // 21 on every style: over-zoom approximates tiles (device feedback Dec 9)
+        assertEquals(22.0, a.map.getMaxZoomLevel(), 0.01);   // 21 on every style: over-zoom approximates tiles (device feedback Dec 9)
         a.store.prefs.edit().putString("map", "sat").apply(); a.applyStyle();
         assertTrue(a.map.getOverlayManager().getTilesOverlay().isEnabled());
-        assertEquals(21.0, a.map.getMaxZoomLevel(), 0.01);   // 21 on every style: over-zoom approximates tiles (device feedback Dec 9)
+        assertEquals(22.0, a.map.getMaxZoomLevel(), 0.01);   // 21 on every style: over-zoom approximates tiles (device feedback Dec 9)
     }
 
     @Test public void whiteAndBlackMigrateToNomap() {

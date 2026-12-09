@@ -150,13 +150,18 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     /** Bottom sheet with a title and content. */
-    Dialog sheet(String titleText, String subText, View body, String okText, Runnable ok) {
+    Dialog sheet(String titleText, String subText, View body, String okText, Runnable ok) { return sheet(titleText, subText, body, okText, ok, false); }
+
+    /** Bottom sheet; floating = rounded panel hovering above the bottom bar with the map visible above it (approved layerfix25, Dec 10). */
+    Dialog sheet(String titleText, String subText, View body, String okText, Runnable ok, boolean floating) {
         Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout box = ui.vbox(); box.setBackground(new TopRound(ui.card, ui.dp(22))); box.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(16));
+        LinearLayout box = ui.vbox(); box.setBackground(floating ? ui.round(ui.card, ui.dp(22)) : new TopRound(ui.card, ui.dp(22))); box.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(16));
         box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
-        View grip = new View(this); grip.setBackground(ui.round(ui.line, 2));
-        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(ui.dp(40), ui.dp(4)); gp.gravity = Gravity.CENTER_HORIZONTAL; gp.bottomMargin = ui.dp(12); box.addView(grip, gp);
+        if (!floating) {
+            View grip = new View(this); grip.setBackground(ui.round(ui.line, 2));
+            LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(ui.dp(40), ui.dp(4)); gp.gravity = Gravity.CENTER_HORIZONTAL; gp.bottomMargin = ui.dp(12); box.addView(grip, gp);
+        }
         box.addView(ui.label(titleText, 17, ui.text, true));
         if (subText != null) box.addView(ui.label(subText, 12, ui.sub, false));
         ScrollView sv = new ScrollView(this); sv.addView(body);
@@ -165,7 +170,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             Button b = ui.button(okText, true); b.setOnClickListener(v -> { d.dismiss(); if (ok != null) ok.run(); });
             box.addView(b, ui.lp(-1, -2, 0, 10, 0, 0));
         }
-        d.setContentView(box);
+        if (floating) { android.widget.FrameLayout wrap = new android.widget.FrameLayout(this); wrap.setPadding(ui.dp(12), 0, ui.dp(12), ui.dp(10)); wrap.addView(box); d.setContentView(wrap); }
+        else d.setContentView(box);
         Window w = d.getWindow(); w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         w.setLayout(-1, -2); w.setGravity(Gravity.BOTTOM); w.setDimAmount(0.45f);
         d.show();
@@ -401,7 +407,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         gt.addView(tg, ui.lp(-2, -2, 0, 8, 0, 0));
         f.addView(gt, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP)); mapGuideTop = gt;
         LinearLayout gb = ui.hbox(); gb.setPadding(ui.dp(12), 0, ui.dp(12), ui.dp(20));
-        mapGuideInfo = ui.label("", 12, ui.sub, false); mapGuideInfo.setBackground(ui.round(ui.card, 14)); mapGuideInfo.setElevation(ui.dp(3)); mapGuideInfo.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
+        mapGuideInfo = ui.fitLine("", 12, ui.sub); mapGuideInfo.setBackground(ui.round(ui.card, 14)); mapGuideInfo.setElevation(ui.dp(3)); mapGuideInfo.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
         gb.addView(mapGuideInfo, new LinearLayout.LayoutParams(0, -2, 1f));
         Button done = ui.button(ui.t("Done", "تمت"), true); done.setOnClickListener(v -> donePoint());
         gb.addView(done, ui.lp(-2, ui.dp(48), 10, 0, 0, 0));
@@ -614,7 +620,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             map.getOverlayManager().getTilesOverlay().setEnabled(false);
             mapBg = ui.dark ? 0xFF23272D : 0xFFFFFFFF;   // approved lighter dark, Dec 9
             map.setBackgroundColor(mapBg);
-            map.setMaxZoomLevel(21.0);   // no tile source to cap the zoom; 21 is beyond any survey need
+            map.setMaxZoomLevel(22.0);   // no tile source to cap the zoom; 22 requested on device (Basem, Dec 10)
         } else {
             map.getOverlayManager().getTilesOverlay().setEnabled(true);
             mapBg = Color.TRANSPARENT;
@@ -626,7 +632,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 labelOverlay = new TilesOverlay(p, this); labelOverlay.setLoadingBackgroundColor(Color.TRANSPARENT); labelOverlay.setLoadingLineColor(Color.TRANSPARENT);
                 map.getOverlays().add(0, labelOverlay);
             }
-            map.setMaxZoomLevel(21.0);   // deep zoom for CAD precision on EVERY style (device feedback Dec 9): past the source max the chain upscales the deepest real tiles instead of capping or going gray
+            map.setMaxZoomLevel(22.0);   // deep zoom for CAD precision on EVERY style (raised 21 -> 22, Basem Dec 10): past the source max the chain upscales the deepest real tiles instead of capping or going gray
         }
         if (attrSegBtn != null) attrSegBtn.setVisibility(View.VISIBLE);   // one (i) only, in the map-options bar, always visible - the credit lives in About when No Map (approved Dec 9)
         map.invalidate();
@@ -648,6 +654,37 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     /** Rendering darkness of the map canvas: every style follows the app theme (No Map included, approved Dec 9). */
     int mapBg = Color.TRANSPARENT;
     boolean darkMap() { return ui.dark; }
+    /** Drawing-background darkness for the point-marker Auto color: No Map follows the theme, street tiles are light, satellite/hybrid read dark (Basem Dec 10). */
+    boolean canvasDark() { String s = store.mapStyle(); return s.equals("nomap") ? ui.dark : !s.equals("street"); }
+
+    /** Color swatch for the Point marker card (approved markerfix25, Dec 10); null color = Auto (half dark / half white). */
+    private View colorSwatch(final Integer colr, boolean on, View.OnClickListener cb) {
+        android.widget.FrameLayout fl = new android.widget.FrameLayout(this);
+        View sw = new View(this);
+        if (colr == null) sw.setBackground(autoSwatchDrawable());
+        else { android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(); g.setShape(android.graphics.drawable.GradientDrawable.OVAL); g.setColor(colr); if (colr == 0xFFFFFFFF) g.setStroke(ui.dp(1), ui.line); sw.setBackground(g); }
+        android.widget.FrameLayout.LayoutParams sp = new android.widget.FrameLayout.LayoutParams(ui.dp(30), ui.dp(30)); sp.gravity = Gravity.CENTER; fl.addView(sw, sp);
+        android.graphics.drawable.GradientDrawable rg = new android.graphics.drawable.GradientDrawable(); rg.setShape(android.graphics.drawable.GradientDrawable.OVAL); rg.setStroke(ui.dp(2), on ? ui.primary : Color.TRANSPARENT);
+        View ring = new View(this); ring.setBackground(rg);
+        android.widget.FrameLayout.LayoutParams rp = new android.widget.FrameLayout.LayoutParams(ui.dp(38), ui.dp(38)); rp.gravity = Gravity.CENTER; fl.addView(ring, rp);
+        fl.setContentDescription(colr == null ? ui.t("Auto: white or black by the background", "تلقائي: أبيض أو أسود حسب الخلفية") : ui.t("Point color", "لون النقطة"));
+        fl.setOnClickListener(cb);
+        return fl;
+    }
+
+    private android.graphics.drawable.Drawable autoSwatchDrawable() {
+        return new android.graphics.drawable.Drawable() {
+            @Override public void draw(android.graphics.Canvas cv) {
+                android.graphics.Paint pa = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                android.graphics.RectF r = new android.graphics.RectF(getBounds());
+                pa.setColor(0xFF23272D); cv.drawArc(r, 90, 180, true, pa);
+                pa.setColor(0xFFFFFFFF); cv.drawArc(r, -90, 180, true, pa);
+            }
+            @Override public void setAlpha(int a2) {}
+            @Override public void setColorFilter(android.graphics.ColorFilter cf2) {}
+            @SuppressWarnings("deprecation") @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+        };
+    }
 
     /** Display precision for distances (decimals, default 1) and geographic coordinate format (decimal / DMS) - settings, approved Dec 9. */
     int prec() { return store.prefs.getInt("prec", 1); }
@@ -879,7 +916,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     if (d > 1) { double ux = dx / d, uy = dy / d, L = Math.min(26, d * 0.9), W = 9; float bx = (float) (p0.x + ux * L), by = (float) (p0.y + uy * L);
                         Path ah = new Path(); ah.moveTo(p0.x, p0.y); ah.lineTo((float) (bx - uy * W), (float) (by + ux * W)); ah.lineTo((float) (bx + uy * W), (float) (by - ux * W)); ah.close();
                         Paint.Style st = lp.getStyle(); lp.setStyle(Paint.Style.FILL); c.drawPath(ah, lp); lp.setStyle(st); }
-                    if (sl.text != null && !sl.text.isEmpty() && mv.getZoomLevelDouble() >= 14) { float w = tp.measureText(sl.text); labelPill(c, p2.x + 2, p2.y - 40, p2.x + 16 + w, p2.y - 4); c.drawText(sl.text, p2.x + 9, p2.y - 12, tp); }
+                    if (sl.text != null && !sl.text.isEmpty() && mv.getZoomLevelDouble() >= 14) { float w = tp.measureText(sl.text); if (store.prefs.getBoolean("labelBg", true)) labelPill(c, p2.x + 2, p2.y - 40, p2.x + 16 + w, p2.y - 4); else { halo.setTextSize(tp.getTextSize()); c.drawText(sl.text, p2.x + 9, p2.y - 12, halo); } c.drawText(sl.text, p2.x + 9, p2.y - 12, tp); }   // labelBg off = bare text with a light edge (approved Dec 10)
                     continue;
                 }
                 if (sl.isArc() && g.size() >= 3) {   // three-point arc through start / on-arc / end
@@ -938,8 +975,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 if (tmp.x < -mgn || tmp.y < -mgn || tmp.x > scrW + mgn || tmp.y > scrH + mgn) continue;   // off-screen: no marker, no label
                 boolean sel = i == selected;
                 boolean cadSel = cad != null && !cad.selPts.isEmpty() && cad.selPts.contains(i);   // box/tap-selected survey point (device feedback Dec 9)
-                boolean circleShape = "circle".equals(ptShape);
-                int pcol = sel ? 0xFFD9480F : (store.points.get(i).reached ? 0xFF2F9E44 : (circleShape ? 0xFF14532D : PtMarker.NORMAL_GREEN));
+                int pcol = sel ? 0xFFD9480F : (store.points.get(i).reached ? 0xFF2F9E44 : PtMarker.resolve(store.prefs, canvasDark()));   // Auto = white/black by the canvas (Basem Dec 10); selected/reached keep their status colors
                 PtMarker.draw(c, pp, mkSt, mkSh, ptShape, ptSize, tmp.x, tmp.y, pcol, sel);
                 if (cadSel) c.drawCircle(tmp.x, tmp.y, 19, selRing);   // selection halo ring, visible on any base map
                 if (sel || cadSel) pointLabel(c, i, tmp.x, tmp.y, placed, sel);   // selected points keep their labels (the GPS-selected one always)
@@ -974,9 +1010,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 boolean hit = false;
                 for (RectF q : placed) if (RectF.intersects(r, q)) { hit = true; break; }
                 if (hit && !(force && k == 0)) continue;
-                labelPill(c, r.left, r.top, r.right, r.bottom);   // solid white pill: readable over satellite on any theme (device feedback Dec 9)
-                if (parts != null) for (int q = 0; q < parts.size(); q++) { float ly = slots[k][1] + q * 34; c.drawText(parts.get(q), slots[k][0], ly, tp); }
-                else { c.drawText(one, slots[k][0], slots[k][1], tp); }
+                boolean bg = store.prefs.getBoolean("labelBg", true);   // Text background setting (approved Dec 10): pill on by default
+                if (bg) labelPill(c, r.left, r.top, r.right, r.bottom);   // solid white pill: readable over satellite on any theme (device feedback Dec 9)
+                else halo.setTextSize(tp.getTextSize());
+                if (parts != null) for (int q = 0; q < parts.size(); q++) { float ly = slots[k][1] + q * 34; if (!bg) c.drawText(parts.get(q), slots[k][0], ly, halo); c.drawText(parts.get(q), slots[k][0], ly, tp); }
+                else { if (!bg) c.drawText(one, slots[k][0], slots[k][1], halo); c.drawText(one, slots[k][0], slots[k][1], tp); }
                 placed.add(r); return;
             }
         }
@@ -1204,9 +1242,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             LinearLayout nameRow = ui.hbox(); nameRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
             nameRow.addView(ui.label(p.name, 15, ui.text, true));
             if (p.code != null && !p.code.isEmpty()) { TextView chip = ui.label(p.code, 11, ui.onPrimary, true); chip.setBackground(ui.round(ui.primary, 8)); chip.setPadding(ui.dp(7), ui.dp(1), ui.dp(7), ui.dp(1)); LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2); clp.setMarginStart(ui.dp(6)); nameRow.addView(chip, clp); }
-            col.addView(nameRow); col.addView(ui.label(fmtCoord(p), 12, ui.sub, false));
+            double[] d = distTo(p);   // approved pointslist25 (Dec 10): distance on the name row, aligned right; E/N/Z one shrink-fit line
+            if (d != null && !msMode) { View sp = new View(this); nameRow.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f)); nameRow.addView(ui.label(fmtDist(d[0]), 13, ui.primary, true), new LinearLayout.LayoutParams(-2, -2)); }
+            col.addView(nameRow); col.addView(ui.fitLine(fmtCoord(p), 12, ui.sub));
             row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
-            double[] d = distTo(p); if (d != null && !msMode) row.addView(ui.label(fmtDist(d[0]), 13, ui.primary, true));
             if (msMode) {
                 row.setOnClickListener(v -> { boolean now = !msSel.contains(k); if (now) msSel.add(k); else msSel.remove(k); CheckBoxView cv = msChecks.get(k); if (cv != null) cv.setChecked(now); refreshMsBar(); });
             } else {
@@ -1462,7 +1501,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 .setPositiveButton(ui.t("Add", "إضافة"), (d, w) -> {
                     try {
                         Store.SPoint p = new Store.SPoint();
-                        p.name = name.getText().toString().trim().isEmpty() ? "P" + (store.points.size() + 1) : name.getText().toString().trim();
+                        p.name = name.getText().toString().trim().isEmpty() ? String.valueOf(store.points.size() + 1) : name.getText().toString().trim();
                         p.e = Double.parseDouble(e.getText().toString().trim()); p.n = Double.parseDouble(n.getText().toString().trim());
                         p.z = z.getText().toString().trim().isEmpty() ? 0 : Double.parseDouble(z.getText().toString().trim());
                         p.code = code.getText().toString().trim().replaceAll("[\\r\\n,]", " ");
@@ -2266,7 +2305,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         col.addView(stakeView, new LinearLayout.LayoutParams(ui.dp(230), ui.dp(230)));
         stakeDist = ui.label("", 46, ui.primary, true); stakeDist.setGravity(Gravity.CENTER); stakeDist.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         col.addView(stakeDist, new LinearLayout.LayoutParams(-1, -2));
-        LinearLayout card = ui.cardBox(); stakeNE = ui.label("", 15, ui.text, false); stakeAcc = ui.label("", 13, ui.sub, false);
+        LinearLayout card = ui.cardBox(); stakeNE = ui.fitLine("", 15, ui.text); stakeAcc = ui.label("", 13, ui.sub, false);
         card.addView(stakeNE); card.addView(stakeAcc); col.addView(card);
         stakeMsg = ui.label("", 15, ui.sub, false); stakeMsg.setGravity(Gravity.CENTER); stakeMsg.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); stakeMsg.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(4));
         col.addView(stakeMsg, new LinearLayout.LayoutParams(-1, -2));
@@ -2321,8 +2360,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         stakeDist.setText(fmtDist(d[0])); mapDistChip.setText(fmtDist(d[0]));
         String ns = d[3] >= 0 ? ui.t("North", "شمالًا") : ui.t("South", "جنوبًا"), ew = d[2] >= 0 ? ui.t("East", "شرقًا") : ui.t("West", "غربًا");
         String u = ui.t("m", "م");
-        stakeNE.setText(String.format(Locale.US, "%s %.1f %s\n%s %.1f %s\n%s %.0f°", ns, Math.abs(d[3]), u, ew, Math.abs(d[2]), u, ui.t("Bearing", "الاتجاه"), d[1]));
-        mapGuideInfo.setText(String.format(Locale.US, "%s %.0f°\n%s %.1f %s · %s %.1f %s", ui.t("Bearing", "الاتجاه"), d[1], ns, Math.abs(d[3]), u, ew, Math.abs(d[2]), u));
+        stakeNE.setText(String.format(Locale.US, "%s %.1f %s · %s %.1f %s · %s %.0f°", ns, Math.abs(d[3]), u, ew, Math.abs(d[2]), u, ui.t("Bearing", "الاتجاه"), d[1]));   // one shrink-fit line (approved Dec 10)
+        mapGuideInfo.setText(String.format(Locale.US, "%s %.0f° · %s %.1f %s · %s %.1f %s", ui.t("Bearing", "الاتجاه"), d[1], ns, Math.abs(d[3]), u, ew, Math.abs(d[2]), u));
         stakeAcc.setText(String.format(Locale.US, ui.t("GPS accuracy ± %.1f m", "دقة الـGPS ± %.1f م"), loc.getAccuracy()));
         stakeMsg.setText(arrived ? ui.t("You have arrived", "وصلت") : (loc.getAccuracy() > 8 ? ui.t("GPS accuracy is low. Wait in the open for a better fix.", "دقة الـGPS ضعيفة. انتظر في مكان مكشوف.") : ""));
         stakeMsg.setTextColor(arrived ? 0xFF2F9E44 : ui.sub);
@@ -2493,13 +2532,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         pm.addView(ui.label(ui.t("Shape of every survey point", "شكل كل نقطة مساحية"), 15, ui.text, true), ui.lp(-2, -2, 0, 8, 0, 6));
         String curSh = PtMarker.shape(store.prefs); int curSz = PtMarker.size(store.prefs);
         String[] shNames = {ui.t("Circle", "دائرة"), ui.t("Plus", "زائد"), ui.t("X", "×"), ui.t("Circle + Plus", "دائرة وزائد"), ui.t("Circle + X", "دائرة و×")};
-        LinearLayout shp = ui.hbox();
+        LinearLayout shp = ui.hbox();   // approved markerfix25 (Dec 10): icon-only chips - the glyph says it; a hidden label stays for accessibility
         for (int i = 0; i < PtMarker.SHAPES.length; i++) {
             final String sh = PtMarker.SHAPES[i]; boolean on = sh.equals(curSh);
             LinearLayout cell = ui.vbox(); cell.setGravity(android.view.Gravity.CENTER); cell.setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(8));
             android.graphics.drawable.GradientDrawable cb = ui.round(ui.card, 14); cb.setStroke(ui.dp(2), on ? ui.primary : ui.line); cell.setBackground(cb);
             cell.addView(new PtMarker.Glyph(this, sh, curSz), new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)));
-            cell.addView(ui.label(shNames[i], 11, on ? ui.text : ui.sub, on), ui.lp(-2, -2, 0, 4, 0, 0));
+            cell.setContentDescription(shNames[i]);
             cell.setOnClickListener(v -> { store.prefs.edit().putString("ptShape", sh).apply(); recreate(); });
             shp.addView(cell, new LinearLayout.LayoutParams(0, -2, 1f));
         }
@@ -2508,9 +2547,14 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         pm.addView(ui.label(ui.t("Size", "الحجم"), 15, ui.text, true), ui.lp(-2, -2, 0, 8, 0, 6));
         LinearLayout sseg = segmented(new String[]{ui.t("Small", "صغير"), ui.t("Normal", "عادي"), ui.t("Large", "كبير")}, curSz, i -> { store.prefs.edit().putInt("ptSize", i).apply(); recreate(); });
         pm.addView(sseg, ui.lp(-1, -2, 0, 2, 0, 4));
-        LinearLayout prev = ui.hbox(); prev.setGravity(android.view.Gravity.CENTER); prev.setPadding(0, ui.dp(6), 0, ui.dp(6));
-        for (String sh : PtMarker.SHAPES) prev.addView(new PtMarker.Glyph(this, sh, curSz), new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
-        pm.addView(prev, ui.lp(-1, -2, 0, 6, 0, 2));
+        pm.addView(ui.divider());
+        pm.addView(ui.label(ui.t("Point color", "لون النقطة"), 15, ui.text, true), ui.lp(-2, -2, 0, 8, 0, 6));
+        final boolean autoCol = PtMarker.autoColor(store.prefs); final int curCol = PtMarker.color(store.prefs);
+        LinearLayout crow = ui.hbox(); crow.setPadding(0, ui.dp(2), 0, ui.dp(4));
+        crow.addView(colorSwatch(null, autoCol, v -> { store.prefs.edit().putBoolean("ptColorAuto", true).apply(); recreate(); }));
+        final int[] swCols = {PtMarker.NORMAL_GREEN, 0xFF14532D, 0xFF3B82F6, 0xFFE8590C, 0xFFE03131, 0xFFF59F00, 0xFF9C36B5, 0xFFFFFFFF};
+        for (int ci = 0; ci < swCols.length; ci++) { final int sc = swCols[ci]; crow.addView(colorSwatch(sc, !autoCol && curCol == sc, v -> { store.prefs.edit().putBoolean("ptColorAuto", false).putInt("ptColor", sc).apply(); recreate(); })); }
+        pm.addView(crow, ui.lp(-1, -2, 0, 2, 0, 2));   // picking a color recolors every marker shape; no preview strip (Basem 1:29am)
         // Map labels card: which parts a point label shows + layout (approved mockup, Dec 8)
         LinearLayout cl = ui.cardBox(); col.addView(cl);
         cl.addView(ui.label(ui.t("Map labels", "تسميات النقاط على الخريطة"), 13, ui.sub, true), ui.lp(-2, -2, 0, 4, 0, 4));
@@ -2525,6 +2569,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         int lay = MapLabels.vertical(store.prefs) ? 1 : 0;
         LinearLayout lseg = segmented(new String[]{ui.t("Horizontal", "أفقي"), ui.t("Vertical", "رأسي")}, lay, i -> { store.prefs.edit().putBoolean("labVertical", i == 1).apply(); recreate(); });
         cl.addView(lseg, ui.lp(-1, -2, 0, 2, 0, 4));
+        cl.addView(ui.divider());
+        boolean lbg = store.prefs.getBoolean("labelBg", true);
+        cl.addView(switchRow("text", ui.t("Text background", "خلفية نص التسميات"), ui.t("White pill behind point names and CAD text", "خلفية بيضاء خلف أسماء النقاط ونصوص الكاد"), lbg, v -> { store.prefs.edit().putBoolean("labelBg", !lbg).apply(); recreate(); }));   // approved mockup textbg25, Dec 10
         cl.addView(ui.divider());
         cl.addView(ui.label(ui.t("Labels appear when zoomed in. Anything a point does not have (elevation or code) is left out, never 0.", "تظهر التسميات عند التقريب الكافي، وما لا تملكه النقطة من منسوب أو كود يُترك تلقائيًا ولا يُكتب صفر أبدًا"), 12, ui.sub, false), ui.lp(-1, -2, 0, 6, 0, 4));
         // Elevation and geoid card (approved mockup, Dec 8)

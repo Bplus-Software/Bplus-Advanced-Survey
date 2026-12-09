@@ -53,10 +53,10 @@ final class TraverseUi {
     }
     private void addRow(LinearLayout body, View v) { LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.topMargin = ui.dp(6); body.addView(v, lp); }
     private TextView head(String s, float w) { TextView tv = ui.label(s, 12, ui.primary, true); tv.setLayoutParams(new LinearLayout.LayoutParams(0, -2, w)); return tv; }
-    private TextView cell(String s, float w) { TextView tv = ui.label(s, 13, ui.text, false); tv.setTextDirection(View.TEXT_DIRECTION_LTR); tv.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); tv.setLayoutParams(new LinearLayout.LayoutParams(0, -2, w)); return tv; }
+    private TextView cell(String s, float w) { TextView tv = ui.fitLine(s, 13, ui.text); tv.setTextDirection(View.TEXT_DIRECTION_LTR); tv.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); tv.setLayoutParams(new LinearLayout.LayoutParams(0, -2, w)); return tv; }
     private LinearLayout pickRow(String value, View.OnClickListener cb) {
         LinearLayout r = ui.hbox(); r.setBackground(ui.round(ui.chip, 12)); r.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
-        TextView v = ui.label(value, 14, ui.text, true); v.setTextDirection(View.TEXT_DIRECTION_LTR); v.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        TextView v = ui.fitLine(value, 14, ui.text, true); v.setTextDirection(View.TEXT_DIRECTION_LTR); v.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         r.addView(v, new LinearLayout.LayoutParams(0, -2, 1f));
         r.addView(a.icon(ui.ar ? "prev" : "next", 18, ui.sub)); r.setOnClickListener(cb);
         return r;

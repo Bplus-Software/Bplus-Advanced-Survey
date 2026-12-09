@@ -107,12 +107,12 @@ public class CadTest {
             + "0\nTEXT\n8\nNAMES\n10\n100.4\n20\n200.3\n30\n0\n40\n0.5\n1\nA1\n"
             + "0\nTEXT\n8\nNAMES\n10\n100.5\n20\n200.5\n30\n0\n40\n0.5\n1\nsecond-near-first\n"
             + "0\nTEXT\n8\nNAMES\n10\n102.4\n20\n200.4\n30\n0\n40\n0.5\n1\nB2\n"
-            + "0\nTEXT\n8\nNAMES\n10\n501.5\n20\n500\n30\n0\n40\n0.5\n1\ntoo-far\n"
+            + "0\nTEXT\n8\nNAMES\n10\n505\n20\n500\n30\n0\n40\n0.5\n1\ntoo-far\n"
             + "0\nENDSEC\n0\nEOF\n";
         Importer.Result r = Importer.parseDxf(dxf);
         assertEquals("A1", r.points.get(0).name);        // 0.5 m, nearer than the second text
         assertEquals("B2", r.points.get(1).name);
-        assertEquals("P3", r.points.get(2).name);        // 1.5 m away: no name, P + file order
+        assertEquals("3", r.points.get(2).name);        // 5 m away, outside the 1.0.26 radius (6 x the 0.5 label height): no name, bare file-order number (no invented P prefix, Dec 10)
         assertEquals(2, r.texts.size());                 // unused texts stay as drawing texts
     }
 }

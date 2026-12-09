@@ -21,12 +21,12 @@ public class DwgReaderTest {
         DwgReader.Out o = DwgReader.parse(t);
         assertEquals("A1", o.r.points.get(0).name);
         assertEquals("far-second", o.r.points.get(1).name);   // same layer text wins over a nearer text on another layer
-        assertEquals("P3", o.r.points.get(2).name);           // nothing within 1.0 -> P + file order
+        assertEquals("3", o.r.points.get(2).name);            // nothing within radius -> numeric fallback, no invented prefix (approved Dec 10)
         assertEquals(2, o.namedCount);
         assertEquals(2, o.r.texts.size());                    // B2 and lonely stay as drawing texts
     }
     @Test public void oneTextNamesOnlyOnePoint() {
-        DwgReader.Out o = DwgReader.parse("P\tL\t256\t0\t0\t0\t0\nP\tL\t256\t0\t0.5\t0\t0\nT\tL\t0\t0\t0.4\t0\t0.5\tX\n");
-        assertEquals("P1", o.r.points.get(0).name); assertEquals("X", o.r.points.get(1).name);
+        DwgReader.Out o = DwgReader.parse("P\tL\t256\t0\t1000\t0\t0\nP\tL\t256\t0\t1000.5\t0\t0\nT\tL\t0\t0\t1000.4\t0\t0.5\tX\n");
+        assertEquals("1", o.r.points.get(0).name); assertEquals("X", o.r.points.get(1).name);   // projected coords: small ones trip the lon/lat radius heuristic
     }
 }

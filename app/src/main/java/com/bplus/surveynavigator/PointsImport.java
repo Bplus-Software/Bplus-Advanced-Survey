@@ -100,7 +100,7 @@ public final class PointsImport {
         for (int r = header ? 1 : 0; r < rows.size(); r++) {
             String[] c = rows.get(r);
             if (c.length <= Math.max(ei, ni) || !isNum(c[ei]) || !isNum(c[ni])) { out.skipped++; continue; }
-            String name = ci >= 0 && ci < c.length && !c[ci].isEmpty() ? c[ci] : "P" + (out.points.size() + 1);
+            String name = ci >= 0 && ci < c.length && !c[ci].isEmpty() ? c[ci] : String.valueOf(out.points.size() + 1);
             boolean hasH = hi >= 0 && hi < c.length && isNum(c[hi]);
             double h = hasH ? Double.parseDouble(c[hi]) * unitFactor : 0;
             Importer.Pt pt = new Importer.Pt(name, Double.parseDouble(c[ei]) * unitFactor, Double.parseDouble(c[ni]) * unitFactor, h).hasZ(hasH);

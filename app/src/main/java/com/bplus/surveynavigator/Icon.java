@@ -62,6 +62,9 @@ public final class Icon extends View {
         P.put("text", "M5 6 V4 H19 V6 M12 4 V20 M9 20 H15");
         P.put("edit", "M4 20 H8 L19 9 L15 5 L4 16 Z M13 7 L17 11");
         P.put("copy", "M9 9 H20 V20 H9 Z M5 15 V4 H16");
+        P.put("sims", "M4 4 H12 V12 H4 Z M9 9 H17 V17 H9 Z M14 14 H22 V22 H14 Z");   // select similar: cascading identical shapes (approved Dec 10)
+        P.put("profile", "M3 19 H21 M4 19 L8 8 L13 14 L17 6 L20 6");   // cross-section: baseline with the elevation profile over it (approved Dec 10)
+        P.put("v2pts", "M4 19 L10 7 L16 13 L21 4 " + c(4, 19, 1.4) + c(10, 7, 1.4) + c(16, 13, 1.4) + c(21, 4, 1.4));   // polyline with a dot at every vertex (approved Dec 10)
         P.put("offset", "M4 20 V10 A6 6 0 0 1 10 4 H20 M10 20 V14 A2 2 0 0 1 12 12 H20");
         P.put("rect", "M4 6 H20 V18 H4 Z");
         P.put("leader", "M4 20 L11 11 H20 M4 20 L5 15 M4 20 L9 19");
