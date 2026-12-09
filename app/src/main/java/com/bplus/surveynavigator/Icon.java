@@ -41,6 +41,7 @@ public final class Icon extends View {
         P.put("fillet", "M4 4 V11 Q4 18 11 18 H20");
         P.put("angle", "M4 20 H20 M4 20 L17 5 M9.2 20 Q7.6 17.4 6.9 16");
         P.put("ruler", "M3 17 L17 3 L21 7 L7 21 Z M7 13 L9 15 M10 10 L12 12 M13 7 L15 9");
+        P.put("grid", "M3 3 H21 V21 H3 Z M3 9 H21 M3 15 H21 M9 3 V21 M15 3 V21");
         P.put("info", c(12, 12, 9) + "M12 11V17 M12 7H12.01");
         P.put("upd", "M21 12 A9 9 0 1 1 18 5.3 L21 8 M21 3V8H16");
         P.put("check", "M5 12 L10 17 L19 7");
@@ -85,6 +86,7 @@ public final class Icon extends View {
     }
     public void set(String name) { path = PathParser.createPathFromPathData(P.get(name)); invalidate(); }
     public void setColor(int c) { p.setColor(c); invalidate(); }
+    int color() { return p.getColor(); }
     @Override protected void onDraw(Canvas cv) {
         if (path == null) return;
         float s = Math.min(getWidth(), getHeight()) / 24f;

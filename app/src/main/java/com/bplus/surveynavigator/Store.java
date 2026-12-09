@@ -308,7 +308,7 @@ public final class Store {
     // settings
     public String lang() { return prefs.getString("lang", "system"); }
     public String theme() { return prefs.getString("theme", "system"); }
-    public String mapStyle() { return prefs.getString("map", "street"); }
+    public String mapStyle() { String s = prefs.getString("map", "street"); if (s.equals("white") || s.equals("black")) { s = "nomap"; prefs.edit().putString("map", s).apply(); } return s; }   // 1.0.20: White/Black merged into No Map (approved Dec 9)
     public float tolerance() { return prefs.getFloat("tol", 0.5f); }
     public String crsKey() { return cur != null ? cur.crs : prefs.getString("crs", "UTM:38"); }
 }

@@ -67,7 +67,7 @@ public class SmokeTest {
         assertEquals(4, s.points.size());
         call(a, "showTab", 1);
         call(a, "step", 1);
-        call(a, "projectsSheet"); call(a, "newProjectSheet", "N", "UTM:38"); call(a, "addMenu"); call(a, "styleDialog"); call(a, "pickPoint");
+        call(a, "projectsSheet"); call(a, "newProjectSheet", "N", "UTM:38"); call(a, "addMenu", a.getWindow().getDecorView()); call(a, "styleDialog"); call(a, "pickPoint");
         String firstId = s.currentId(); s.create("Second", "UTM:37"); call(a, "afterProjectChange");
         assertEquals(0, s.points.size()); call(a, "showTab", 1); call(a, "showTab", 2); call(a, "showTab", 0);
         s.switchTo(firstId); call(a, "afterProjectChange"); assertTrue(s.points.size() > 0);
