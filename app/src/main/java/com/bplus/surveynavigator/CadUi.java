@@ -42,7 +42,7 @@ final class CadUi {
     int selKind = 0, selIdx = -1; private int vIdx = 0; private boolean vDrag, vUndo;
     LinearLayout card; private View cross; private final List<LinearLayout> toolBtns = new ArrayList<>();
     private FrameLayout undoB, redoB;
-    private FrameLayout rootF; LinearLayout bar, drawBtn, drawRow, editBtn, measBtn; private LinearLayout editRow, measRow; Store.SLine copyShape;
+    private FrameLayout rootF; LinearLayout bar, drawBtn, drawRow, editBtn, measBtn; LinearLayout editRow, measRow; Store.SLine copyShape;   // editRow/measRow package-visible for tests
     int mKind = 0;                     // measure kind (approved mockup, Dec 9): 0 length, 1 area, 2 angle, 3 curve
     int cornerOp = 0;                  // pending two-object edit: 1 chamfer, 2 fillet, 3 trim, 4 extend (AutoCAD pick flow, Dec 9)
     int cornerStage = 0, cornerFirst = -1, cornerSecond = -1; boolean cornerFirstEnd = true, cornerSecondEnd = true;
@@ -93,12 +93,12 @@ final class CadUi {
         f.addView(loupe, new FrameLayout.LayoutParams(-1, -1));
         // bottom tool bar
         bar = ui.hbox(); bar.setBackground(ui.round(ui.card, 18)); bar.setElevation(ui.dp(5)); bar.setPadding(ui.dp(4), 0, ui.dp(4), 0);
-        String[] ic = {"sel", "pin", "line", "poly"};
-        String[] nm = {ui.t("Select", "اختيار"), ui.t("Point", "نقطة"), ui.t("Line", "خط"), ui.t("Area", "مساحة")};
-        int[] modes = {SELECT, POINT, LINE, AREA};
-        for (int i = 0; i < 4; i++) {
+        String[] ic = {"sel", "pin"};   // Line and Area moved into the Draw menu: no duplicates in the bar (approved Dec 9)
+        String[] nm = {ui.t("Select", "اختيار"), ui.t("Point", "نقطة")};
+        int[] modes = {SELECT, POINT};
+        for (int i = 0; i < 2; i++) {
             LinearLayout b = ui.vbox(); b.setGravity(Gravity.CENTER); final int m = modes[i];
-            b.addView(a.icon(ic[i], 22, ui.sub)); TextView t = ui.label(nm[i], 11, ui.sub, false); t.setGravity(Gravity.CENTER); t.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); t.setMaxLines(1);
+            b.addView(a.icon(ic[i], 22, ui.sub)); TextView t = fitLabel(nm[i], ui.sub);
             b.addView(t, new LinearLayout.LayoutParams(-1, -2)); b.setOnClickListener(v -> setMode(m));
             bar.addView(b, new LinearLayout.LayoutParams(0, ui.dp(50), 1f)); toolBtns.add(b);
         }
@@ -132,9 +132,27 @@ final class CadUi {
 
     private LinearLayout barButton(String ic, String nm, View.OnClickListener cb) {
         LinearLayout b = ui.vbox(); b.setGravity(Gravity.CENTER);
-        b.addView(a.icon(ic, 22, ui.sub)); TextView t = ui.label(nm, 11, ui.sub, false); t.setGravity(Gravity.CENTER); t.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); t.setMaxLines(1);
+        b.addView(a.icon(ic, 22, ui.sub)); TextView t = fitLabel(nm, ui.sub);
         b.addView(t, new LinearLayout.LayoutParams(-1, -2)); b.setOnClickListener(cb);
         bar.addView(b, new LinearLayout.LayoutParams(0, ui.dp(50), 1f)); return b;
+    }
+    /** Bar label that shrinks its text (to a 7sp floor) until it fits the cell width: never clips, at any phone width or font scale (device feedback Dec 9). */
+    private TextView fitLabel(String s, int color) {
+        TextView t = new TextView(a) {
+            @Override protected void onMeasure(int w, int h) {
+                int avail = View.MeasureSpec.getSize(w);
+                if (avail > 0) {
+                    android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+                    float fs = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 11, dm);
+                    float floor = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 7, dm);
+                    getPaint().setTextSize(fs);
+                    while (fs > floor && getPaint().measureText(getText().toString()) > avail) { fs -= dm.scaledDensity * 0.5f; getPaint().setTextSize(fs); }
+                }
+                super.onMeasure(w, h);
+            }
+        };
+        t.setText(s); t.setTextColor(color); t.setGravity(Gravity.CENTER); t.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); t.setSingleLine(true);
+        return t;
     }
     private void styleBarBtn(LinearLayout b, boolean on) {
         b.setBackground(on ? ui.round(ui.primary, 13) : null);
@@ -142,7 +160,7 @@ final class CadUi {
         TextView t = (TextView) b.getChildAt(1); t.setTextColor(on ? Color.WHITE : ui.sub); t.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
     }
     private void refreshBar() {
-        int[] modes = {SELECT, POINT, LINE, AREA};
+        int[] modes = {SELECT, POINT};
         for (int i = 0; i < toolBtns.size(); i++) styleBarBtn(toolBtns.get(i), mode == modes[i] || (mode == VERTEX && i == 0));
         if (measBtn != null) styleBarBtn(measBtn, mode == MEASURE);
         if (editBtn != null) styleBarBtn(editBtn, editRow != null);
@@ -157,7 +175,7 @@ final class CadUi {
     void setMode(int m) {
         hideDrawRow(); cloudDraw = false; resetDims(); cornerReset(); curveInfo = null;
         if (m == mode && m != SELECT) m = SELECT;
-        mode = m; draft.clear(); measured = false; snapTo = null; snapZ = Double.NaN;
+        mode = m; breakOp = false; draft.clear(); measured = false; snapTo = null; snapZ = Double.NaN;
         if (m != SELECT && m != VERTEX) clearSel();
         if (m == SELECT) { /* keep selection */ }
         refreshBar(); moved(); refreshCard(); map.invalidate();
@@ -169,11 +187,22 @@ final class CadUi {
         clearSel(); refreshBar(); moved(); refreshCard(); map.invalidate();
     }
 
-    void clearSel() { cornerReset(); selKind = 0; selIdx = -1; selSet.clear(); boxArm = false; boxActive = false; if (mode == VERTEX) mode = SELECT; refreshBar(); refreshCard(); map.invalidate(); }
+    void clearSel() { cornerReset(); breakOp = false; selKind = 0; selIdx = -1; selSet.clear(); selPts.clear(); selTxts.clear(); selIns.clear(); cancelBoxPending(); boxArm = false; boxActive = false; if (mode == VERTEX) mode = SELECT; refreshBar(); refreshCard(); map.invalidate(); }
 
     /** Box-select multi-selection (approved Dec 9): indices of the shapes caught by the rubber band. */
     final List<Integer> selSet = new ArrayList<>();
+    /** Box-selected survey points, texts and block inserts (device feedback Dec 9: the box catches everything). */
+    final List<Integer> selPts = new ArrayList<>(), selTxts = new ArrayList<>(), selIns = new ArrayList<>();
     boolean boxArm = false, boxActive = false; float boxX0, boxY0, boxX1, boxY1;
+    /** Long-press arming (device feedback Dec 9): the rubber band starts only after a still long press on empty space. */
+    boolean boxPending = false;
+    final Runnable boxArmRun = new Runnable() { @Override public void run() { if (boxPending) { boxPending = false; boxArm = true; map.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); map.invalidate(); } } };
+    void cancelBoxPending() { boxPending = false; if (map != null) map.removeCallbacks(boxArmRun); }
+    /** Total selected entities across shapes, points, texts and inserts. */
+    int selTotal() { return selSet.size() + selPts.size() + selTxts.size() + selIns.size(); }
+    /** Effective shape selection: the box set, or the single selected shape. */
+    List<Integer> effLines() { if (!selSet.isEmpty()) return selSet; List<Integer> one = new ArrayList<>(); if (selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) one.add(selIdx); return one; }
+    List<Integer> effTxts() { if (!selTxts.isEmpty()) return selTxts; List<Integer> one = new ArrayList<>(); if (selKind == 2 && selIdx >= 0 && selIdx < store.texts.size()) one.add(selIdx); return one; }
     boolean pinchScale = false; float pinchLastDist = 0;   // two-finger live scale of the selected shape (approved Dec 9)
 
     void cornerReset() { cornerOp = 0; cornerStage = 0; cornerFirst = -1; cornerSecond = -1; cornerPrev = null; cornerCut1 = cornerCut2 = null; }
@@ -415,11 +444,17 @@ final class CadUi {
     void refreshCard() {
         if (card == null) return;
         card.removeAllViews();
+        if (mode == SELECT && breakOp) {   // break-at-point prompt (approved Dec 9)
+            card.setVisibility(View.VISIBLE);
+            card.addView(t(ui.t("Tap a polyline at the point to break it", "المس بولي لاين عند نقطة الكسر"), 13, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 8));
+            card.addView(btn(ui.t("Cancel", "إلغاء"), false, v -> { breakOp = false; refreshCard(); }), new LinearLayout.LayoutParams(-1, ui.dp(46)));
+            return;
+        }
         if (mode == SELECT && cornerOp != 0) { cornerCard(); return; }
-        if (mode == SELECT && selKind == 0) { card.setVisibility(View.GONE); return; }
-        if (mode == SELECT && selKind == 1 && !selSet.isEmpty()) { multiCard(); return; }
-        if (mode == SELECT && selKind == 1) { if (copyActive()) copyCard(); else shapeCard(); return; }
-        if (mode == SELECT && selKind == 2) { textCard(); return; }
+        if (mode == SELECT && selKind == 0 && selTotal() == 0) { card.setVisibility(View.GONE); return; }
+        if (mode == SELECT && selTotal() > 0) { multiCard(); return; }                                       // any box-selected set, even one point (device feedback Dec 9)
+        if (mode == SELECT && selKind == 1) { if (copyActive()) copyCard(); else shapeCard(); selActionRows(); return; }   // single shape: card plus the action bar (device feedback Dec 9)
+        if (mode == SELECT && selKind == 2) { textCard(); selActionRows(); return; }                          // single text: card plus the action bar
         if (mode == VERTEX) { vertexCard(); return; }
         if (mode == MEASURE) { measureCard(); return; }
         if (mode == CLOUD) {
@@ -721,37 +756,35 @@ final class CadUi {
         toolPopup.showAtLocation(rootF, Gravity.TOP | Gravity.LEFT, left, Math.max(ui.dp(4), loc[1] - wh - ui.dp(4)));
     }
 
-    /** Draw tools dropdown anchored at the Draw button (approved mockup, Dec 9): text, circle, arc, cloud, rectangle, leader. */
+    /** Draw tools dropdown anchored at the Draw button (approved mockup Dec 9, grid Dec 9): line, area, text, circle, arc, cloud, rectangle, leader, block. */
     void drawSheet() {
         if (drawRow != null) { hideDrawRow(); return; }
-        String[][] it = {{"text", ui.t("Text", "نص")}, {"circle", ui.t("Circle", "دائرة")}, {"arc", ui.t("Arc", "منحنى")}, {"cloud", ui.t("Cloud", "سحابة")}, {"rect", ui.t("Rectangle", "مستطيل")}, {"leader", ui.t("Leader", "خط إشارة")}};
-        LinearLayout row = ui.hbox(); row.setGravity(Gravity.CENTER); row.setPadding(ui.dp(3), ui.dp(6), ui.dp(3), ui.dp(6));
-        row.setBackground(ui.round(ui.card, 24)); row.setElevation(ui.dp(8));
-        row.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        String[][] r1 = {{"line", ui.t("Line", "خط")}, {"poly", ui.t("Area", "مساحة")}, {"text", ui.t("Text", "نص")}, {"circle", ui.t("Circle", "دائرة")}, {"arc", ui.t("Arc", "منحنى")}};
+        List<String[]> r2 = new ArrayList<>(java.util.Arrays.asList(new String[][]{{"cloud", ui.t("Cloud", "سحابة")}, {"rect", ui.t("Rectangle", "مستطيل")}, {"leader", ui.t("Leader", "خط إشارة")}}));
+        if (!store.blocks.isEmpty()) r2.add(new String[]{"block", ui.t("Block", "بلوك")});   // place an imported block (approved Dec 9)
+        LinearLayout grid = ui.vbox();
+        grid.addView(drawChips(r1));
+        grid.addView(drawChips(r2.toArray(new String[0][])));
+        drawRow = grid; toolDropdown(drawBtn, grid);
+    }
+    private LinearLayout drawChips(String[][] it) {
+        LinearLayout row = rowShell(); row.setBackground(null); row.setElevation(0);
         for (String[] x : it) {
-            LinearLayout c = ui.vbox(); c.setGravity(Gravity.CENTER); c.setPadding(ui.dp(2), ui.dp(6), ui.dp(2), ui.dp(6)); c.setContentDescription(x[1]);
-            c.addView(a.icon(x[0], 26, ui.primary), new LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)));
-            TextView tv = ui.label(x[1], 10, ui.text, false); tv.setGravity(Gravity.CENTER); tv.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); tv.setMaxLines(1); c.addView(tv, new LinearLayout.LayoutParams(-2, -2));
-            c.setOnClickListener(v -> {
+            LinearLayout c = rowChip(x[0], x[1], v -> {
                 hideDrawRow();
-                if (x[0].equals("text")) addText();
+                if (x[0].equals("line")) setMode(LINE);
+                else if (x[0].equals("poly")) setMode(AREA);
+                else if (x[0].equals("text")) addText();
                 else if (x[0].equals("circle")) setMode(CIRCLE);
                 else if (x[0].equals("arc")) setMode(ARC);
                 else if (x[0].equals("rect")) setMode(RECT);
                 else if (x[0].equals("leader")) setMode(LEADER);
+                else if (x[0].equals("block")) placeBlockDialog();
                 else setMode(CLOUD);
             });
             row.addView(c, new LinearLayout.LayoutParams(ui.dp(56), -2));
         }
-        if (!store.blocks.isEmpty()) {   // place an imported block (approved Dec 9)
-            LinearLayout c = ui.vbox(); c.setGravity(Gravity.CENTER); c.setPadding(ui.dp(2), ui.dp(6), ui.dp(2), ui.dp(6)); c.setContentDescription(ui.t("Block", "بلوك"));
-            c.addView(a.icon("grid", 26, ui.primary), new LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)));
-            TextView tv = ui.label(ui.t("Block", "بلوك"), 10, ui.text, false); tv.setGravity(Gravity.CENTER); tv.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); tv.setMaxLines(1); c.addView(tv, new LinearLayout.LayoutParams(-2, -2));
-            c.setOnClickListener(v -> { hideDrawRow(); placeBlockDialog(); });
-            row.addView(c, new LinearLayout.LayoutParams(ui.dp(56), -2));
-        }
-        row.setBackground(null); row.setElevation(0);
-        drawRow = row; toolDropdown(drawBtn, row);
+        return row;
     }
     boolean hasDrawRow() { return drawRow != null; }
     boolean hasFloatRow() { return drawRow != null || editRow != null || measRow != null; }
@@ -765,7 +798,7 @@ final class CadUi {
     private LinearLayout rowChip(String icon, String label, View.OnClickListener cb) {
         LinearLayout c = ui.vbox(); c.setGravity(Gravity.CENTER); c.setPadding(ui.dp(2), ui.dp(6), ui.dp(2), ui.dp(6)); c.setContentDescription(label);
         c.addView(a.icon(icon, 26, ui.primary), new LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)));
-        TextView tv = ui.label(label, 10, ui.text, false); tv.setGravity(Gravity.CENTER); tv.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); tv.setMaxLines(1); c.addView(tv, new LinearLayout.LayoutParams(-2, -2));
+        TextView tv = fitLabel(label, ui.text); c.addView(tv, new LinearLayout.LayoutParams(-1, -2));   // shrink-to-fit: chips never clip (راجع Dec 9)
         c.setOnClickListener(cb); return c;
     }
     private void placeRow(LinearLayout row, LinearLayout anchorBtn) {
@@ -780,24 +813,24 @@ final class CadUi {
         });
     }
 
-    /** Unified Edit dropdown (approved mockup, Dec 9): every edit op in one anchored list. Offset/Copy/Array/Move/Rotate/Scale act on the selected shape, same as the shape card's Edit sheet. */
+    /** Unified Edit dropdown (approved mockup Dec 9): every edit op as a compact icon grid, 5 per row like the other menus. Offset/Copy/Array/Move/Rotate/Scale act on the selected shape, same as the shape card's Edit sheet. */
     void editRowToggle() {
         if (editRow != null) { hideDrawRow(); return; }
         hideDrawRow();
-        String[][] it = {{"join", ui.t("Join", "دمج")}, {"explode", ui.t("Explode", "فك")}, {"chamf", ui.t("Chamfer", "شطبة")}, {"fillet", ui.t("Fillet", "تقويس")}, {"trim", ui.t("Trim", "قص")}, {"extend", ui.t("Extend", "تمديد")},
-                {"offset", ui.t("Offset", "إزاحة")}, {"copy", ui.t("Copy", "نسخ")}, {"array", ui.t("Array", "مصفوفة")}, {"move", ui.t("Move by distance", "تحريك بمسافة")}, {"rot", ui.t("Rotate", "تدوير")}, {"scale", ui.t("Scale", "تكبير / تصغير")}, {"trash", ui.t("Delete", "حذف")}};
-        LinearLayout list = ui.vbox(); list.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(2));
-        for (String[] x : it) {
-            LinearLayout r = ui.hbox(); r.setGravity(Gravity.CENTER_VERTICAL); r.setPadding(ui.dp(8), ui.dp(10), ui.dp(8), ui.dp(10));
-            boolean red = x[0].equals("trash"); int col = red ? 0xFFD64545 : ui.primary;
-            String icon = x[0].equals("trim") ? "line" : x[0].equals("extend") ? "next" : x[0].equals("array") ? "grid" : x[0].equals("move") ? "pin" : x[0].equals("trash") ? "trash" : x[0];
-            r.addView(a.icon(icon, 22, col));
-            TextView tv = ui.label(x[1], 15, red ? col : ui.text, false); tv.setPaddingRelative(ui.dp(14), 0, 0, 0); r.addView(tv);
-            r.setOnClickListener(v -> { hideDrawRow(); editOp(x[0]); });
-            list.addView(r);
+        String[][] it = {{"join", ui.t("Join", "دمج")}, {"explode", ui.t("Explode", "فك")}, {"chamf", ui.t("Chamfer", "شطبة")}, {"fillet", ui.t("Fillet", "تقويس")}, {"trim", ui.t("Trim", "قص")},
+                {"extend", ui.t("Extend", "تمديد")}, {"break", ui.t("Break", "كسر")}, {"offset", ui.t("Offset", "إزاحة")}, {"copy", ui.t("Copy", "نسخ")}, {"array", ui.t("Array", "مصفوفة")},
+                {"move", ui.t("Move", "تحريك")}, {"rot", ui.t("Rotate", "تدوير")}, {"scale", ui.t("Scale", "تكبير")}, {"trash", ui.t("Delete", "حذف")}};
+        LinearLayout grid = ui.vbox(); LinearLayout row = null;
+        for (int i = 0; i < it.length; i++) {
+            if (i % 5 == 0) { row = rowShell(); row.setBackground(null); row.setElevation(0); grid.addView(row); }
+            final String op = it[i][0]; boolean red = op.equals("trash"); int col = red ? 0xFFD64545 : ui.primary;
+            LinearLayout c = ui.vbox(); c.setGravity(Gravity.CENTER); c.setPadding(ui.dp(2), ui.dp(6), ui.dp(2), ui.dp(6)); c.setContentDescription(it[i][1]);
+            c.addView(a.icon(op, 26, col), new LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)));
+            TextView tv = fitLabel(it[i][1], red ? col : ui.text); c.addView(tv, new LinearLayout.LayoutParams(-1, -2));   // shrink-to-fit (راجع Dec 9)
+            c.setOnClickListener(v -> { hideDrawRow(); editOp(op); });
+            row.addView(c, new LinearLayout.LayoutParams(ui.dp(56), -2));
         }
-        ScrollView sc = new ScrollView(a); sc.addView(list);
-        editRow = list; toolDropdown(editBtn, sc);
+        editRow = grid; toolDropdown(editBtn, grid);
     }
 
     /** Measure row (approved mockup, Dec 9): length, area, angle, curve - one measuring mode, never edits the drawing. */
@@ -937,6 +970,10 @@ final class CadUi {
         else { draft.clear(); measured = false; snapTo = null; snapZ = Double.NaN; moved(); refreshCard(); map.invalidate(); }
     }
 
+    /** Break-at-point (approved Dec 9): tap a polyline where it should split; snap applies; one undo restores. */
+    boolean breakOp = false;
+    void startBreak() { breakOp = true; cornerReset(); refreshCard(); map.invalidate(); }
+
     private void editOp(String op) {
         switch (op) {
             case "join": joinSelected(); break;
@@ -946,6 +983,7 @@ final class CadUi {
             case "fillet": cornerDialog(true); break;
             case "trim": startCornerOp(3, 0); break;
             case "extend": startCornerOp(4, 0); break;
+            case "break": startBreak(); break;
             case "offset": case "copy": case "move": case "rot": case "scale": case "array": {
                 if (noSel()) return;
                 Store.SLine l = store.lines.get(selIdx);
@@ -1391,7 +1429,7 @@ final class CadUi {
     /** Apply the rubber band: right drag = window (fully inside only), left drag = crossing (anything touched) - AutoCAD's exact model. */
     void applyBoxSelect(float x0, float y0, float x1, float y1, boolean window, MapView mv) {
         Projection pr = mv.getProjection(); Point p0 = new Point(), p1 = new Point();
-        selSet.clear();
+        selSet.clear(); selPts.clear(); selTxts.clear(); selIns.clear();
         for (int i = 0; i < store.lines.size(); i++) {
             Store.SLine l = store.lines.get(i); if (store.hidden.contains(l.layer == null ? "" : l.layer)) continue;
             if (l.isCircle() && !l.pts.isEmpty()) {
@@ -1413,19 +1451,53 @@ final class CadUi {
             }
             if ((window && allIn) || (!window && any)) selSet.add(i);
         }
-        if (selSet.isEmpty()) { clearSel(); return; }
-        selKind = 1; selIdx = selSet.get(0);
-        if (selSet.size() == 1) selSet.clear();
+        for (int i = 0; i < store.points.size(); i++) {
+            Store.SPoint p = store.points.get(i); if (store.hidden.contains(p.layer == null ? "" : p.layer)) continue;
+            double[] q = p.latLon(); pr.toPixels(new GeoPoint(q[0], q[1]), p0);
+            if (p0.x >= x0 && p0.x <= x1 && p0.y >= y0 && p0.y <= y1) selPts.add(i);
+        }
+        for (int i = 0; i < store.texts.size(); i++) {
+            Store.SText tx = store.texts.get(i); if (store.hidden.contains(tx.layer == null ? "" : tx.layer)) continue;
+            double[] q = tx.latLon(); pr.toPixels(new GeoPoint(q[0], q[1]), p0);
+            if (p0.x >= x0 && p0.x <= x1 && p0.y >= y0 && p0.y <= y1) selTxts.add(i);
+        }
+        for (int i = 0; i < store.inserts.size(); i++) {
+            Store.SIns s = store.inserts.get(i); double[] q = Crs.fromKey(s.crs).toLatLon(s.e, s.n); pr.toPixels(new GeoPoint(q[0], q[1]), p0);
+            if (p0.x >= x0 && p0.x <= x1 && p0.y >= y0 && p0.y <= y1) selIns.add(i);
+        }
+        int total = selTotal();
+        if (total == 0) { clearSel(); return; }
+        if (total == 1 && selSet.size() == 1) { selKind = 1; selIdx = selSet.get(0); selSet.clear(); }        // single shape keeps its card, plus the action bar (device feedback Dec 9)
+        else if (total == 1 && selTxts.size() == 1) { selKind = 2; selIdx = selTxts.get(0); selTxts.clear(); }   // single text keeps its card, plus the action bar
+        else { selKind = 1; selIdx = selSet.isEmpty() ? -1 : selSet.get(0); }                                  // multi, or a single point/block: the action bar shows
         refreshBar(); refreshCard();
     }
 
-    /** Multi-selection bar (approved mockup, Dec 9): measure list, copy, move, layer, delete, clear. */
+    /** Selection action bar (approved mockup Dec 9; device feedback Dec 9: shown for ANY selection - a multi set, a single point, a single shape or a single text). */
     private void multiCard() {
         card.setVisibility(View.VISIBLE);
-        card.addView(t(selSet.size() + ui.t(" shapes selected", " أشكال محددة"), 15, ui.text, true), ui.lp(-1, -2, 0, 2, 0, 8));
+        card.addView(t(selSummary() + ui.t(" selected", " محددة"), 15, ui.text, true), ui.lp(-1, -2, 0, 2, 0, 8));
+        selActionRows();
+    }
+
+    /** "2 shapes, 1 point" style summary across shapes, points, texts and blocks. */
+    private String selSummary() {
+        int shapes = effLines().size(), pts = selPts.size(), txs = effTxts().size(), ins = selIns.size();
+        List<String> parts = new ArrayList<>();
+        if (shapes > 0) parts.add(shapes + ui.t(" shapes", " أشكال"));
+        if (pts > 0) parts.add(pts + ui.t(" points", " نقاط"));
+        if (txs > 0) parts.add(txs + ui.t(" texts", " نصوص"));
+        if (ins > 0) parts.add(ins + ui.t(" blocks", " بلوكات"));
+        return android.text.TextUtils.join(ui.t(", ", "، "), parts);
+    }
+
+    /** The two command rows: measure/copy/move + layer/delete/clear, operating on the effective selection. */
+    private void selActionRows() {
         LinearLayout r1 = ui.hbox();
-        r1.addView(btn(ui.t("Measure", "قياس"), true, v -> multiMeasureSheet()), new LinearLayout.LayoutParams(0, ui.dp(46), 1f));
-        r1.addView(btn(ui.t("Copy", "نسخ"), false, v -> multiMoveDialog(true)), ui.lp(0, ui.dp(46), 6, 0, 0, 0)); ((LinearLayout.LayoutParams) r1.getChildAt(1).getLayoutParams()).weight = 1f;
+        Button ms = btn(ui.t("Measure", "قياس"), true, v -> multiMeasureSheet()); ms.setEnabled(!effLines().isEmpty());   // only shapes measure
+        r1.addView(ms, new LinearLayout.LayoutParams(0, ui.dp(46), 1f));
+        Button cp = btn(ui.t("Copy", "نسخ"), false, v -> multiMoveDialog(true)); cp.setEnabled(!effLines().isEmpty() || !effTxts().isEmpty() || !selIns.isEmpty());   // points are not copied
+        r1.addView(cp, ui.lp(0, ui.dp(46), 6, 0, 0, 0)); ((LinearLayout.LayoutParams) r1.getChildAt(1).getLayoutParams()).weight = 1f;
         r1.addView(btn(ui.t("Move", "تحريك"), false, v -> multiMoveDialog(false)), ui.lp(0, ui.dp(46), 6, 0, 0, 0)); ((LinearLayout.LayoutParams) r1.getChildAt(2).getLayoutParams()).weight = 1f;
         card.addView(r1);
         LinearLayout r2 = ui.hbox();
@@ -1436,10 +1508,15 @@ final class CadUi {
         card.addView(r2, ui.lp(-1, -2, 0, 6, 0, 0));
     }
 
+    /** Offset one lat/lon by meters; returns the new lat/lon. */
+    private double[] moveLl(double lat, double lon, double e, double n) { List<double[]> in = new ArrayList<>(); in.add(new double[]{lat, lon}); return Geo.move(in, e, n).get(0); }
+    private Store.SText copyText(Store.SText t0, double e, double n) { Store.SText cp = new Store.SText(); cp.crs = t0.crs; cp.layer = t0.layer; cp.text = t0.text; cp.h = t0.h; cp.color = t0.color; cp.colorRgb = t0.colorRgb; double[] g = moveLl(t0.latLon()[0], t0.latLon()[1], e, n); double[] en = Crs.fromKey(t0.crs).fromLatLon(g[0], g[1]); cp.e = en[0]; cp.n = en[1]; return cp; }
+    private Store.SIns copyIns(Store.SIns s0, double e, double n) { Store.SIns cp = new Store.SIns(); cp.name = s0.name; cp.crs = s0.crs; cp.sx = s0.sx; cp.sy = s0.sy; cp.rot = s0.rot; double[] ll = Crs.fromKey(s0.crs).toLatLon(s0.e, s0.n); double[] g = moveLl(ll[0], ll[1], e, n); double[] en = Crs.fromKey(s0.crs).fromLatLon(g[0], g[1]); cp.e = en[0]; cp.n = en[1]; return cp; }
+
     /** Measure the selected shapes: one row per shape in selection order plus totals (approved mockup, Dec 9). */
     private void multiMeasureSheet() {
         LinearLayout b = ui.vbox(); double totLen = 0, totArea = 0; int k = 1;
-        for (int i : selSet) {
+        for (int i : effLines()) {
             if (i < 0 || i >= store.lines.size()) continue;
             Store.SLine l = store.lines.get(i);
             double len; double area = -1;
@@ -1466,11 +1543,20 @@ final class CadUi {
         ui.dlg(a).setTitle(copy ? ui.t("Copy selection", "نسخ التحديد") : ui.t("Move selection", "تحريك التحديد")).setView(box).setPositiveButton(ui.t("OK", "حسنًا"), (d, w) -> {
             try { double e = Double.parseDouble(de.getText().toString()), n = Double.parseDouble(dn.getText().toString());
                 store.pushUndo();
+                List<Integer> eff = effLines();
                 if (copy) {
                     List<Store.SLine> made = new ArrayList<>();
-                    for (int i : selSet) { Store.SLine l = store.lines.get(i); Store.SLine cp = cloneLine(l); writeBack(cp, Geo.move(lls(l), e, n)); made.add(cp); }
-                    store.lines.addAll(made); clearSel();
-                } else { for (int i : selSet) { Store.SLine l = store.lines.get(i); writeBack(l, Geo.move(lls(l), e, n)); } }
+                    for (int i : eff) { Store.SLine l = store.lines.get(i); Store.SLine cp = cloneLine(l); writeBack(cp, Geo.move(lls(l), e, n)); made.add(cp); }
+                    store.lines.addAll(made);
+                    for (int i : effTxts()) store.texts.add(copyText(store.texts.get(i), e, n));
+                    for (int i : selIns) store.inserts.add(copyIns(store.inserts.get(i), e, n));
+                    clearSel();
+                } else {
+                    for (int i : eff) { Store.SLine l = store.lines.get(i); writeBack(l, Geo.move(lls(l), e, n)); }
+                    for (int i : effTxts()) { Store.SText t0 = store.texts.get(i); double[] g = moveLl(t0.latLon()[0], t0.latLon()[1], e, n); double[] en = Crs.fromKey(t0.crs).fromLatLon(g[0], g[1]); t0.e = en[0]; t0.n = en[1]; }
+                    for (int i : selPts) { Store.SPoint p = store.points.get(i); double[] g = moveLl(p.latLon()[0], p.latLon()[1], e, n); double[] en = Crs.fromKey(p.crs).fromLatLon(g[0], g[1]); p.e = en[0]; p.n = en[1]; }
+                    for (int i : selIns) { Store.SIns s0 = store.inserts.get(i); double[] ll = Crs.fromKey(s0.crs).toLatLon(s0.e, s0.n); double[] g = moveLl(ll[0], ll[1], e, n); double[] en = Crs.fromKey(s0.crs).fromLatLon(g[0], g[1]); s0.e = en[0]; s0.n = en[1]; }
+                }
                 store.edited(); changed();
             } catch (Exception ex) { Toast.makeText(a, ui.t("Invalid values", "قيم غير صحيحة"), Toast.LENGTH_SHORT).show(); }
         }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
@@ -1481,18 +1567,23 @@ final class CadUi {
         EditText le = a.edit(ui.t("Layer name", "اسم الطبقة"), false); box.addView(le);
         ui.dlg(a).setTitle(ui.t("Change layer", "تغيير الطبقة")).setView(box).setPositiveButton(ui.t("Apply", "تطبيق"), (d, w) -> {
             store.pushUndo();
-            for (int i : selSet) store.lines.get(i).layer = le.getText().toString();
+            for (int i : effLines()) store.lines.get(i).layer = le.getText().toString();
+            for (int i : effTxts()) store.texts.get(i).layer = le.getText().toString();
+            for (int i : selPts) store.points.get(i).layer = le.getText().toString();
             store.edited(); changed(); refreshCard(); map.invalidate();
         }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
     }
 
     /** Delete the whole selection: red confirm, one undo restores all (approved Dec 9). */
     private void multiDelete() {
-        ui.dlg(a).setTitle(ui.t("Delete selection?", "حذف التحديد؟")).setMessage(selSet.size() + ui.t(" shapes will be deleted", " أشكال ستحذف"))
+        ui.dlg(a).setTitle(ui.t("Delete selection?", "حذف التحديد؟")).setMessage(selSummary() + ui.t(" will be deleted", " ستحذف"))
             .setPositiveButton(ui.t("Delete", "حذف"), (d, w) -> {
-                store.pushUndo(); List<Store.SLine> gone = new ArrayList<>();
-                for (int i : selSet) gone.add(store.lines.get(i));
-                store.lines.removeAll(gone); clearSel(); store.edited(); changed();
+                store.pushUndo();
+                List<Store.SLine> gone = new ArrayList<>(); for (int i : effLines()) gone.add(store.lines.get(i)); store.lines.removeAll(gone);
+                List<Store.SText> tgone = new ArrayList<>(); for (int i : effTxts()) tgone.add(store.texts.get(i)); store.texts.removeAll(tgone);
+                List<Store.SPoint> pgone = new ArrayList<>(); for (int i : selPts) pgone.add(store.points.get(i)); store.points.removeAll(pgone); a.pointsRemoved(selPts);
+                List<Store.SIns> igone = new ArrayList<>(); for (int i : selIns) igone.add(store.inserts.get(i)); store.inserts.removeAll(igone);
+                clearSel(); store.edited(); changed();
             }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
     }
 
@@ -1500,6 +1591,7 @@ final class CadUi {
     boolean pick(MotionEvent e) {
         if (mode == MEASURE && mKind == 3) { measureCurveAt(e.getX(), e.getY()); return true; }
         if (mode == SELECT && cornerOp != 0) { cornerTap(e.getX(), e.getY()); return true; }
+        if (mode == SELECT && breakOp) { overlay.breakTap(e.getX(), e.getY()); return true; }
         if (mode == CLOUD) {   // tap a closed shape to outline it with a revision cloud
             Projection pr = map.getProjection(); Point p0 = new Point(), p1 = new Point(); double best = ui.dp(28); int bi = -1;
             for (int i = 0; i < store.lines.size(); i++) {
@@ -2375,9 +2467,59 @@ final class CadUi {
         // ---- drag in select mode (approved mockup, Dec 8): text handle, arc anchors, circle centre and radius
         private double[] cpStart; private List<double[]> cpOrig; private int sdKind = 0, sdIdx = -1; private boolean sdUndo = false; private float sdDx, sdDy;
         /** Text box handle position in pixels: {handleX, handleY, anchorX, anchorY, boxRight}. */
+        /** Break-at-point tap (approved Dec 9): nearest plain polyline within tolerance; snap wins; splits it into two, or opens a closed ring at the tap. */
+        private void breakTap(float x, float y) {
+            Projection pr = map.getProjection(); Point p0 = new Point(), p1 = new Point();
+            int bi = -1, bk = -1; double bt = 0, bd = ui.dp(28);
+            for (int i = 0; i < store.lines.size(); i++) {
+                Store.SLine l = store.lines.get(i); if (!l.isPlain() || l.pts.size() < 2) continue;
+                if (store.hidden.contains(l.layer == null ? "" : l.layer)) continue;
+                int n = l.pts.size(), segs = l.closed ? n : n - 1;
+                for (int k = 0; k < segs; k++) {
+                    double[] A = ll(l, k), B = ll(l, (k + 1) % n); pr.toPixels(new GeoPoint(A[0], A[1]), p0); pr.toPixels(new GeoPoint(B[0], B[1]), p1);
+                    double dx = p1.x - p0.x, dy = p1.y - p0.y, len2 = dx * dx + dy * dy; if (len2 < 1e-6) continue;
+                    double tt = ((x - p0.x) * dx + (y - p0.y) * dy) / len2; tt = Math.max(0, Math.min(1, tt));
+                    double d = Math.hypot(x - (p0.x + tt * dx), y - (p0.y + tt * dy));
+                    if (d < bd) { bd = d; bi = i; bk = k; bt = tt; }
+                }
+            }
+            if (bi < 0) { Toast.makeText(a, ui.t("No polyline here", "لا يوجد بولي لاين هنا"), Toast.LENGTH_SHORT).show(); return; }
+            Store.SLine l = store.lines.get(bi); int n = l.pts.size();
+            int vAt = -1;
+            if (bt < 1e-9) vAt = bk; else if (bt > 1 - 1e-9 && !(l.closed && bk == n - 1)) vAt = bk + 1;
+            double[] en = null;
+            if (vAt < 0) {
+                double[] sn = snapNear(x, y);
+                if (sn != null) {
+                    en = Crs.fromKey(l.crs).fromLatLon(sn[0], sn[1]);
+                    for (int j = 0; j < n; j++) { double[] pt = l.pts.get(j); if (Math.hypot(pt[0] - en[0], pt[1] - en[1]) < 1e-6) { vAt = j; en = null; break; } }
+                }
+                if (vAt < 0 && en == null) {
+                    double[] A = ll(l, bk), B = ll(l, (bk + 1) % n); pr.toPixels(new GeoPoint(A[0], A[1]), p0); pr.toPixels(new GeoPoint(B[0], B[1]), p1);
+                    GeoPoint g = (GeoPoint) pr.fromPixels((int) Math.round(p0.x + bt * (p1.x - p0.x)), (int) Math.round(p0.y + bt * (p1.y - p0.y)));
+                    en = Crs.fromKey(l.crs).fromLatLon(g.getLatitude(), g.getLongitude());
+                }
+            }
+            if (l.closed) {
+                store.pushUndo();
+                List<double[]> np = new ArrayList<>();
+                if (vAt >= 0) { for (int j = vAt; j < n; j++) np.add(l.pts.get(j).clone()); for (int j = 0; j <= vAt; j++) np.add(l.pts.get(j).clone()); }
+                else { np.add(en); for (int j = bk + 1; j < n; j++) np.add(l.pts.get(j).clone()); for (int j = 0; j <= bk; j++) np.add(l.pts.get(j).clone()); np.add(en); }
+                l.pts.clear(); l.pts.addAll(np); l.closed = false;
+            } else {
+                if (vAt == 0 || vAt == n - 1) { Toast.makeText(a, ui.t("Pick an interior point", "اختر نقطة داخلية"), Toast.LENGTH_SHORT).show(); return; }
+                store.pushUndo();
+                Store.SLine second = cloneLine(l); second.pts.clear();
+                if (vAt >= 0) { for (int q = vAt; q < n; q++) second.pts.add(l.pts.get(q).clone()); while (l.pts.size() > vAt + 1) l.pts.remove(l.pts.size() - 1); }
+                else { second.pts.add(en); for (int q = bk + 1; q < n; q++) second.pts.add(l.pts.get(q).clone()); while (l.pts.size() > bk + 1) l.pts.remove(l.pts.size() - 1); l.pts.add(en); }
+                store.lines.add(bi + 1, second);
+            }
+            breakOp = false; store.edited(); changed();
+        }
+
         float[] textHandle(Store.SText x, Projection pr) {
             double[] q = x.latLon(); Point t = new Point(); pr.toPixels(new GeoPoint(q[0], q[1]), t);
-            float w = tx.measureText(x.text); return new float[]{t.x + 6 + w + ui.dp(14), t.y - tx.getTextSize() - ui.dp(8), t.x, t.y, t.x + 6 + w};
+            float w = tx.measureText(x.text); return new float[]{t.x + 6 + w / 2, t.y - tx.getTextSize() / 2, t.x, t.y, t.x + 6 + w};
         }
         private boolean selDrag(MotionEvent e, MapView mv) {
             Projection pr = mv.getProjection(); float x = e.getX(), y = e.getY(); Point t = new Point();
@@ -2400,6 +2542,12 @@ final class CadUi {
                             int best = -1; double bd = ui.dp(26);
                             for (int i = 0; i < 3; i++) { double[] q = ll(l, i); pr.toPixels(new GeoPoint(q[0], q[1]), t); double d = Math.hypot(x - t.x, y - t.y); if (d < bd) { bd = d; best = i; } }
                             if (best >= 0) { sdKind = 2; sdIdx = best; vIdx = best; return true; }
+                        } else if (l.isCloud() && !l.pts.isEmpty()) {   // cloud disc: drag the whole cloud like a text (approved Dec 9)
+                            double[] ce = centreOf(l), q = Crs.fromKey(l.crs).toLatLon(ce[0], ce[1]); pr.toPixels(new GeoPoint(q[0], q[1]), t);
+                            if (Math.hypot(x - t.x, y - t.y) < ui.dp(26)) {
+                                GeoPoint g0 = (GeoPoint) pr.fromPixels((int) x, (int) y); cpStart = Crs.fromKey(l.crs).fromLatLon(g0.getLatitude(), g0.getLongitude());
+                                cpOrig = new ArrayList<>(); for (double[] d : l.pts) cpOrig.add(d.clone()); sdKind = 6; return true;
+                            }
                         } else if (l.isCircle() && !l.pts.isEmpty()) {
                             double[] q = ll(l, 0); pr.toPixels(new GeoPoint(q[0], q[1]), t); float rp = pr.metersToPixels((float) l.param);
                             if (Math.hypot(x - (t.x + rp), y - t.y) < ui.dp(26)) { sdKind = 4; return true; }
@@ -2416,6 +2564,11 @@ final class CadUi {
                         mv.invalidate(); return true;
                     }
                     if (!sdUndo) { store.pushUndo(); sdUndo = true; }
+                    if (sdKind == 6) {   // cloud drag: move every vertex by the finger delta, one undo step
+                        Store.SLine l6 = store.lines.get(selIdx); GeoPoint g6 = (GeoPoint) pr.fromPixels((int) x, (int) y); double[] e6 = Crs.fromKey(l6.crs).fromLatLon(g6.getLatitude(), g6.getLongitude());
+                        for (int i = 0; i < l6.pts.size(); i++) { double[] o = cpOrig.get(i); l6.pts.get(i)[0] = o[0] + e6[0] - cpStart[0]; l6.pts.get(i)[1] = o[1] + e6[1] - cpStart[1]; }
+                        mv.invalidate(); return true;
+                    }
                     if (sdKind == 1) {
                         Store.SText tx0 = store.texts.get(selIdx); GeoPoint g = (GeoPoint) pr.fromPixels((int) (x + sdDx), (int) (y + sdDy));
                         double[] en = Crs.fromKey(store.crsKey()).fromLatLon(g.getLatitude(), g.getLongitude()); tx0.crs = store.crsKey(); tx0.e = en[0]; tx0.n = en[1];
@@ -2447,7 +2600,7 @@ final class CadUi {
                 switch (e.getActionMasked()) {
                     case MotionEvent.ACTION_POINTER_DOWN:
                         if (e.getPointerCount() == 2 && nearShape(e.getX(0), e.getY(0), sl, ui.dp(48)) && nearShape(e.getX(1), e.getY(1), sl, ui.dp(48))) {
-                            pinchScale = true; boxArm = false; boxActive = false;
+                            pinchScale = true; cancelBoxPending(); boxArm = false; boxActive = false;
                             pinchLastDist = (float) Math.hypot(e.getX(1) - e.getX(0), e.getY(1) - e.getY(0));
                             store.pushUndo();   // one undo restores the shape as it was before the gesture
                             return true;
@@ -2470,25 +2623,29 @@ final class CadUi {
                 }
             }
             if (mode == SELECT && selDrag(e, mv)) return true;   // handle drags (incl. a circle's centre) win over box select
-            if (mode == SELECT && cornerOp == 0 && !copyActive()) {   // box select: drag on empty space; the map pans with two fingers (approved Dec 9)
+            if (mode == SELECT && cornerOp == 0 && !copyActive()) {   // box select: LONG PRESS on empty space, then drag (device feedback Dec 9); the map pans with two fingers (approved Dec 9)
                 switch (e.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
-                        boxArm = e.getPointerCount() == 1 && selKind != 2 && !hitShape(e.getX(), e.getY());
-                        boxActive = false; boxX0 = boxX1 = e.getX(); boxY0 = boxY1 = e.getY();
-                        if (boxArm) return true;
+                        boxActive = false; boxArm = false; boxX0 = boxX1 = e.getX(); boxY0 = boxY1 = e.getY();
+                        boxPending = e.getPointerCount() == 1 && selKind != 2 && !hitShape(e.getX(), e.getY());
+                        if (boxPending) { mv.postDelayed(boxArmRun, android.view.ViewConfiguration.getLongPressTimeout()); return true; }
                         break;
                     case MotionEvent.ACTION_POINTER_DOWN:
+                        cancelBoxPending();
                         if (boxArm) { boxArm = false; boxActive = false; mv.invalidate(); return false; }
                         break;
                     case MotionEvent.ACTION_MOVE:
+                        if (boxPending && !boxArm && Math.hypot(e.getX() - boxX0, e.getY() - boxY0) > ui.dp(10)) { cancelBoxPending(); return false; }   // moved before the long press: a pan, not a box
                         if (boxArm) {
                             boxX1 = e.getX(); boxY1 = e.getY();
                             if (!boxActive && Math.hypot(boxX1 - boxX0, boxY1 - boxY0) > ui.dp(8)) boxActive = true;
                             if (boxActive) mv.invalidate();
                             return true;
                         }
+                        if (boxPending) return true;   // holding still while the long press arms
                         break;
                     case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL:
+                        boolean pend = boxPending; cancelBoxPending();
                         if (boxArm) {
                             boolean was = boxActive; boxArm = false;
                             if (was) {   // right drag = window (fully inside), left drag = crossing (touched)
@@ -2497,6 +2654,7 @@ final class CadUi {
                             }
                             return true;
                         }
+                        if (pend) return true;
                         break;
                     default: break;
                 }
@@ -2580,6 +2738,7 @@ final class CadUi {
                     for (Point q : an) { dot.setStyle(Paint.Style.FILL); dot.setColor(Color.WHITE); c.drawRect(q.x - 11, q.y - 11, q.x + 11, q.y + 11, dot); dot.setColor(ORANGE); c.drawRect(q.x - 7, q.y - 7, q.x + 7, q.y + 7, dot); }
                 } else draw(c, pr, lls(l), l.closed, ORANGE, mode != VERTEX && l.isPlain(), true);
                 if (mode == VERTEX) { handles(c, pr, l); midHandles(c, pr, l); }
+                if (l.isCloud() && !l.pts.isEmpty() && !copyActive()) { double[] ce = centreOf(l); double[] q = Crs.fromKey(l.crs).toLatLon(ce[0], ce[1]); pr.toPixels(new GeoPoint(q[0], q[1]), t0); moveHandle(c, t0.x, t0.y, ui.dp(15)); }   // cloud move disc (approved Dec 9)
                 if (copyActive() && l == copyShape && !l.pts.isEmpty()) { double[] ce = centreOf(l); double[] q = Crs.fromKey(l.crs).toLatLon(ce[0], ce[1]); pr.toPixels(new GeoPoint(q[0], q[1]), t0); moveHandle(c, t0.x, t0.y, ui.dp(18)); } }
             if (drawing() && mode != VERTEX && !draft.isEmpty()) {
                 if (mode == CIRCLE) {

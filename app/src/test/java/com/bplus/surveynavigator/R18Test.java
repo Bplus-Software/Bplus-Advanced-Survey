@@ -63,9 +63,9 @@ public class R18Test {
         assertEquals(45, EditGeo.angleDeg(new double[]{1, 1}, V, new double[]{0, 5}), 1e-9);
     }
 
-    @Test public void barHasSevenToolsAndRows() {
+    @Test public void barHasSixToolsAndRows() {
         MainActivity a = app("en");
-        assertEquals(8, a.cad.bar.getChildCount());   // 4 draw tools + Draw + Edit + Measure + Layers far right (approved Dec 9)
+        assertEquals(6, a.cad.bar.getChildCount());   // Select + Point + Draw + Edit + Measure + Layers; Line/Area live in the Draw grid, no duplicates (approved Dec 9)
         assertFalse(a.cad.hasFloatRow());
         a.cad.editRowToggle(); assertTrue(a.cad.hasFloatRow());
         a.cad.editRowToggle(); assertFalse(a.cad.hasFloatRow());

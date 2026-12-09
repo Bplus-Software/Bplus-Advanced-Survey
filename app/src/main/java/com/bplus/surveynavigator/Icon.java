@@ -68,6 +68,12 @@ public final class Icon extends View {
         P.put("vert", c(12, 12, 3) + "M12 2 V6 M12 18 V22 M2 12 H6 M18 12 H22");
         P.put("image", "M4 4H20 a1 1 0 0 1 1 1 V19 a1 1 0 0 1 -1 1 H4 a1 1 0 0 1 -1 -1 V5 a1 1 0 0 1 1 -1 Z M3 16 L9 10 L14 15 M12 13 L16 9 L21 14 " + c(16, 8.5, 1.5));
         P.put("trash", "M4 7H20 M9 7V4H15V7 M6 7 L7 20H17L18 7");
+        P.put("trim", "M12 3V21 M3 12H12 M15 9 L21 15 M21 9 L15 15");   // cutting edge, line up to it, the cut-off part crossed out
+        P.put("extend", "M21 4V20 M3 12H14 M10 8 L18 12 L10 16");   // line extended with an arrow up to the target edge
+        P.put("array", "M4 4H7V7H4Z M10.5 4H13.5V7H10.5Z M17 4H20V7H17Z M4 10.5H7V13.5H4Z M10.5 10.5H13.5V13.5H10.5Z M17 10.5H20V13.5H17Z M4 17H7V20H4Z M10.5 17H13.5V20H10.5Z M17 17H20V20H17Z");   // 3x3 array
+        P.put("move", "M12 3V21 M3 12H21 M12 3 L9.5 5.5 M12 3 L14.5 5.5 M12 21 L9.5 18.5 M12 21 L14.5 18.5 M3 12 L5.5 9.5 M3 12 L5.5 14.5 M21 12 L18.5 9.5 M21 12 L18.5 14.5");   // 4-way move arrows
+        P.put("break", "M3 8 H10 L14 12 H21 M3 16 H21");   // a line with a jog where it is split
+        P.put("block", "M4 4H20V20H4Z M12 8.5V15.5 M8.5 12H15.5");   // block: square with its insert mark
         P.put("print", "M6 9V3H18V9 M6 18H4 a2 2 0 0 1 -2 -2 V11 a2 2 0 0 1 2 -2 H20 a2 2 0 0 1 2 2 V16 a2 2 0 0 1 -2 2 H18 M6 14 H18 V21 H6 Z");
         P.put("circle", c(12, 12, 8) + c(12, 12, 1.2));
         P.put("arc", "M4 18 A9 9 0 0 1 20 18 " + c(4, 18, 1.4) + c(12, 9.6, 1.4) + c(20, 18, 1.4));

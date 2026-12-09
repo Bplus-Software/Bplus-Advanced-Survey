@@ -104,6 +104,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     void afterEdit() { refreshAll(); updateChips(); if (cad != null) cad.updateUndo(); }
     void deselectPoint() { selected = -1; updateSelCard(); if (map != null) map.invalidate(); }
+    /** Fix the map point selection after points were removed from the store by index (e.g. a CAD bar delete). */
+    void pointsRemoved(java.util.List<Integer> removed) { if (selected < 0) return; if (removed.contains(Integer.valueOf(selected))) { deselectPoint(); return; } int shift = 0; for (int r : removed) if (r < selected) shift++; selected -= shift; updateSelCard(); }
     // ------------------------------------------------------------ small view helpers
     Icon icon(String n, int sizeDp, int color) { Icon i = new Icon(this, n, color); i.setLayoutParams(new LinearLayout.LayoutParams(ui.dp(sizeDp), ui.dp(sizeDp))); return i; }
     FrameLayout fab(String ic, boolean accent, int sizeDp, View.OnClickListener l) {
@@ -372,6 +374,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         LinearLayout sc = ui.hbox(); sc.setBackground(ui.round(ui.card, 16)); sc.setElevation(ui.dp(4)); sc.setPadding(ui.dp(16), ui.dp(12), ui.dp(12), ui.dp(12));
         LinearLayout col = ui.vbox(); selTitle = ui.label("", 17, ui.text, true); selSub = ui.label("", 12, ui.sub, false); col.addView(selTitle); col.addView(selSub);
         sc.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        Button pdel = ui.button(ui.t("Delete", "حذف"), false); pdel.setTextColor(0xFFD64545);   // a single selected point gets Delete too (device feedback Dec 9)
+        pdel.setOnClickListener(v -> { int k = selected; if (k < 0 || k >= store.points.size()) return; Store.SPoint p = store.points.get(k);
+            ui.confirmDelete(ui.t("Delete point", "حذف النقطة"), ui.t("Delete ", "حذف ") + ui.iso(p.name) + ui.t("? You can undo until the project is closed.", "؟ يمكن التراجع حتى إغلاق المشروع."), () -> { store.pushUndo(); store.points.remove(k); selected = -1; store.edited(); afterEdit(); }); });
+        sc.addView(pdel, ui.lp(-2, ui.dp(44), 0, 6, 8, 0));
         sc.addView(guideButton());
         FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM); sp.setMargins(ui.dp(10), 0, ui.dp(10), ui.dp(78));
         f.addView(sc, sp); selCard = sc;
@@ -413,7 +419,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         float fx = store.prefs.getFloat("railX", -1f), fy = store.prefs.getFloat("railY", -1f);
         int x = fx < 0 ? f.getWidth() - rw - ui.dp(12) : Math.round(fx * f.getWidth());
         int y = fy < 0 ? ui.dp(150) : Math.round(fy * f.getHeight());
-        x = Math.max(0, Math.min(x, Math.max(0, f.getWidth() - rw))); y = Math.max(0, Math.min(y, Math.max(0, f.getHeight() - rh)));
+        int in = ui.dp(12); x = Math.max(in, Math.min(x, Math.max(in, f.getWidth() - rw - in))); y = Math.max(0, Math.min(y, Math.max(0, f.getHeight() - rh)));   // snapped rail keeps a 12dp inset from the screen edge (approved Dec 9)
         p.gravity = Gravity.TOP | Gravity.LEFT; p.leftMargin = x; p.topMargin = y; p.rightMargin = 0;
         fabs.setLayoutParams(p);
     }
@@ -429,7 +435,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                         int y = Math.round(down[3] + ev.getRawY() - down[1]);
                         y = Math.max(0, Math.min(y, Math.max(0, f.getHeight() - fabs.getHeight())));
                         int maxX = Math.max(0, f.getWidth() - fabs.getWidth());
-                        int x = (down[2] + ev.getRawX() - down[0]) < maxX / 2f ? 0 : maxX;
+                        int x = (down[2] + ev.getRawX() - down[0]) < maxX / 2f ? ui.dp(12) : Math.max(ui.dp(12), maxX - ui.dp(12));   // snap with a 12dp inset (approved Dec 9)
                         p.gravity = Gravity.TOP | Gravity.LEFT; p.leftMargin = x; p.topMargin = y; fabs.setLayoutParams(p);
                         return true;
                     }
