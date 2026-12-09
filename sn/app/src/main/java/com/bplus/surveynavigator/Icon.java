@@ -30,10 +30,16 @@ public final class Icon extends View {
         P.put("prev", "M15 6 L9 12 L15 18");
         P.put("next", "M9 6 L15 12 L9 18");
         P.put("search", c(11, 11, 7) + "M21 21 L17 17");
+        P.put("fit", "M4 9 V4 H9 M15 4 H20 V9 M20 15 V20 H15 M9 20 H4 V15");
         P.put("pin", "M12 21 C12 21 19 15 19 9 A7 7 0 0 0 5 9 C5 15 12 21 12 21 Z " + c(12, 9, 2.5));
         P.put("globe", c(12, 12, 9) + "M3 12H21 M12 3 C15 6 15 18 12 21 M12 3 C9 6 9 18 12 21");
         P.put("lang", "M4 5H13 M8.5 3V5 M6 5 C7 9 10 12 13 13 M11 5 C10 9 7 12 3 14 M14 21 L18 12 L22 21 M15.5 18H20.5");
         P.put("moon", "M20 14 A8 8 0 1 1 10 4 A6.5 6.5 0 0 0 20 14 Z");
+                P.put("join", "M3 18 L10 11 M14 11 L21 18 " + c(12, 11, 2));
+        P.put("explode", "M9 9 H15 V15 H9 Z M12 2 V5 M12 19 V22 M2 12 H5 M19 12 H22 M4.9 4.9 L7 7 M17 17 L19.1 19.1 M19.1 4.9 L17 7 M7 17 L4.9 19.1");
+        P.put("chamf", "M4 4 V11 L11 18 H18");
+        P.put("fillet", "M4 4 V11 Q4 18 11 18 H20");
+        P.put("angle", "M4 20 H20 M4 20 L17 5 M9.2 20 Q7.6 17.4 6.9 16");
         P.put("ruler", "M3 17 L17 3 L21 7 L7 21 Z M7 13 L9 15 M10 10 L12 12 M13 7 L15 9");
         P.put("info", c(12, 12, 9) + "M12 11V17 M12 7H12.01");
         P.put("upd", "M21 12 A9 9 0 1 1 18 5.3 L21 8 M21 3V8H16");
