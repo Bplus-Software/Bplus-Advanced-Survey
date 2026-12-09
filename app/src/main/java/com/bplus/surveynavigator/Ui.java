@@ -41,6 +41,23 @@ public final class Ui {
         GradientDrawable g = new GradientDrawable(); g.setColor(color); g.setCornerRadius(dp(radiusDp)); return g;
     }
 
+    /** One line that shrinks to fit its own width (start sp, 8sp floor): never wraps, never clips - same fit rule as the icon captions (approved Dec 10). */
+    public TextView fitLine(String s, float sp, int color) { return fitLine(s, sp, color, false); }
+    public TextView fitLine(String s, float sp, int color, boolean bold) {
+        final TextView t = label(s, sp, color, bold); final float start = sp;
+        t.setMaxLines(1); t.setSingleLine(true);
+        t.addOnLayoutChangeListener((v, l, tp, r, b, ol, ot, or, ob) -> {
+            int w = v.getWidth() - v.getPaddingLeft() - v.getPaddingRight(); if (w <= 0) return;
+            android.util.DisplayMetrics dm = v.getResources().getDisplayMetrics();
+            float floor = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 8, dm);
+            float fs = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, start, dm);
+            t.getPaint().setTextSize(fs);
+            while (fs > floor && t.getPaint().measureText(t.getText().toString()) > w) { fs -= dm.scaledDensity * 0.5f; t.getPaint().setTextSize(fs); }
+            if (Math.abs(t.getTextSize() - fs) > 0.5f) t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, fs);
+        });
+        return t;
+    }
+
     public TextView label(String s, float sp, int color, boolean bold) {
         TextView v = new TextView(ctx); v.setText(s); v.setTextSize(sp); v.setTextColor(color);
         if (bold) v.setTypeface(Typeface.DEFAULT_BOLD);

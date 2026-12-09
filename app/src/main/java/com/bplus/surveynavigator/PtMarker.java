@@ -17,6 +17,11 @@ public final class PtMarker {
 
     public static String shape(SharedPreferences p) { return p.getString("ptShape", "circle"); }
     public static int size(SharedPreferences p) { return p.getInt("ptSize", 1); }   // 0 small, 1 normal (current look), 2 large
+    public static boolean autoColor(SharedPreferences p) { return p.getBoolean("ptColorAuto", true); }
+    public static int color(SharedPreferences p) { return p.getInt("ptColor", NORMAL_GREEN); }
+    /** Auto = white on a dark drawing background, black on a light one - contrast with the canvas
+        (Basem, Dec 10: "Auto افتراضي ابيض اسود حسب اللوحه"; supersedes the greens Auto in the first mockup). */
+    public static int resolve(SharedPreferences p, boolean darkBg) { return autoColor(p) ? (darkBg ? 0xFFFFFFFF : 0xFF000000) : color(p); }
     public static float radius(int size) { return size == 0 ? 10 : size == 2 ? 16 : 13; }
 
     /** One marker. fill/stroke/shadow are reused paints owned by the caller (no per-frame allocation). */

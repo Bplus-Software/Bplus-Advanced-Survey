@@ -53,7 +53,30 @@ static void color_pair(Dwg_Object *o, int *aci, unsigned *rgb) {
   *aci = col ? col->index : 256; *rgb = col ? tc_rgb(col) : 0;
 }
 
+/* Appends one UTF-16LE code unit as UTF-8. */
+static void put_u16(Buf *B, unsigned u) {
+  if (u < 0x80) put(B, "%c", (char)u);
+  else if (u < 0x800) put(B, "%c%c", (char)(0xC0 | (u >> 6)), (char)(0x80 | (u & 63)));
+  else put(B, "%c%c%c", (char)(0xE0 | (u >> 12)), (char)(0x80 | ((u >> 6) & 63)), (char)(0x80 | (u & 63)));
+}
 static void txt(Buf *B, const char *s) {
+  const unsigned char *u = (const unsigned char *)s;
+  if (u[0] && !u[1]) {   // UTF-16LE bytes in a char* (LibreDWG R2007 text_value path, his AC1021 Dec 10): decode until a 00 00 unit
+    for (size_t k = 0; u[k] || u[k + 1]; k += 2) {
+      unsigned w = u[k] | ((unsigned)u[k + 1] << 8);
+      if (w >= 0xD800 && w <= 0xDBFF && (u[k + 2] || u[k + 3])) {   // surrogate pair
+        unsigned w2 = u[k + 2] | ((unsigned)u[k + 3] << 8);
+        if (w2 >= 0xDC00 && w2 <= 0xDFFF) {
+          unsigned cp = 0x10000 + ((w - 0xD800) << 10) + (w2 - 0xDC00);
+          put(B, "%c%c%c%c", (char)(0xF0 | (cp >> 18)), (char)(0x80 | ((cp >> 12) & 63)), (char)(0x80 | ((cp >> 6) & 63)), (char)(0x80 | (cp & 63)));
+          k += 2; continue;
+        }
+      }
+      if (w == '\t' || w == '\n' || w == '\r') w = ' ';
+      put_u16(B, w);
+    }
+    return;
+  }
   for (const char *p = s; *p; p++) put(B, "%c", (*p == '\t' || *p == '\n' || *p == '\r') ? ' ' : *p);
 }
 /* Layer name sanitized into a caller buffer (for entities whose vertices arrive as later objects). */
@@ -64,6 +87,23 @@ static void layer_str(Dwg_Object *o, char *out, size_t n) {
   for (const char *p = s; *p && i + 1 < n; p++) { char c = *p; out[i++] = (c == '\t' || c == '\n' || c == '\r') ? ' ' : c; }
   out[i] = 0;
 }
+/* Sanitized + UTF-8 decoded into out (handles the UTF-16LE-in-char* case). Returns out. */
+static char *dec_utf8(char *out, size_t n, const char *s) {
+  size_t i = 0;
+  const unsigned char *u = (const unsigned char *)s;
+  if (u[0] && !u[1]) {   // UTF-16LE bytes (LibreDWG 0.15 R2007 name path): "*Model_Space" must survive whole (his AC1021, Dec 10)
+    for (size_t k = 0; (u[k] || u[k + 1]) && i + 4 < n; k += 2) {
+      unsigned w = u[k] | ((unsigned)u[k + 1] << 8);
+      if (w == '\t' || w == '\n' || w == '\r') w = ' ';
+      if (w < 0x80) out[i++] = (char)w;
+      else if (w < 0x800) { out[i++] = (char)(0xC0 | (w >> 6)); out[i++] = (char)(0x80 | (w & 63)); }
+      else { out[i++] = (char)(0xE0 | (w >> 12)); out[i++] = (char)(0x80 | ((w >> 6) & 63)); out[i++] = (char)(0x80 | (w & 63)); }
+    }
+    out[i] = 0; return out;
+  }
+  for (const char *p = s; *p && i + 1 < n; p++) { char c = *p; out[i++] = (c == '\t' || c == '\n' || c == '\r') ? ' ' : c; }
+  out[i] = 0; return out;
+}
 /* Sanitized BLOCK_HEADER name into buf; NULL when not resolvable. */
 static const char *bh_name(Dwg_Object *hdrObj, char *buf, size_t n) {
   int err = 0; char *s;
@@ -71,10 +111,7 @@ static const char *bh_name(Dwg_Object *hdrObj, char *buf, size_t n) {
       || hdrObj->fixedtype != DWG_TYPE_BLOCK_HEADER) return NULL;
   s = dwg_obj_block_header_get_name(hdrObj->tio.object->tio.BLOCK_HEADER, &err);
   if (err || !s) return NULL;
-  size_t i = 0;
-  for (const char *p = s; *p && i + 1 < n; p++) { char c = *p; buf[i++] = (c == '\t' || c == '\n' || c == '\r') ? ' ' : c; }
-  buf[i] = 0;
-  return buf;
+  return dec_utf8(buf, n, s);
 }
 /* Unique emission name for a block header: anonymous blocks ("*..." names, which LibreDWG 0.15
    can decode truncated, e.g. "*D" or "*") get "@<handle>" appended so definitions stay distinct and

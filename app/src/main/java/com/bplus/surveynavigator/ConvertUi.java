@@ -123,7 +123,7 @@ final class ConvertUi {
             addRow(body, ui.label(t("Result", "النتيجة"), 11, ui.sub, false));
             LinearLayout rc = ui.vbox(); rc.setBackground(ui.round(ui.chip, 12)); rc.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
             TextView sys = ui.label(nameOf(toKey), 13, ui.text, true); rc.addView(sys);
-            TextView val = ui.label(resultText(), 16, ui.text, true); val.setTextDirection(View.TEXT_DIRECTION_LTR); val.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); rc.addView(val);
+            TextView val = ui.fitLine(resultText(), 16, ui.text, true); val.setTextDirection(View.TEXT_DIRECTION_LTR); val.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); rc.addView(val);
             if (hasZ) {
                 TextView zv = ui.label("Z " + Geoid.fmt2(resZ) + t(" m above sea level", " م فوق سطح البحر"), 15, 0xFF2F9E44, true); zv.setTextDirection(View.TEXT_DIRECTION_LTR); zv.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); rc.addView(zv);
                 Geoid g = Geoid.active(a);

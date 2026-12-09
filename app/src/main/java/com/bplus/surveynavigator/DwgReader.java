@@ -7,7 +7,7 @@ import java.nio.charset.StandardCharsets;
 /** Turns the native reader's text into an Importer.Result. Pure Java so it can be unit tested. */
 public final class DwgReader {
     public static final class Out { public Importer.Result r = new Importer.Result(); public int version = -1, error = 0; public int pointCount, lineCount, namedCount, skippedObjects; }
-    /** Radius (file units) inside which a TEXT/ATTRIB names a point. */
+    /** Minimum radius (file units) inside which a TEXT/ATTRIB names a point; the effective radius is Importer.nameRadius (this, or 6 x median label height when labels are taller). */
     public static final double NAME_RADIUS = 1.0;
 
     /** Entity color resolution, same rules as Importer.resolveColor: true color wins; explicit ACI (not 0 ByBlock / 256 ByLayer) next; the LAYER table (Y records) last, with a ByLayer chain landing on ACI 7 staying Auto. */
@@ -85,7 +85,7 @@ public final class DwgReader {
                         try { rgb = Long.parseLong(c[3].trim()) & 0xFFFFFF; } catch (RuntimeException e) { rgb = 0; }
                         layerColors.put(c[1], new int[]{aci, (int) rgb}); } break;
                     case "P": {
-                        Importer.Pt p = new Importer.Pt("P" + (o.r.points.size() + 1), Double.parseDouble(c[4]), Double.parseDouble(c[5]), Double.parseDouble(c[6])).hasZ(true);
+                        Importer.Pt p = new Importer.Pt(String.valueOf(o.r.points.size() + 1), Double.parseDouble(c[4]), Double.parseDouble(c[5]), Double.parseDouble(c[6])).hasZ(true);
                         p.layer = c[1]; o.r.points.add(p); break; }
                     case "L": {
                         Importer.Line l = new Importer.Line(); l.layer = c[1];
@@ -138,7 +138,7 @@ public final class DwgReader {
                 }
             } catch (RuntimeException e) { o.r.skipped++; }
         }
-        o.namedCount = matchNames(o.r, NAME_RADIUS);
+        o.namedCount = matchNames(o.r, Importer.nameRadius(o.r));   // max(1 m, 6 x median label height), approved Dec 10
         o.pointCount = o.r.points.size(); o.lineCount = o.r.lines.size();
         return o;
     }

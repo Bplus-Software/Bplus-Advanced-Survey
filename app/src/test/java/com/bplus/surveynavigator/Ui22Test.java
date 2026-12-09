@@ -119,7 +119,10 @@ public class Ui22Test {
         assertEquals(1, a.cad.selKind); assertEquals(0, a.cad.selIdx);
         assertEquals("nothing split yet", 1, s.lines.size());
         assertTrue(a.cad.pick(tap(mid.x, mid.y)));
-        assertFalse("flow ends after the split", a.cad.breakOp);
+        assertTrue("marker dropped, the flow waits for Cut here (breakfix25, Dec 10)", a.cad.breakOp && a.cad.breakSeg >= 0);
+        assertEquals("nothing split before confirm", 1, s.lines.size());
+        a.cad.applyBreakCut();
+        assertFalse("flow ends after Cut here", a.cad.breakOp);
         assertEquals("split into two", 2, s.lines.size());
         assertEquals(2, s.lines.get(0).pts.size());
         assertEquals(3, s.lines.get(1).pts.size());   // break point + the two remaining vertices
@@ -139,6 +142,8 @@ public class Ui22Test {
         Point on = px(553020, 2734000), mid = px(553050, 2734000);
         assertTrue(a.cad.pick(tap(on.x, on.y)));
         assertTrue(a.cad.pick(tap(mid.x, mid.y)));
+        assertTrue("marker dropped, still one closed ring", s.lines.get(0).closed);
+        a.cad.applyBreakCut();
         assertEquals("closed ring becomes one open polyline", 1, s.lines.size());
         assertFalse(s.lines.get(0).closed);
         assertEquals(5, s.lines.get(0).pts.size());   // 3 vertices + break point twice

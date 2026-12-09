@@ -55,7 +55,7 @@ public class CoreTest {
         assertEquals(2, r.points.size());
         r = Importer.parseCsv("P1,100.5,200.5,10\nP2,101,201\n300,400\n1 2 3\n");
         assertEquals(4, r.points.size());
-        assertEquals("P2", r.points.get(1).name); assertEquals("P3", r.points.get(2).name);
+        assertEquals("P2", r.points.get(1).name); assertEquals("3", r.points.get(2).name);   // unnamed: bare file-order number, no invented P prefix (Dec 10)
         assertEquals(10, r.points.get(0).z, 0);
         r = Importer.parseCsv("A;1;2;3\nB;4;5;6");
         assertEquals(2, r.points.size()); assertEquals(5, r.points.get(1).n, 0);
@@ -82,7 +82,7 @@ public class CoreTest {
         Importer.Result r = Importer.parseDxf(d);
         assertEquals(2, r.points.size());
         assertEquals("COL1", r.points.get(0).name); assertEquals(5.5, r.points.get(0).z, 0);
-        assertEquals("P2", r.points.get(1).name); assertEquals("PTS", r.points.get(1).layer);
+        assertEquals("2", r.points.get(1).name); assertEquals("PTS", r.points.get(1).layer);   // unnamed: bare file-order number (Dec 10)
         assertEquals(3, r.lines.size());
         boolean closed = false, old = false;
         for (Importer.Line l : r.lines) { if (l.layer.equals("BND")) { closed = l.closed && l.pts.size() == 3; } if (l.layer.equals("OLD")) old = l.pts.size() == 2; }

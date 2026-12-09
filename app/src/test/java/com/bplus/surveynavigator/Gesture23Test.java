@@ -87,7 +87,7 @@ public class Gesture23Test {
 
     @Test public void pinchReachesMaxAndMinZoom() {
         setup("street");
-        assertEquals("max zoom is the deep CAD zoom on street", 21.0, a.map.getMaxZoomLevel(), 0.001);
+        assertEquals("max zoom is the deep CAD zoom on street (22 since 1.0.26, Basem Dec 10)", 22.0, a.map.getMaxZoomLevel(), 0.001);
         long t = SystemClock.uptimeMillis();
         for (int burst = 0; burst < 6; burst++) {   // several pinch-in bursts: must keep zooming to 21, not stall early
             a.map.dispatchTouchEvent(ev(MotionEvent.ACTION_DOWN, t, 500, 900)); t += 16;
@@ -97,7 +97,7 @@ public class Gesture23Test {
             a.map.dispatchTouchEvent(ev(MotionEvent.ACTION_UP, t, 500, 900)); t += 16;
         }
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        assertEquals("pinch in reaches the full zoom", 21.0, a.map.getZoomLevelDouble(), 0.5);
+        assertEquals("pinch in reaches the full zoom", 22.0, a.map.getZoomLevelDouble(), 0.5);
         for (int burst = 0; burst < 8; burst++) {   // pinch back out
             a.map.dispatchTouchEvent(ev(MotionEvent.ACTION_DOWN, t, 320, 900)); t += 16;
             a.map.dispatchTouchEvent(pinchEv(MotionEvent.ACTION_POINTER_DOWN, t, 320, 900, 700, 900)); t += 16;
@@ -113,9 +113,9 @@ public class Gesture23Test {
         assertTrue("pan still works after zooming", Math.abs(after.getLatitude() - before.getLatitude()) + Math.abs(after.getLongitude() - before.getLongitude()) > 1e-9);
     }
 
-    @Test public void hybridAlsoZoomsTo21() {
+    @Test public void hybridAlsoZoomsTo22() {
         setup("hybrid");
-        assertEquals("max zoom is the deep CAD zoom on hybrid (regression: capped at tile source 19)", 21.0, a.map.getMaxZoomLevel(), 0.001);
+        assertEquals("max zoom is the deep CAD zoom on hybrid (regression: capped at tile source 19; 22 since 1.0.26)", 22.0, a.map.getMaxZoomLevel(), 0.001);
     }
 
     @Test public void noSnapBackWithGpsFollow() {

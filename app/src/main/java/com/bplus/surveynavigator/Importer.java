@@ -93,9 +93,9 @@ public final class Importer {
                 } else if (c.length == 3 && isNum(c[1]) && isNum(c[2])) {
                     r.points.add(new Pt(c[0], Double.parseDouble(c[1]), Double.parseDouble(c[2]), 0));
                 } else if (c.length == 2 && isNum(c[0]) && isNum(c[1])) {
-                    r.points.add(new Pt("P" + (r.points.size() + 1), Double.parseDouble(c[0]), Double.parseDouble(c[1]), 0));
+                    r.points.add(new Pt(String.valueOf(r.points.size() + 1), Double.parseDouble(c[0]), Double.parseDouble(c[1]), 0));
                 } else if (c.length >= 3 && isNum(c[0]) && isNum(c[1]) && isNum(c[2])) {
-                    r.points.add(new Pt("P" + (r.points.size() + 1), Double.parseDouble(c[0]), Double.parseDouble(c[1]), Double.parseDouble(c[2])).hasZ(true));
+                    r.points.add(new Pt(String.valueOf(r.points.size() + 1), Double.parseDouble(c[0]), Double.parseDouble(c[1]), Double.parseDouble(c[2])).hasZ(true));
                 } else if (!r.points.isEmpty()) r.skipped++;   // header lines before data are not counted
             } catch (NumberFormatException ex) { r.skipped++; }
         }
@@ -129,7 +129,7 @@ public final class Importer {
                 String[] p = toks[0].split(",");
                 if (p.length >= 2 && isNum(p[0]) && isNum(p[1])) {
                     idx++; boolean hz = p.length > 2 && isNum(p[2]);
-                    r.points.add(new Pt(name == null || name.isEmpty() ? "P" + idx : name.trim(),
+                    r.points.add(new Pt(name == null || name.isEmpty() ? String.valueOf(idx) : name.trim(),
                             Double.parseDouble(p[0]), Double.parseDouble(p[1]), hz ? Double.parseDouble(p[2]) : 0).hasZ(hz));
                 }
             }
@@ -257,7 +257,7 @@ public final class Importer {
                             }
                             poly = null; poly62 = null; poly420 = null; polyLt = null; polyWt = 0;
                             break;
-                        case "TEXT": case "MTEXT":
+                        case "TEXT": case "MTEXT": case "ATTRIB":
                             if (textStr != null && g.containsKey("10")) { int[] cc = resolveColor(g, layer, layerColors); texts.add(new Object[]{g.get("10"), g.get("20"), textStr, layer, g.getOrDefault("40", 0.0), cc[0], cc[1]}); }
                             break;
                         case "CIRCLE":
@@ -380,7 +380,7 @@ public final class Importer {
             }
         }
         int idx = 0;
-        for (Pt p : pts) { idx++; p.name = "P" + idx; r.points.add(p); }
+        for (Pt p : pts) { idx++; p.name = String.valueOf(idx); r.points.add(p); }   // numeric fallback, no invented prefix (approved Dec 10)
         for (Object[] t : texts) {
             String c = clean((String) t[2]); if (c.isEmpty()) continue;
             Txt x = new Txt(); x.e = (Double) t[0]; x.n = (Double) t[1]; x.text = c; x.layer = (String) t[3]; x.h = (Double) t[4]; x.color = (Integer) t[5]; x.colorRgb = (Integer) t[6]; r.texts.add(x);
@@ -527,10 +527,17 @@ public final class Importer {
         return named;
     }
 
-    /** 1 m (file unit) for projected files; about 1 m in degrees when the numbers look like longitude/latitude. */
+    /** max(1 m, 6 x median label height) in file units for projected files - the name label of a point can sit well off the mark (approved Dec 10); about 2 m in degrees when the numbers look like longitude/latitude. */
     public static double nameRadius(Result r) {
         double mx = 0; for (Pt p : r.points) mx = Math.max(mx, Math.max(Math.abs(p.e), Math.abs(p.n)));
-        return (!r.points.isEmpty() && mx <= 360) ? 0.00002 : 1.0;
+        if (!r.points.isEmpty() && mx <= 360) return 0.00002;
+        double base = 1.0;
+        if (!r.texts.isEmpty()) {
+            double[] h = new double[r.texts.size()]; int n = 0;
+            for (Txt t : r.texts) if (t.h > 0) h[n++] = t.h;
+            if (n > 0) { java.util.Arrays.sort(h, 0, n); base = Math.max(1.0, 6.0 * h[n / 2]); }
+        }
+        return base;
     }
 
     /** Multiplies all coordinates (and heights, text sizes) by f. Used for the feet to metres choice. */
@@ -601,7 +608,7 @@ public final class Importer {
                 else if (wi.equals("83")) { z = gsiVal(w); hz = true; }
             }
             if (Double.isNaN(e) || Double.isNaN(n)) { r.skipped++; continue; }
-            r.points.add(new Pt(name == null ? "P" + (r.points.size() + 1) : name, e, n, hz ? z : 0).hasZ(hz));
+            r.points.add(new Pt(name == null ? String.valueOf(r.points.size() + 1) : name, e, n, hz ? z : 0).hasZ(hz));
         }
         return r;
     }

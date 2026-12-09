@@ -74,7 +74,7 @@ public class R17Test {
         java.lang.reflect.Method st = MainActivity.class.getDeclaredMethod("applyStyle"); st.setAccessible(true);
         for (String k : new String[]{"street", "sat", "hybrid"}) {
             a.store.prefs.edit().putString("map", k).commit(); st.invoke(a);
-            assertEquals(k, 21.0, m.getMaxZoomLevel(), 0.001);   // deep zoom on every style (device feedback Dec 9): the tile chain approximates past the source max instead of going gray
+            assertEquals(k, 22.0, m.getMaxZoomLevel(), 0.001);   // deep zoom on every style (device feedback Dec 9): the tile chain approximates past the source max instead of going gray
         }
     }
 }
