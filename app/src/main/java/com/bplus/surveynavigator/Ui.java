@@ -26,7 +26,9 @@ public final class Ui {
         boolean sysDark = (c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         dark = t.equals("dark") || (t.equals("system") && sysDark);
         bg = dark ? 0xFF12171C : 0xFFF2F4F7;
-        card = dark ? 0xFF1B232B : 0xFFFFFFFF;
+        int pa = Math.max(40, Math.min(100, s.prefs.getInt("panelAlpha", 85)));   // panel transparency, % opaque: the map shows through cards and sheets (Basem Dec 10)
+        int bc = dark ? 0xFF1B232B : 0xFFFFFFFF;
+        card = (bc & 0xFFFFFF) | (Math.round(pa * 255 / 100f) << 24);
         text = dark ? 0xFFE8EEF3 : 0xFF1B2733;
         sub = dark ? 0xFF93A1AD : 0xFF778899;
         primary = 0xFF4C88C8;

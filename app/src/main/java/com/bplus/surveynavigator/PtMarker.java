@@ -52,9 +52,13 @@ public final class PtMarker {
         private final String shape; private final int size;
         private final Paint f = new Paint(Paint.ANTI_ALIAS_FLAG), s = new Paint(Paint.ANTI_ALIAS_FLAG), sh = new Paint(Paint.ANTI_ALIAS_FLAG);
         public Glyph(Context c, String shape, int size) { super(c); this.shape = shape; this.size = size; }
+        static float glyphScale(int viewHpx, int size) { return viewHpx == 0 ? 1f : (viewHpx * 0.31f) / radius(size); }
         @Override protected void onDraw(Canvas cv) {
             int color = "circle".equals(shape) ? 0xFF14532D : NORMAL_GREEN;
+            float k = glyphScale(getHeight(), size);   // fill the chip: map markers use raw px, a preview glyph must scale with its view (device feedback Dec 10: glyphs tiny and unclear)
+            cv.save(); cv.scale(k, k, getWidth() / 2f, getHeight() / 2f);
             PtMarker.draw(cv, f, s, sh, shape, size, getWidth() / 2f, getHeight() / 2f, color, false);
+            cv.restore();
         }
     }
 }

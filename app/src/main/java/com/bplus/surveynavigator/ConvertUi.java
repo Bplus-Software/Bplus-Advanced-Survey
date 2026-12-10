@@ -125,7 +125,7 @@ final class ConvertUi {
             TextView sys = ui.label(nameOf(toKey), 13, ui.text, true); rc.addView(sys);
             TextView val = ui.fitLine(resultText(), 16, ui.text, true); val.setTextDirection(View.TEXT_DIRECTION_LTR); val.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); rc.addView(val);
             if (hasZ) {
-                TextView zv = ui.label("Z " + Geoid.fmt2(resZ) + t(" m above sea level", " م فوق سطح البحر"), 15, 0xFF2F9E44, true); zv.setTextDirection(View.TEXT_DIRECTION_LTR); zv.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); rc.addView(zv);
+                TextView zv = ui.label("Z:" + Geoid.fmt2(resZ) + t(" m above sea level", " م فوق سطح البحر"), 15, 0xFF2F9E44, true); zv.setTextDirection(View.TEXT_DIRECTION_LTR); zv.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); rc.addView(zv);
                 Geoid g = Geoid.active(a);
                 rc.addView(ui.label(t("Height converted with geoid ", "المنسوب محوّل بجيود ") + g.label(ui) + " · " + g.accuracy(ui) + t(", not for precise leveling", "، ليس للميزانية الدقيقة"), 11, ui.sub, false));
             }
@@ -156,7 +156,7 @@ final class ConvertUi {
 
     private String resultText() {
         if (toGeo()) return f6(resN) + ",  " + f6(resE) + "  " + t("(lat, lon)", "(عرض، طول)");
-        return "E " + f3(resE) + "   N " + f3(resN);
+        return "E:" + f3(resE) + "   N:" + f3(resN);   // colon after the letter (Basem, Dec 10)
     }
 
     private void pickSystem(boolean isFrom) {

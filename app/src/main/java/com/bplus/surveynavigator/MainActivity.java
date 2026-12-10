@@ -57,8 +57,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     int workItems = 0;   // how many things workBounds() found (points + shape vertices + texts)
     // map
     MapView map; private MapOverlay mapOverlay; private TilesOverlay labelOverlay;
-    private View mapNormalTop, mapNormalFabs, selCard, mapGuideTop, mapGuideBottom, emptyCard;
-    private TextView selTitle, selSub, mapDistChip, mapGuideInfo, mapGuideTitle;
+    private View mapNormalTop, mapNormalFabs, mapGuideTop, mapGuideBottom, emptyCard; View selCard;   // selCard package-visible for tests
+    private TextView selTitle, mapDistChip, mapGuideInfo, mapGuideTitle; LinearLayout selSub;   // selSub package-visible for tests
     LinearLayout styleSeg;
     private boolean fitted = false;
     int selected = -1; private Location loc; private float heading = 0; private boolean hasHeading = false;
@@ -142,6 +142,28 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         r.addView(ch);
         r.setOnClickListener(l); return r;
     }
+    /** Panel transparency slider (Basem Dec 10): 40-100% opaque in steps of 5, live percent; applies to every card, panel and sheet. */
+    private LinearLayout alphaRow() {
+        LinearLayout col = ui.vbox(); col.setPadding(0, ui.dp(10), 0, ui.dp(6));
+        LinearLayout top = ui.hbox();
+        top.addView(icon("eye", 22, ui.primary));
+        TextView lab = ui.label(ui.t("Panel transparency", "شفافية القوائم"), 15, ui.text, false);
+        top.addView(lab, new LinearLayout.LayoutParams(0, -2, 1f));
+        ((LinearLayout.LayoutParams) lab.getLayoutParams()).setMarginStart(ui.dp(14));
+        final TextView val = ui.label("", 13, ui.sub, false); top.addView(val);
+        col.addView(top);
+        final int cur = Math.max(40, Math.min(100, store.prefs.getInt("panelAlpha", 85)));
+        val.setText(cur + "%");
+        android.widget.SeekBar sb = new android.widget.SeekBar(this); sb.setMax(12); sb.setProgress((cur - 40) / 5);
+        sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar s2, int pr, boolean fromUser) { val.setText((40 + pr * 5) + "%"); }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar s2) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar s2) { store.prefs.edit().putInt("panelAlpha", 40 + s2.getProgress() * 5).apply(); recreate(); }
+        });
+        col.addView(sb, new LinearLayout.LayoutParams(-1, -2));
+        return col;
+    }
+
     private View title(String s, View right) {
         LinearLayout r = ui.hbox(); r.setPadding(ui.dp(16), ui.dp(30), ui.dp(16), ui.dp(8));
         r.addView(ui.label(s, 20, ui.text, true), new LinearLayout.LayoutParams(0, -2, 1f));
@@ -389,7 +411,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         f.post(() -> applyRailPos(f, fabs));
         // selected card
         LinearLayout sc = ui.hbox(); sc.setBackground(ui.round(ui.card, 16)); sc.setElevation(ui.dp(4)); sc.setPadding(ui.dp(16), ui.dp(12), ui.dp(12), ui.dp(12));
-        LinearLayout col = ui.vbox(); selTitle = ui.label("", 17, ui.text, true); selSub = ui.label("", 12, ui.sub, false); col.addView(selTitle); col.addView(selSub);
+        LinearLayout col = ui.vbox();
+        LinearLayout trow = ui.hbox(); selTitle = ui.label("", 17, ui.text, true); trow.addView(selTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+        FrameLayout xb = new FrameLayout(this); xb.setBackground(ui.round(ui.chip, 10));
+        xb.addView(icon("x", 14, ui.sub), new FrameLayout.LayoutParams(ui.dp(14), ui.dp(14), Gravity.CENTER));
+        xb.setContentDescription(ui.t("Close", "إغلاق")); xb.setOnClickListener(v -> deselectPoint());   // every panel dismisses with an X (Basem Dec 10)
+        trow.addView(xb, new LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)));
+        col.addView(trow); selSub = ui.vbox(); col.addView(selSub);
         sc.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
         Button pdel = ui.button(ui.t("Delete", "حذف"), false); pdel.setTextColor(0xFFD64545);   // a single selected point gets Delete too (device feedback Dec 9)
         pdel.setOnClickListener(v -> { int k = selected; if (k < 0 || k >= store.points.size()) return; Store.SPoint p = store.points.get(k);
@@ -584,12 +612,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (guiding || (cad != null && (cad.drawing() || cad.selKind != 0)) || selected < 0 || selected >= store.points.size()) { selCard.setVisibility(View.GONE); return; }
         Store.SPoint p = store.points.get(selected);
         selTitle.setText(p.name);
-        String s = fmtCoord(p).replaceAll("\\s+Z .*$", "");
-        if (p.hasZ) s += "\nZ " + String.format(Locale.US, "%.2f", p.z);
-        if (p.code != null && !p.code.isEmpty()) s += "\n" + ui.t("Code: ", "الكود: ") + p.code;
+        selSub.removeAllViews();   // each readout is its own shrink-to-fit line: coordinates never wrap mid-value (device screenshot Dec 10)
+        String co = fmtCoord(p); if (!p.hasZ) co = co.replaceAll("\\s+Z:.*$", "");
+        selSub.addView(ui.fitLine(co, 12, ui.sub));
+        if (p.code != null && !p.code.isEmpty()) selSub.addView(ui.fitLine(ui.t("Code: ", "الكود: ") + p.code, 12, ui.sub));
         double[] d = distTo(p);
-        if (d != null) s += "\n" + ui.t("Distance ", "المسافة ") + fmtDist(d[0]) + " · " + ui.t("bearing ", "اتجاه ") + String.format(Locale.US, "%.0f°", d[1]);
-        selSub.setText(s); selCard.setVisibility(View.VISIBLE);
+        if (d != null) selSub.addView(ui.fitLine(ui.t("Distance ", "المسافة ") + fmtDist(d[0]) + " · " + ui.t("bearing ", "اتجاه ") + String.format(Locale.US, "%.0f°", d[1]), 12, ui.sub));
+        selCard.setVisibility(View.VISIBLE);
     }
 
         private static final String ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/";
@@ -700,7 +729,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private String fmtCoord(Store.SPoint p) {
         Crs c = Crs.fromKey(p.crs);
         if (c.geographic) return dmsFmt() ? dms(p.n, 'N', 'S') + "  " + dms(p.e, 'E', 'W') : String.format(Locale.US, "lat %.7f  lon %.7f", p.n, p.e);
-        return String.format(Locale.US, "E %1$." + (prec() + 2) + "f  N %2$." + (prec() + 2) + "f  Z %3$.2f", p.e, p.n, p.z);
+        return String.format(Locale.US, "E:%1$." + (prec() + 2) + "f  N:%2$." + (prec() + 2) + "f  Z:%3$.2f", p.e, p.n, p.z);   // colon after the letter (Basem, Dec 10)
     }
 
     String fmtDist(double m) { return m >= 1000 ? String.format(Locale.US, "%.2f ", m / 1000) + ui.t("km", "كم") : String.format(Locale.US, "%1$." + prec() + "f ", m) + ui.t("m", "م"); }
@@ -1062,7 +1091,12 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 if (d < bd) { bd = d; best = i; }
             }
             if (best >= 0) { select(best); return true; }
-            return cad != null && cad.pick(e);
+            if (cad != null) {
+                boolean hp = cad.pick(e);
+                if (cad.selKind == 0 && cad.selTotal() == 0 && selected >= 0) deselectPoint();   // a tap on empty map dismisses the point card too (Basem Dec 10)
+                return hp;
+            }
+            return false;
         }
     }
 
@@ -2490,6 +2524,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         c.addView(ui.divider());
         c.addView(settingRow("moon", ui.t("Theme", "المظهر"), themeName(), v -> optionSheet(ui.t("Theme", "المظهر"), new String[]{"system", "light", "dark"}, new String[]{ui.t("System", "النظام"), ui.t("Light", "فاتح"), ui.t("Dark", "داكن")}, store.theme(), x -> { store.prefs.edit().putString("theme", x).apply(); recreate(); })));
         c.addView(ui.divider());
+        c.addView(alphaRow());
+        c.addView(ui.divider());
         c.addView(settingRow("globe", ui.t("Coordinate system", "نظام الإحداثيات"), crsLabel(), v -> crsSheet(ui.t("Coordinate system", "نظام الإحداثيات"), store.crsKey(), cc -> { store.setCrs(cc.key); recreate(); })));
         c.addView(ui.divider());
         { int ci = java.util.Arrays.asList(CrsCatalog.COUNTRY_CODES).indexOf(country());
@@ -2554,7 +2590,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         crow.addView(colorSwatch(null, autoCol, v -> { store.prefs.edit().putBoolean("ptColorAuto", true).apply(); recreate(); }));
         final int[] swCols = {PtMarker.NORMAL_GREEN, 0xFF14532D, 0xFF3B82F6, 0xFFE8590C, 0xFFE03131, 0xFFF59F00, 0xFF9C36B5, 0xFFFFFFFF};
         for (int ci = 0; ci < swCols.length; ci++) { final int sc = swCols[ci]; crow.addView(colorSwatch(sc, !autoCol && curCol == sc, v -> { store.prefs.edit().putBoolean("ptColorAuto", false).putInt("ptColor", sc).apply(); recreate(); })); }
-        pm.addView(crow, ui.lp(-1, -2, 0, 2, 0, 2));   // picking a color recolors every marker shape; no preview strip (Basem 1:29am)
+        android.widget.HorizontalScrollView cscroll = new android.widget.HorizontalScrollView(this); cscroll.setHorizontalScrollBarEnabled(false); cscroll.addView(crow);   // never clipped at the right edge (device screenshot Dec 10)
+        pm.addView(cscroll, ui.lp(-1, -2, 0, 2, 0, 2));   // picking a color recolors every marker shape; no preview strip (Basem 1:29am)
         // Map labels card: which parts a point label shows + layout (approved mockup, Dec 8)
         LinearLayout cl = ui.cardBox(); col.addView(cl);
         cl.addView(ui.label(ui.t("Map labels", "تسميات النقاط على الخريطة"), 13, ui.sub, true), ui.lp(-2, -2, 0, 4, 0, 4));

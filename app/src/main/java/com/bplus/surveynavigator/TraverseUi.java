@@ -83,7 +83,7 @@ final class TraverseUi {
 
         if (inputMode == 0) {
             addRow(body, ui.label(t("Start point (known)", "نقطة البداية (معلومة)"), 11, ui.sub, false));
-            addRow(body, pickRow(startName + "   E " + f3(startE) + " N " + f3(startN), v -> pickPoint(0, null)));
+            addRow(body, pickRow(startName + "   E:" + f3(startE) + " N:" + f3(startN), v -> pickPoint(0, null)));
             addRow(body, ui.label(t("Start azimuth", "اتجاه البداية"), 11, ui.sub, false));
             addRow(body, pickRow(Traverse.fmtAz(startAz), v -> azDialog(0, null)));
             addRow(body, ui.label(t("Walking direction", "اتجاه المشي"), 11, ui.sub, false));
@@ -94,7 +94,7 @@ final class TraverseUi {
             addRow(body, ui.label(t("Angles are read to the right of this direction.", "الزوايا تُقرأ على يمين هذا الاتجاه."), 11, ui.sub, false));
             if (type == 1) {
                 addRow(body, ui.label(t("End point (known)", "نقطة النهاية (معلومة)"), 11, ui.sub, false));
-                addRow(body, pickRow(endName + "   E " + f3(endE) + " N " + f3(endN), v -> pickPoint(1, null)));
+                addRow(body, pickRow(endName + "   E:" + f3(endE) + " N:" + f3(endN), v -> pickPoint(1, null)));
                 addRow(body, ui.label(t("Closing azimuth", "اتجاه القفل"), 11, ui.sub, false));
                 addRow(body, pickRow(Traverse.fmtAz(endAz), v -> azDialog(1, null)));
             }
@@ -122,7 +122,7 @@ final class TraverseUi {
             for (int i = 0; i < picked.size(); i++) {
                 Store.SPoint p = picked.get(i);
                 LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(8), 0, ui.dp(8));
-                r.addView(cell((i + 1) + ". " + p.name, 1.4f)); r.addView(cell("E " + f3(p.e), 1f)); r.addView(cell("N " + f3(p.n), 1f));
+                r.addView(cell((i + 1) + ". " + p.name, 1.4f)); r.addView(cell("E:" + f3(p.e), 1f)); r.addView(cell("N:" + f3(p.n), 1f));
                 final int k = i; r.setOnClickListener(v -> { picked.remove(k); redraw.run(); });
                 tbl.addView(r);
             }
