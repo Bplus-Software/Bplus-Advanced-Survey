@@ -79,6 +79,7 @@ public class SelCountTest {
         s.lines.add(poly3(553000, 2734000));
         Store.SPoint p = new Store.SPoint(); p.name = "P1"; p.crs = s.crsKey(); p.e = 553100; p.n = 2734100; s.points.add(p);
         Store.SText tx = new Store.SText(); tx.crs = s.crsKey(); tx.layer = "TEXT"; tx.text = "Plot 7"; tx.e = 553110; tx.n = 2734110; tx.h = 2; s.texts.add(tx);
+        Store.SBlk b1 = new Store.SBlk("B1"); Store.SLine m1 = new Store.SLine(); m1.crs = s.crsKey(); m1.layer = "0"; m1.kind = ""; m1.pts.add(new double[]{0, 0}); m1.pts.add(new double[]{1, 0}); b1.members.add(m1); s.blocks.add(b1);   // a def on a visible layer: the insert is selectable under the hidden-layer guard (Dec 10)
         Store.SIns ins = new Store.SIns(); ins.name = "B1"; ins.crs = s.crsKey(); ins.e = 553120; ins.n = 2734120; s.inserts.add(ins);
         Point p0 = px(553095, 2734130), p1 = px(553125, 2734095);   // box around the point+text+insert only: 3 members
         a.cad.applyBoxSelect(Math.min(p0.x, p1.x), Math.min(p0.y, p1.y), Math.max(p0.x, p1.x), Math.max(p0.y, p1.y), true, a.map);

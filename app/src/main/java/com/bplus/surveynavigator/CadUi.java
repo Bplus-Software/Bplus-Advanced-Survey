@@ -110,10 +110,10 @@ final class CadUi {
         uniformCaptions(bar);
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-1, ui.dp(62), Gravity.BOTTOM); bp.setMargins(ui.dp(10), 0, ui.dp(10), ui.dp(8));
         f.addView(bar, bp);
-        zoomBaseMargin = bp.height + bp.bottomMargin + ui.dp(8);   // lift the map library's own +/- zoom controls above the tools bar (device feedback Dec 10: they sat hidden under it)
+        zoomBaseMargin = bp.height + bp.bottomMargin + ui.dp(8);   // floor above the tools bar for the app-styled zoom column and for raised sheets (device feedback Dec 10)
         map.post(() -> updateZoomMargin());
         card = ui.vbox(); card.setBackground(ui.round(ui.card, 18)); card.setElevation(ui.dp(5)); card.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12)); card.setVisibility(View.GONE);
-        FrameLayout cw = new FrameLayout(a); cw.setClipChildren(false);
+        FrameLayout cw = new FrameLayout(a); cw.setClipChildren(false); cardWrap = cw;
         cw.addView(card, new FrameLayout.LayoutParams(-1, -2));
         cardX = new FrameLayout(a); cardX.setBackground(ui.round(ui.chip, 13)); cardX.setElevation(ui.dp(6));
         cardX.addView(a.icon("x", 14, ui.sub), new FrameLayout.LayoutParams(ui.dp(14), ui.dp(14), Gravity.CENTER));
@@ -123,7 +123,7 @@ final class CadUi {
         cw.addView(cardX, xp);
         FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM); cp.setMargins(ui.dp(10), 0, ui.dp(10), ui.dp(78));
         f.addView(cw, cp);
-        cw.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> updateZoomMargin());   // any card open/close/resize re-lifts the +/- above whatever is showing
+        cw.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> { clampCardMargins(); updateZoomMargin(); });   // any card open/close/resize re-lifts the +/- and re-clamps the panel to the rail
         // undo / redo
         LinearLayout ur = ui.vbox();
         undoB = a.fab("undo", false, 40, v -> { if (store.undo()) { clearSel(); a.deselectPoint(); changed(); } });
@@ -133,7 +133,7 @@ final class CadUi {
         f.addView(ur, up); undoRedoBox = ur;
         refreshBar(); updateUndo();
     }
-    private View undoRedoBox;
+    private View undoRedoBox; FrameLayout cardWrap;
 
     void reorder() { map.getOverlays().remove(overlay); map.getOverlays().add(overlay); }
 
@@ -160,7 +160,7 @@ final class CadUi {
             int n = 0; for (int i = 0; i < row.getChildCount(); i++) if (captionOf(row.getChildAt(i)) != null) n++; if (n == 0) return;   // divider and spacer views are not cells (grid panels Dec 10)
             int cw = row.getWidth() / n; if (cw <= 0) return;   // not laid out yet (rows inside sheets/dialogs): the layout listener below re-arms us (device regression Dec 10)
             android.util.DisplayMetrics dm = a.getResources().getDisplayMetrics();
-            float floor = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 7, dm);
+            float floor = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 10, dm);   // never below readable: a row that cannot fit splits instead (Basem, Dec 10)
             float size = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 11, dm);
             for (int i = 0; i < row.getChildCount(); i++) {
                 TextView tv = captionOf(row.getChildAt(i)); if (tv == null) continue;
@@ -490,17 +490,37 @@ final class CadUi {
     }
     int zoomBaseMargin;   // bar height + margins: the +/- floor when no card is open
 
-    void updateZoomMargin() {   // the +/- must clear the taller of (tools bar, open card) - device feedback Dec 10
-        if (map == null) return;
+    void updateZoomMargin() {   // the app-styled +/- clear the taller of (tools bar, open card); the side follows the rail (Basem Dec 10: on the left, magnifier shaped)
+        if (map == null || a.mapZoomCol == null) return;
         map.post(() -> {
             int bottom = zoomBaseMargin;
             if (card != null && card.getVisibility() == View.VISIBLE && card.getHeight() > 0)
                 bottom = ui.dp(78) + card.getHeight() + ui.dp(8);   // card wrapper's bottom margin + card height + gap
-            map.getZoomController().getDisplay().setAdditionalPixelMargins(0, 0, 0, bottom);
+            FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) a.mapZoomCol.getLayoutParams();
+            p.bottomMargin = bottom;
+            int mw = map.getWidth();
+            if (mw > 0) {
+                float rl = a.railLeftPx();
+                p.gravity = Gravity.BOTTOM | (rl >= 0 && rl + ui.dp(23) < mw / 2f ? Gravity.END : Gravity.START);   // rail dragged to the left half: the zoom column moves right
+            }
+            a.mapZoomCol.setLayoutParams(p);
         });
     }
+    /** Every bottom panel stops before the button rail (his red-line markup, Dec 10): margin from the rail's LIVE edge, mirrored when the rail sits left. */
+    void clampCardMargins() {
+        if (cardWrap == null || rootF == null) return;
+        int sw = rootF.getWidth(); if (sw <= 0) return;
+        float rl = a.railLeftPx(), rrp = a.railRightPx();
+        FrameLayout.LayoutParams cp = (FrameLayout.LayoutParams) cardWrap.getLayoutParams();
+        int mL = ui.dp(10), mR = ui.dp(10);
+        if (rl >= 0 && rl + ui.dp(23) >= sw / 2f) mR = Math.max(mR, sw - (int) rl + ui.dp(8));   // rail on the right
+        else if (rl >= 0 && rrp > 0) mL = Math.max(mL, (int) rrp + ui.dp(8));                    // rail on the left
+        else mR = ui.dp(58) + ui.dp(8);   // rail not laid out yet: it defaults to the right side
+        if (cp.leftMargin != mL || cp.rightMargin != mR) { cp.setMargins(mL, 0, mR, ui.dp(78)); cardWrap.setLayoutParams(cp); }
+    }
 
-    void refreshCard() { refreshCardBody(); if (cardX != null && card != null) cardX.setVisibility(card.getVisibility()); }
+    void refreshCard() { refreshCardBody(); if (card != null && card.getVisibility() == View.VISIBLE) a.dismissSheet();   // one panel at a time: an opening card closes any sheet (Basem, Dec 10)
+        if (cardX != null && card != null) cardX.setVisibility(card.getVisibility()); }
     private void refreshCardBody() {
         if (card == null) return;
         card.removeAllViews();
@@ -817,13 +837,16 @@ final class CadUi {
         content.setBackground(ui.round(ui.card, 14));
         wrap.addView(content);
         CaretView caret = new CaretView(a);
-        wrap.addView(caret, new LinearLayout.LayoutParams(-1, ui.dp(12)));
+        Object gw = content.getTag();   // the grid's own width: the caret never stretches the panel (root cause of the full-bleed background, Dec 10)
+        wrap.addView(caret, new LinearLayout.LayoutParams(gw instanceof Integer ? (Integer) gw : -2, ui.dp(12)));
         int sw = rootF.getWidth() > 0 ? rootF.getWidth() : a.getResources().getDisplayMetrics().widthPixels;
         wrap.measure(View.MeasureSpec.makeMeasureSpec(sw, View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         int ww = wrap.getMeasuredWidth(), wh = wrap.getMeasuredHeight();
         int[] loc = new int[2]; anchorBtn.getLocationInWindow(loc);
         int cx = loc[0] + anchorBtn.getWidth() / 2;
-        int left = Math.max(ui.dp(12), Math.min(cx - ww / 2, sw - ww - ui.dp(12)));   // floating panel: never edge-to-edge (device markup Dec 10)
+        float rl = a.railLeftPx();
+        int rightEdge = rl >= 0 && rl + ui.dp(23) >= sw / 2f ? (int) rl - ui.dp(8) : sw - ui.dp(12);   // stop before the rail's live edge
+        int left = Math.max(ui.dp(12), Math.min(cx - ww / 2, rightEdge - ww));   // floating panel: never edge-to-edge, never under the rail (device markup Dec 10)
         caret.setCenterX(cx - left);
         toolPopup = new android.widget.PopupWindow(wrap, ww, wh, true);
         toolPopup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -862,14 +885,19 @@ final class CadUi {
     LinearLayout toolGrid(String[][] it, ToolPick cb) {
         final int COLS = 5;
         int div = ui.dark ? 0x59FFFFFF : ui.line;   // hairline that stays visible over satellite through the translucent panel (device feedback Dec 10: الشبكه مش ظاهره)
-        int cellW = Math.min(ui.dp(56), (a.getResources().getDisplayMetrics().widthPixels - ui.dp(28)) / COLS);   // cells shrink so the panel floats with margins on narrow phones
+        int sw = a.getResources().getDisplayMetrics().widthPixels;
+        float rl = a.railLeftPx();
+        int rightEdge = rl >= 0 && rl + ui.dp(23) >= sw / 2f ? (int) rl - ui.dp(8) : sw - ui.dp(66);   // stop before the rail's live edge (his red lines, Dec 10); 58dp rail + 8dp gap otherwise
+        int cols = Math.min(COLS, it.length);
+        int cellW = Math.min(ui.dp(56), (rightEdge - ui.dp(12) - ui.dp(4) - (cols - 1) * ui.dp(1)) / cols);   // cells shrink so the panel floats between the margin and the rail
+        int gridW = cols * cellW + (cols - 1) * ui.dp(1) + ui.dp(4);   // the panel's exact content width: never full-bleed (device markup Dec 10)
         LinearLayout grid = ui.vbox();
         int rows = (it.length + COLS - 1) / COLS;
         for (int r = 0; r < rows; r++) {
-            if (r > 0) { View hd = new View(a); hd.setBackgroundColor(div); grid.addView(hd, new LinearLayout.LayoutParams(-1, ui.dp(1))); }
+            if (r > 0) { View hd = new View(a); hd.setBackgroundColor(div); grid.addView(hd, new LinearLayout.LayoutParams(gridW, ui.dp(1))); }   // explicit width: MATCH_PARENT dividers stretched the panel edge-to-edge (root cause, Dec 10)
             LinearLayout row = ui.hbox(); row.setGravity(Gravity.CENTER); row.setPadding(ui.dp(2), ui.dp(1), ui.dp(2), ui.dp(1));
             row.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
-            int n = Math.min(COLS, it.length - r * COLS);
+            int n = Math.min(cols, it.length - r * COLS);
             for (int c = 0; c < n; c++) {   // no blank padding cells: the panel hugs its real tools (Basem, Dec 10: شيل الزيادات)
                 if (c > 0) { View vd = new View(a); vd.setBackgroundColor(div); row.addView(vd, new LinearLayout.LayoutParams(ui.dp(1), ui.dp(40))); }
                 int i = r * COLS + c;
@@ -883,6 +911,7 @@ final class CadUi {
             grid.addView(row);
             uniformCaptions(row);
         }
+        grid.setTag(gridW);
         return grid;
     }
 
@@ -1088,17 +1117,25 @@ final class CadUi {
         Store.SLine l = store.lines.get(selIdx); Projection pr = mv.getProjection(); Point p0 = new Point(), p1 = new Point(), pv = new Point();
         int n = l.pts.size(), segs = l.closed ? n : n - 1;
         int bk = -1; double bt = 0, bd = Double.MAX_VALUE;
+        int keepSeg = breakSeg, keepV = breakVAt; double keepT = 0, keepD = -1;   // hysteresis: stay on the current strand / caught vertex while the finger is near - no teleport on folded lines (device video Dec 10)
         for (int k = 0; k < segs; k++) {
             double[] A = ll(l, k), B = ll(l, (k + 1) % n); pr.toPixels(new GeoPoint(A[0], A[1]), p0); pr.toPixels(new GeoPoint(B[0], B[1]), p1);
             double dx = p1.x - p0.x, dy = p1.y - p0.y, len2 = dx * dx + dy * dy; if (len2 < 1e-6) continue;
             double tt = ((x - p0.x) * dx + (y - p0.y) * dy) / len2; tt = Math.max(0, Math.min(1, tt));
             double d = Math.hypot(x - (p0.x + tt * dx), y - (p0.y + tt * dy));
             if (d < bd) { bd = d; bk = k; bt = tt; }
+            if (k == keepSeg) { keepT = tt; keepD = d; }
         }
         if (bk < 0) return;
+        if (keepD >= 0 && bk != keepSeg && keepD <= bd * 1.5) { bk = keepSeg; bt = keepT; }   // switch only when clearly closer: a fixed margin would glue the marker on strands closer than the snap radius
         breakSeg = bk; breakT = bt; breakVAt = -1; breakEN = null;
-        int snapV = -1; double svd = snapTolPx;
-        for (int j = 0; j < n; j++) { double[] q = ll(l, j); pr.toPixels(new GeoPoint(q[0], q[1]), pv); double d = Math.hypot(x - pv.x, y - pv.y); if (d < svd) { svd = d; snapV = j; } }
+        int snapV = -1;
+        if (keepV >= 0 && keepV < n) {   // keep the caught vertex while the finger stays inside its radius
+            double[] q0 = ll(l, keepV); pr.toPixels(new GeoPoint(q0[0], q0[1]), pv);
+            if (Math.hypot(x - pv.x, y - pv.y) <= snapTolPx) snapV = keepV;
+        }
+        if (snapV < 0) { double svd = snapTolPx;
+            for (int j = 0; j < n; j++) { double[] q = ll(l, j); pr.toPixels(new GeoPoint(q[0], q[1]), pv); double d = Math.hypot(x - pv.x, y - pv.y); if (d < svd) { svd = d; snapV = j; } } }
         if (snapV >= 0) breakVAt = snapV;
         else {
             double[] A = ll(l, bk), B = ll(l, (bk + 1) % n); pr.toPixels(new GeoPoint(A[0], A[1]), p0); pr.toPixels(new GeoPoint(B[0], B[1]), p1);
@@ -1641,7 +1678,8 @@ final class CadUi {
             if (p0.x >= x0 && p0.x <= x1 && p0.y >= y0 && p0.y <= y1) selTxts.add(i);
         }
         for (int i = 0; i < store.inserts.size(); i++) {
-            Store.SIns s = store.inserts.get(i); double[] q = Crs.fromKey(s.crs).toLatLon(s.e, s.n); pr.toPixels(new GeoPoint(q[0], q[1]), p0);
+            Store.SIns s = store.inserts.get(i); if (!insVisible(s)) continue;   // hidden-layer guard (approved Dec 10)
+            double[] q = Crs.fromKey(s.crs).toLatLon(s.e, s.n); pr.toPixels(new GeoPoint(q[0], q[1]), p0);
             if (p0.x >= x0 && p0.x <= x1 && p0.y >= y0 && p0.y <= y1) selIns.add(i);
         }
         int total = selTotal();
@@ -1671,9 +1709,10 @@ final class CadUi {
     }
 
     /** One icon cell with a tiny caption (approved Dec 9): every panel action is an icon that shows its function. */
-    private LinearLayout iconCell(String ic, View custom, String caption, int color, boolean enabled, View.OnClickListener cb) {
+    private LinearLayout iconCell(String ic, View custom, String caption, int color, boolean enabled, View.OnClickListener cb) { return iconCell(ic, custom, caption, color, enabled, cb, 22); }
+    private LinearLayout iconCell(String ic, View custom, String caption, int color, boolean enabled, View.OnClickListener cb, int iconDp) {
         LinearLayout cell = ui.vbox(); cell.setGravity(Gravity.CENTER); cell.setPadding(ui.dp(2), ui.dp(4), ui.dp(2), ui.dp(4)); cell.setContentDescription(caption);
-        cell.addView(custom != null ? custom : a.icon(ic, 22, enabled ? color : ui.sub), new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)));   // one slot size for every cell (device feedback Dec 9)
+        cell.addView(custom != null ? custom : a.icon(ic, iconDp, enabled ? color : ui.sub), new LinearLayout.LayoutParams(ui.dp(iconDp), ui.dp(iconDp)));   // one slot size for every cell (device feedback Dec 9)
         TextView tv = capLabel(caption, color == 0xFFD64545 ? 0xFFD64545 : ui.text); cell.addView(tv, new LinearLayout.LayoutParams(-1, -2));
         if (enabled) cell.setOnClickListener(cb); else cell.setAlpha(0.45f);
         return cell;
@@ -1949,6 +1988,20 @@ final class CadUi {
     private final android.graphics.Paint tpick = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
     /** Screen bbox of a placed block instance, same transform as drawIns (scale, then CCW rotation about the insert point).
         Top-level members only; the insert point itself always counts. Null when the definition is missing. */
+    /** A block instance is selectable only while some part of it is actually drawn (hidden-layer guard, his "ضيفها" Dec 10):
+        the def must exist and at least one member or nested instance must sit on a non-hidden layer. Mirrors drawIns. */
+    boolean insVisible(Store.SIns ins) { return insVisible(ins, 0, new java.util.HashSet<String>()); }
+    private boolean insVisible(Store.SIns ins, int depth, java.util.Set<String> guard) {
+        if (ins == null || ins.name == null || depth > 8 || !guard.add(ins.name)) return false;
+        try {
+            Store.SBlk bk = store.blockDef(ins.name);
+            if (bk == null) return false;   // a def-less insert draws nothing: not selectable
+            for (Store.SLine ml : bk.members) if (!store.hidden.contains(ml.layer == null ? "" : ml.layer)) return true;   // any visible member keeps the whole block selectable
+            for (Store.SIns ni : bk.inserts) if (insVisible(ni, depth + 1, guard)) return true;
+            return false;
+        } finally { guard.remove(ins.name); }
+    }
+
     float[] insScreenBounds(Store.SIns ins, Projection pr) {
         Store.SBlk bk = store.blockDef(ins.name); if (bk == null) return null;
         Crs ic = ins.crs == null || ins.crs.isEmpty() ? Crs.fromKey(bk.members.isEmpty() ? "GEO" : bk.members.get(0).crs) : Crs.fromKey(ins.crs);
@@ -2063,6 +2116,7 @@ final class CadUi {
             double d = Math.hypot(tdx, tdy); if (d < best) { best = d; bk = 2; bi = i; }
         }
         for (int i = 0; i < store.inserts.size(); i++) {   // a tapped block selects too (Basem, Dec 10: الضغط على البلوكات)
+            if (!insVisible(store.inserts.get(i))) continue;   // hidden-layer guard (approved Dec 10)
             float[] bb = insScreenBounds(store.inserts.get(i), pr); if (bb == null) continue;
             float m = ui.dp(6);
             float bdx = Math.max(0, Math.max(bb[0] - m - e.getX(), e.getX() - bb[2] - m)), bdy = Math.max(0, Math.max(bb[1] - m - e.getY(), e.getY() - bb[3] - m));
@@ -2638,24 +2692,28 @@ final class CadUi {
         b.addView(ui.label(sub, 13, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 8));
         final Dialog[] h = new Dialog[1];
         final boolean hid = store.hidden.contains(key);
-        LinearLayout strip = ui.hbox();
+        LinearLayout strip = ui.hbox();   // two rows of big readable cells: captions stay full-size on one line (Basem, Dec 10: larger options, no mid-word breaks)
         strip.addView(iconCell("eye", null, hid ? ui.t("Show", "إظهار") : ui.t("Hide", "إخفاء"), ui.primary, true, v -> {
-            if (hid) store.hidden.remove(key); else store.hidden.add(key); store.saveView(); changedLayers(); h[0].dismiss(); layerOpsSheet(name, key, expand); }), new LinearLayout.LayoutParams(0, -2, 1f));
-        strip.addView(iconCell("drop", null, ui.t("Color", "اللون"), ui.primary, true, v -> { h[0].dismiss(); layerOpsSheet(name, key, expand == 1 ? 0 : 1); }), new LinearLayout.LayoutParams(0, -2, 1f));
-        strip.addView(iconCell("dash", null, ui.t("Linetype", "نوع الخط"), ui.primary, true, v -> { h[0].dismiss(); layerOpsSheet(name, key, expand == 2 ? 0 : 2); }), new LinearLayout.LayoutParams(0, -2, 1f));
-        strip.addView(iconCell("wt", null, ui.t("Lineweight", "السماكة"), ui.primary, true, v -> { h[0].dismiss(); layerOpsSheet(name, key, expand == 3 ? 0 : 3); }), new LinearLayout.LayoutParams(0, -2, 1f));
-        strip.addView(iconCell("fit", null, ui.t("Zoom", "تقريب"), ui.primary, true, v -> { h[0].dismiss(); zoomLayer(key, name); }), new LinearLayout.LayoutParams(0, -2, 1f));
-        strip.addView(iconCell("edit", null, ui.t("Rename", "إعادة تسمية"), ui.primary, true, v -> {
+            if (hid) store.hidden.remove(key); else store.hidden.add(key); store.saveView(); changedLayers(); h[0].dismiss(); layerOpsSheet(name, key, expand); }, 26), new LinearLayout.LayoutParams(0, -2, 1f));
+        strip.addView(iconCell("drop", null, ui.t("Color", "اللون"), ui.primary, true, v -> { h[0].dismiss(); layerOpsSheet(name, key, expand == 1 ? 0 : 1); }, 26), new LinearLayout.LayoutParams(0, -2, 1f));
+        strip.addView(iconCell("dash", null, ui.t("Linetype", "نوع الخط"), ui.primary, true, v -> { h[0].dismiss(); layerOpsSheet(name, key, expand == 2 ? 0 : 2); }, 26), new LinearLayout.LayoutParams(0, -2, 1f));
+        strip.addView(iconCell("wt", null, ui.t("Lineweight", "السماكة"), ui.primary, true, v -> { h[0].dismiss(); layerOpsSheet(name, key, expand == 3 ? 0 : 3); }, 26), new LinearLayout.LayoutParams(0, -2, 1f));
+        uniformCaptions(strip);
+        b.addView(strip, ui.lp(-1, -2, 0, 0, 0, 2));
+        View ldiv = new View(a); ldiv.setBackgroundColor(ui.dark ? 0x59FFFFFF : ui.line); b.addView(ldiv, new LinearLayout.LayoutParams(-1, ui.dp(1)));
+        LinearLayout strip2 = ui.hbox();
+        strip2.addView(iconCell("fit", null, ui.t("Zoom", "تقريب"), ui.primary, true, v -> { h[0].dismiss(); zoomLayer(key, name); }, 26), new LinearLayout.LayoutParams(0, -2, 1f));
+        strip2.addView(iconCell("edit", null, ui.t("Rename", "إعادة تسمية"), ui.primary, true, v -> {
             LinearLayout bx = ui.vbox(); bx.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
             EditText ne = a.edit(ui.t("New name", "الاسم الجديد"), false); ne.setText(name); bx.addView(ne);
             ui.dlg(a).setTitle(ui.t("Rename layer", "إعادة تسمية الطبقة")).setView(bx).setPositiveButton(ui.t("Rename", "إعادة تسمية"), (d2, w2) -> {
                 if (!renameLayer(key, ne.getText().toString())) Toast.makeText(a, ui.t("Name is empty or already used", "الاسم فارغ أو مستخدم"), Toast.LENGTH_SHORT).show();
                 h[0].dismiss(); layersSheet();
-            }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show(); }), new LinearLayout.LayoutParams(0, -2, 1f));
-        strip.addView(iconCell("trash", null, ui.t("Delete", "حذف"), 0xFFD64545, true, v -> ui.dlg(a).setTitle(ui.t("Delete layer?", "حذف الطبقة؟")).setMessage(ui.t("Shapes on it move to the default layer. One undo brings them back.", "الأشكال عليها تنتقل للطبقة الافتراضية. تراجع واحد يعيدها."))
-            .setPositiveButton(ui.t("Delete", "حذف"), (d2, w2) -> { deleteLayer(key); h[0].dismiss(); layersSheet(); }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show()), new LinearLayout.LayoutParams(0, -2, 1f));
-        uniformCaptions(strip);
-        b.addView(strip, ui.lp(-1, -2, 0, 0, 0, 4));
+            }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show(); }, 26), new LinearLayout.LayoutParams(0, -2, 1f));
+        strip2.addView(iconCell("trash", null, ui.t("Delete", "حذف"), 0xFFD64545, true, v -> ui.dlg(a).setTitle(ui.t("Delete layer?", "حذف الطبقة؟")).setMessage(ui.t("Shapes on it move to the default layer. One undo brings them back.", "الأشكال عليها تنتقل للطبقة الافتراضية. تراجع واحد يعيدها."))
+            .setPositiveButton(ui.t("Delete", "حذف"), (d2, w2) -> { deleteLayer(key); h[0].dismiss(); layersSheet(); }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show(), 26), new LinearLayout.LayoutParams(0, -2, 1f));
+        uniformCaptions(strip2);
+        b.addView(strip2, ui.lp(-1, -2, 0, 2, 0, 4));
         if (expand == 1) b.addView(layerColorRow(key, name, h), ui.lp(-1, -2, 0, 4, 0, 0));
         else if (expand == 2) b.addView(layerLtypeRow(key, name, h), ui.lp(-1, -2, 0, 4, 0, 0));
         else if (expand == 3) b.addView(layerWeightRow(key, name, h), ui.lp(-1, -2, 0, 4, 0, 0));
@@ -3152,6 +3210,20 @@ final class CadUi {
         }
     }
 
+    /** Where the loupe looks: the dragged vertex handle during vertex drag, or the CUT MARKER during a break drag
+        (Basem, Dec 10: العدسه ملهاش علاقه بالاداه - it magnified the finger spot while the marker sat elsewhere). */
+    float[] loupeSamplePx() {
+        if (breakDragOn && selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) {
+            Store.SLine l = store.lines.get(selIdx); double[] mp = breakMarkerEN(l);
+            if (mp != null) {
+                double[] q = Crs.fromKey(l.crs).toLatLon(mp[0], mp[1]); android.graphics.Point px = new android.graphics.Point();
+                map.getProjection().toPixels(new GeoPoint(q[0], q[1]), px);
+                return new float[]{px.x, px.y};
+            }
+        }
+        return new float[]{dragX, dragY};
+    }
+
     // ------------------------------------------------------------ loupe
     /** Magnifier above the finger while a vertex handle is dragged: x3 vector content around the finger spot,
      *  crosshair (green when snap has caught a target), clamped clear of the button rail (approved mockup, Dec 8). */
@@ -3161,7 +3233,8 @@ final class CadUi {
             if (!vDrag && !breakDragOn) return;   // the cut-marker drag gets the loupe too (Basem, Dec 10: فين مرايه الزوم فى اداه بريك)
             float R = ui.dp(56), Z = 3f;
             float w = getWidth();
-            float cx = dragX, cy = dragY - R - ui.dp(70);
+            float[] smp = loupeSamplePx(); float sx = smp[0], sy = smp[1];
+            float cx = sx, cy = sy - R - ui.dp(70);
             float minCx = R + ui.dp(8), maxCx = w - R - ui.dp(8);
             float rl = a.railLeftPx(), rr = a.railRightPx();
             if (rl > w / 2f) maxCx = Math.min(maxCx, rl - R - ui.dp(10));        // rail on the right: stay left of it
@@ -3181,7 +3254,7 @@ final class CadUi {
                 Path path = new Path();
                 for (int k = 0; k < l.pts.size(); k++) {
                     double[] q = ll(l, k); pr.toPixels(new GeoPoint(q[0], q[1]), t);
-                    float x = cx + (t.x - dragX) * Z, y = cy + (t.y - dragY) * Z;
+                    float x = cx + (t.x - sx) * Z, y = cy + (t.y - sy) * Z;
                     if (k == 0) path.moveTo(x, y); else path.lineTo(x, y);
                 }
                 if (l.closed) path.close();
@@ -3190,7 +3263,7 @@ final class CadUi {
             for (int i = 0; i < store.points.size(); i++) {
                 Store.SPoint sp = store.points.get(i); if (store.hidden.contains(layerOf(sp))) continue;
                 double[] q = sp.latLon(); pr.toPixels(new GeoPoint(q[0], q[1]), t);
-                float x = cx + (t.x - dragX) * Z, y = cy + (t.y - dragY) * Z;
+                float x = cx + (t.x - sx) * Z, y = cy + (t.y - sy) * Z;
                 p.setColor(Color.WHITE); c.drawCircle(x, y, 12, p);
                 p.setColor(0xFF14532D); c.drawCircle(x, y, 8, p);
             }
@@ -3198,19 +3271,26 @@ final class CadUi {
                 Store.SLine l = store.lines.get(selIdx); Paint hp = new Paint(Paint.ANTI_ALIAS_FLAG);
                 for (int k = 0; k < l.pts.size(); k++) {
                     double[] q = ll(l, k); pr.toPixels(new GeoPoint(q[0], q[1]), t);
-                    float x = cx + (t.x - dragX) * Z, y = cy + (t.y - dragY) * Z;
+                    float x = cx + (t.x - sx) * Z, y = cy + (t.y - sy) * Z;
                     boolean selV = k == vIdx;
                     hp.setStyle(Paint.Style.FILL); hp.setColor(selV ? 0xFF4C88C8 : Color.WHITE); c.drawCircle(x, y, selV ? 15 : 11, hp);
                     hp.setStyle(Paint.Style.STROKE); hp.setStrokeWidth(ui.dp(1.5f)); hp.setColor(0xFF4C88C8); c.drawCircle(x, y, selV ? 15 : 11, hp);
                 }
             }
             c.restore();
-            Paint xh = new Paint(Paint.ANTI_ALIAS_FLAG); xh.setStyle(Paint.Style.STROKE); xh.setStrokeWidth(ui.dp(1.6f));
-            xh.setColor(dragSnap ? 0xFF2F9E44 : Color.WHITE);
-            float r1 = ui.dp(14);
-            c.drawLine(cx - r1 * 1.6f, cy, cx - r1 * 0.5f, cy, xh); c.drawLine(cx + r1 * 0.5f, cy, cx + r1 * 1.6f, cy, xh);
-            c.drawLine(cx, cy - r1 * 1.6f, cx, cy - r1 * 0.5f, xh); c.drawLine(cx, cy + r1 * 0.5f, cx, cy + r1 * 1.6f, xh);
-            if (dragSnap) { xh.setStrokeWidth(ui.dp(2.4f)); c.drawRect(cx - r1 * 0.55f, cy - r1 * 0.55f, cx + r1 * 0.55f, cy + r1 * 0.55f, xh); }
+            if (breakDragOn) {   // the cut marker itself at the loupe center; green when the snap has caught a vertex
+                Paint mk = new Paint(Paint.ANTI_ALIAS_FLAG); mk.setStyle(Paint.Style.STROKE);
+                mk.setStrokeWidth(ui.dp(3)); mk.setColor(Color.WHITE); c.drawCircle(cx, cy, ui.dp(20), mk);
+                mk.setStrokeWidth(ui.dp(2)); mk.setColor(dragSnap ? 0xFF2F9E44 : 0xFFE8590C); c.drawCircle(cx, cy, ui.dp(17), mk);
+                c.drawLine(cx - ui.dp(24), cy, cx + ui.dp(24), cy, mk); c.drawLine(cx, cy - ui.dp(24), cx, cy + ui.dp(24), mk);
+            } else {
+                Paint xh = new Paint(Paint.ANTI_ALIAS_FLAG); xh.setStyle(Paint.Style.STROKE); xh.setStrokeWidth(ui.dp(1.6f));
+                xh.setColor(dragSnap ? 0xFF2F9E44 : Color.WHITE);
+                float r1 = ui.dp(14);
+                c.drawLine(cx - r1 * 1.6f, cy, cx - r1 * 0.5f, cy, xh); c.drawLine(cx + r1 * 0.5f, cy, cx + r1 * 1.6f, cy, xh);
+                c.drawLine(cx, cy - r1 * 1.6f, cx, cy - r1 * 0.5f, xh); c.drawLine(cx, cy + r1 * 0.5f, cx, cy + r1 * 1.6f, xh);
+                if (dragSnap) { xh.setStrokeWidth(ui.dp(2.4f)); c.drawRect(cx - r1 * 0.55f, cy - r1 * 0.55f, cx + r1 * 0.55f, cy + r1 * 0.55f, xh); }
+            }
             Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG); ring.setStyle(Paint.Style.STROKE);
             ring.setColor(Color.WHITE); ring.setStrokeWidth(ui.dp(3)); c.drawCircle(cx, cy, R, ring);
             ring.setColor(dragSnap ? 0xFF2F9E44 : 0xFF4C88C8); ring.setStrokeWidth(ui.dp(1.5f)); c.drawCircle(cx, cy, R - ui.dp(2), ring);
