@@ -268,29 +268,8 @@ public class R28Test {
         assertNotNull("the app zoom column exists", a.mapZoomCol);
         assertEquals("zoom in + zoom out", 2, a.mapZoomCol.getChildCount());
         android.widget.FrameLayout.LayoutParams p = (android.widget.FrameLayout.LayoutParams) a.mapZoomCol.getLayoutParams();
-        assertTrue("the zoom column sits above the tools bar, got " + p.bottomMargin, p.bottomMargin >= a.cad.zoomBaseMargin - 1);
-        assertTrue("left side by default", (p.gravity & android.view.Gravity.START) != 0);
-    }
-    @Test public void zoomControlsLiftAboveOpenCard() throws Exception {
-        setup();
-        line(s, "DRAW", 553000, 2734000, 553020, 2734020);
-        a.cad.selKind = 1; a.cad.selIdx = 0; a.cad.selSet.add(0);
-        a.cad.refreshCard();
-        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        assertEquals(View.VISIBLE, a.cad.card.getVisibility());
-        a.cad.card.measure(View.MeasureSpec.makeMeasureSpec(a.getResources().getDisplayMetrics().widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
-        int cardH = Math.max(a.cad.card.getHeight(), a.cad.card.getMeasuredHeight());
-        assertTrue("card has height in the test harness, got " + cardH, cardH > 0);
-        a.cad.updateZoomMargin();
-        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        android.widget.FrameLayout.LayoutParams p = (android.widget.FrameLayout.LayoutParams) a.mapZoomCol.getLayoutParams();
-        int want = a.ui.dp(78) + cardH + a.ui.dp(8);
-        assertTrue("with a card open the +/- clear the card (" + want + "), got " + p.bottomMargin, p.bottomMargin >= want - 1);
-        a.cad.card.setVisibility(View.GONE);
-        a.cad.updateZoomMargin();
-        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        p = (android.widget.FrameLayout.LayoutParams) a.mapZoomCol.getLayoutParams();
-        assertTrue("card closed: back to just clearing the bar, got " + p.bottomMargin, p.bottomMargin >= a.ui.dp(70) && p.bottomMargin < want);
+        assertEquals("zoom is physically left by default", android.view.Gravity.LEFT, p.gravity & android.view.Gravity.HORIZONTAL_GRAVITY_MASK);
+        assertEquals("zoom is centered vertically or positioned from a measured top", 0, p.bottomMargin);
     }
     // ------------------------------------------------ Break step 2: the loupe shows while the cut marker is dragged (device feedback Dec 10)
     @Test public void breakDragShowsLoupe() throws Exception {

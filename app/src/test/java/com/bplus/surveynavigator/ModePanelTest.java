@@ -151,13 +151,16 @@ public class ModePanelTest {
     @Test public void layerColorRowIsRealSwatchesNotText() {
         setup();
         View wrap = a.cad.layerColorRow("DRAW", "DRAW", new Dialog[1]);
-        LinearLayout row = (LinearLayout) ((android.widget.HorizontalScrollView) ((ViewGroup) wrap).getChildAt(0)).getChildAt(0);
-        assertNull("no ACI text chips anywhere (device feedback Dec 9)", findText(row, "ACI"));
+        LinearLayout grid = (LinearLayout) wrap;
+        assertNull("no ACI text chips anywhere", findText(grid, "ACI"));
         int frames = 0; boolean auto = false;
-        for (int i = 0; i < row.getChildCount(); i++) {
-            View ch = row.getChildAt(i);
-            if (ch instanceof android.widget.FrameLayout) frames++;
-            if ("Auto".equals(ch.getContentDescription())) auto = true;
+        for (int r = 0; r < grid.getChildCount(); r++) {
+            LinearLayout row = (LinearLayout) grid.getChildAt(r);
+            for (int i = 0; i < row.getChildCount(); i++) {
+                View ch = row.getChildAt(i);
+                if (ch instanceof android.widget.FrameLayout) frames++;
+                if ("Auto".equals(ch.getContentDescription())) auto = true;
+            }
         }
         assertTrue("the Auto tile leads", auto);
         assertEquals("one oval swatch per palette color", CadUi.SWATCH_COUNT, frames);

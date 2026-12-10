@@ -42,9 +42,12 @@ public final class PtMarker {
     }
 
     private static void strokes(Canvas c, Paint p, String shape, float x, float y, float r) {
-        if (shape.contains("plus")) { c.drawLine(x - r, y, x + r, y, p); c.drawLine(x, y - r, x, y + r, p); }
-        if (shape.contains("x")) { float s = r * 0.72f; c.drawLine(x - s, y - s, x + s, y + s, p); c.drawLine(x - s, y + s, x + s, y - s, p); }
-        if (shape.startsWith("circle")) c.drawCircle(x, y, r, p);
+        // Only the paired markers change: longer arms through a smaller, unfilled ring.
+        boolean paired = "circleplus".equals(shape) || "circlex".equals(shape);
+        float arm = paired ? 1.24f * r : r;
+        if (shape.contains("plus")) { c.drawLine(x - arm, y, x + arm, y, p); c.drawLine(x, y - arm, x, y + arm, p); }
+        if (shape.contains("x")) { float s = arm * 0.72f; c.drawLine(x - s, y - s, x + s, y + s, p); c.drawLine(x - s, y + s, x + s, y - s, p); }
+        if (shape.startsWith("circle")) c.drawCircle(x, y, paired ? 0.58f * r : r, p);
     }
 
     /** Settings glyph/preview tile: draws one marker centred in itself. */

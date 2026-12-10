@@ -102,7 +102,7 @@ public class Ui23Test {
         View color = findByCd(a.cad.card, "Color"); assertNotNull(color);
         color.performClick(); ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         View inline = findByCd(a.cad.card, "inlineColor"); assertNotNull(inline);   // expands INSIDE the card, no dialog
-        ViewGroup row = (ViewGroup) ((ViewGroup) ((ViewGroup) inline).getChildAt(0)).getChildAt(0);
+        ViewGroup row = (ViewGroup) ((ViewGroup) inline).getChildAt(0);
         row.getChildAt(2).performClick();   // Auto + first swatch = ACI 1 -> child 2 is ACI 2? children: auto, sw1.. ; pick ACI 2 (index 2)
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         assertEquals(2, s.lines.get(0).color);
