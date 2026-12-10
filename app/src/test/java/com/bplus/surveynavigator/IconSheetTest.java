@@ -17,7 +17,7 @@ import java.io.FileOutputStream;
 public class IconSheetTest {
     @Test public void sheet() throws Exception {
         android.content.Context c = org.robolectric.RuntimeEnvironment.getApplication();
-        String[] names = {"map","list","set","image","layers","search","loc","plus","save","imp","sel","pin","line","poly","ruler","undo","redo","magnet","text","edit","copy","rot","scale","eye","eyeoff","vert","trash","nav","globe","lang","moon","info","upd","folder","more"};
+        String[] names = {"map","list","set","image","layers","search","loc","plus","save","imp","sel","pin","line","poly","ruler","undo","redo","magnet","text","edit","copy","rot","scale","eye","eyeoff","vert","trash","nav","globe","lang","moon","info","upd","folder","more","draw","tools"};
         int cell = 220, cols = 6, rows = (names.length + cols - 1) / cols;
         Bitmap b = Bitmap.createBitmap(cell * cols, cell * rows, Bitmap.Config.ARGB_8888); Canvas cv = new Canvas(b); cv.drawColor(0xFF1B232B);
         Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG); tp.setColor(0xFFE8EDF3); tp.setTextSize(26); tp.setTextAlign(Paint.Align.CENTER);

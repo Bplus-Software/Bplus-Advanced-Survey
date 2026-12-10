@@ -23,8 +23,9 @@ public class AttrInfoTest {
     @Test public void infoButtonInStyleBar() {
         MainActivity a = app("street");
         View b = a.styleSeg.findViewWithTag("attrSeg");
-        assertNotNull("(i) is the last item in the style bar", b);
-        assertEquals(a.styleSeg.getChildCount() - 1, a.styleSeg.indexOfChild(b));
+        assertNotNull("(i) merged into the map-types strip as its last segment (Basem, Dec 10)", b);
+        android.widget.LinearLayout strip = (android.widget.LinearLayout) a.styleSeg.getChildAt(a.styleSeg.getChildCount() - 1);
+        assertEquals("(i) is the last segment inside the strip", strip.getChildCount() - 1, strip.indexOfChild(b));
         assertEquals(View.VISIBLE, b.getVisibility());
     }
 
