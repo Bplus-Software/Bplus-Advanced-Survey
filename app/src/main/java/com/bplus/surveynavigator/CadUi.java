@@ -42,7 +42,7 @@ final class CadUi {
     int selKind = 0, selIdx = -1; private int vIdx = 0; private boolean vDrag, vUndo;
     LinearLayout card; private View cross; private final List<LinearLayout> toolBtns = new ArrayList<>();
     private FrameLayout undoB, redoB;
-    private FrameLayout rootF; LinearLayout bar, drawBtn, drawRow, editBtn, measBtn; LinearLayout editRow, measRow; Store.SLine copyShape;   // editRow/measRow package-visible for tests
+    private FrameLayout rootF; LinearLayout bar, drawBtn, drawRow, editBtn, measBtn, layersBtn; LinearLayout editRow, measRow; Store.SLine copyShape;   // editRow/measRow package-visible for tests
     int mKind = 0;                     // measure kind (approved mockup, Dec 9): 0 length, 1 area, 2 angle, 3 curve
     int cornerOp = 0;                  // pending two-object edit: 1 chamfer, 2 fillet, 3 trim, 4 extend (AutoCAD pick flow, Dec 9)
     int cornerStage = 0, cornerFirst = -1, cornerSecond = -1; boolean cornerFirstEnd = true, cornerSecondEnd = true;
@@ -55,7 +55,13 @@ final class CadUi {
     private static final int[] PAL = {0xFF0B7285, 0xFF7048E8, 0xFF2F9E44, 0xFFC2255C, 0xFF1971C2, 0xFFF08C00, 0xFF5F3DC4};
 
     CadUi(MainActivity act) { a = act; store = act.store; ui = act.ui; map = act.map;
-        snapOn = store.prefs.getBoolean("snap", true); loupeOn = store.prefs.getBoolean("loupe", true); snapTolPx = ui.dp(store.prefs.getInt("snapTol", 24)); }
+        reloadInteractionSettings(); }
+
+    void reloadInteractionSettings() {
+        snapOn = store.prefs.getBoolean("snap", true);
+        loupeOn = store.prefs.getBoolean("loupe", true);
+        snapTolPx = ui.dp(store.prefs.getInt("snapTol", 24));
+    }
 
     static int layerColor(String layer) {
         if (layer == null || layer.isEmpty()) return PAL[0];
@@ -106,7 +112,7 @@ final class CadUi {
         drawBtn = barButton("draw", ui.t("Draw", "أدوات"), v -> drawSheet());   // pen nib, not the wrench (approved Dec 10)
         editBtn = barButton("edit", ui.t("Edit", "تعديل"), v -> editRowToggle());
         measBtn = barButton("ruler", ui.t("Measure", "قياس"), v -> measureRowToggle());
-        barButton("layers", ui.t("Layers", "الطبقات"), v -> layersSheet());
+        layersBtn = barButton("layers", ui.t("Layers", "الطبقات"), v -> layersSheet());
         uniformCaptions(bar);
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-1, ui.dp(62), Gravity.BOTTOM); bp.setMargins(ui.dp(10), 0, ui.dp(10), ui.dp(8));
         f.addView(bar, bp);
@@ -197,12 +203,13 @@ final class CadUi {
         ((Icon) b.getChildAt(0)).setColor(on ? Color.WHITE : ui.sub);
         TextView t = (TextView) b.getChildAt(1); t.setTextColor(on ? Color.WHITE : ui.sub); t.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
     }
-    private void refreshBar() {
+    void refreshBar() {
         int[] modes = {SELECT, BOX};
-        for (int i = 0; i < toolBtns.size(); i++) styleBarBtn(toolBtns.get(i), mode == modes[i] || (mode == VERTEX && i == 0));
-        if (measBtn != null) styleBarBtn(measBtn, mode == MEASURE || measRow != null);
+        for (int i = 0; i < toolBtns.size(); i++) styleBarBtn(toolBtns.get(i), (mode == modes[i] && !hasFloatRow() && !a.layerSheetOpen()) || (mode == VERTEX && i == 0 && !a.layerSheetOpen()));
+        if (measBtn != null) styleBarBtn(measBtn, !a.layerSheetOpen() && (mode == MEASURE || measRow != null));
         if (editBtn != null) styleBarBtn(editBtn, editRow != null);
-        if (drawBtn != null) styleBarBtn(drawBtn, drawRow != null || (mode != SELECT && mode != BOX && mode != MEASURE && mode != VERTEX));   // any drawing tool lights the Draw cell (device feedback Dec 9)
+        if (drawBtn != null) styleBarBtn(drawBtn, !a.layerSheetOpen() && (drawRow != null || (mode != SELECT && mode != BOX && mode != MEASURE && mode != VERTEX)));   // any drawing tool lights the Draw cell (device feedback Dec 9)
+        if (layersBtn != null) styleBarBtn(layersBtn, a.layerSheetOpen());
         a.updateEmptyCard();
     }
 
@@ -214,6 +221,7 @@ final class CadUi {
     void setMode(int m) {
         hideDrawRow(); cloudDraw = false; resetDims(); cornerReset(); curveInfo = null;
         if (m == mode && m != SELECT) m = SELECT;
+        if (mode == BOX && m != BOX) { cancelBoxPending(); boxArm = false; boxActive = false; }
         mode = m; breakOp = false; draft.clear(); measured = false; snapTo = null; snapZ = Double.NaN;
         if (m != SELECT && m != VERTEX) clearSel();
         if (m == SELECT) { /* keep selection */ }
@@ -490,20 +498,24 @@ final class CadUi {
     }
     int zoomBaseMargin;   // bar height + margins: the +/- floor when no card is open
 
-    void updateZoomMargin() {   // the app-styled +/- clear the taller of (tools bar, open card); the side follows the rail (Basem Dec 10: on the left, magnifier shaped)
+    void updateZoomMargin() {
         if (map == null || a.mapZoomCol == null) return;
         map.post(() -> {
-            int bottom = zoomBaseMargin;
+            int w = rootF.getWidth(), h = rootF.getHeight();
+            if (w <= 0 || h <= 0) return;
+            int columnHeight = a.mapZoomCol.getHeight();
+            if (columnHeight <= 0) columnHeight = ui.dp(112);
+            int obstruction = zoomBaseMargin;
             if (card != null && card.getVisibility() == View.VISIBLE && card.getHeight() > 0)
-                bottom = ui.dp(78) + card.getHeight() + ui.dp(8);   // card wrapper's bottom margin + card height + gap
+                obstruction = Math.max(obstruction, ui.dp(78) + card.getHeight() + ui.dp(8));
+            int top = Math.max(ui.dp(8), Math.min((h - columnHeight) / 2 - ui.dp(24), h - obstruction - columnHeight));
+            float rl = a.railLeftPx();
+            int gravity = Gravity.TOP | (rl >= 0 && rl + ui.dp(23) < w / 2f ? Gravity.RIGHT : Gravity.LEFT);
             FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) a.mapZoomCol.getLayoutParams();
-            p.bottomMargin = bottom;
-            int mw = map.getWidth();
-            if (mw > 0) {
-                float rl = a.railLeftPx();
-                p.gravity = Gravity.BOTTOM | (rl >= 0 && rl + ui.dp(23) < mw / 2f ? Gravity.END : Gravity.START);   // rail dragged to the left half: the zoom column moves right
+            if (p.topMargin != top || p.gravity != gravity || p.bottomMargin != 0) {
+                p.topMargin = top; p.bottomMargin = 0; p.gravity = gravity;
+                a.mapZoomCol.setLayoutParams(p);
             }
-            a.mapZoomCol.setLayoutParams(p);
         });
     }
     /** Every bottom panel stops before the button rail (his red-line markup, Dec 10): margin from the rail's LIVE edge, mirrored when the rail sits left. */
@@ -524,6 +536,7 @@ final class CadUi {
     private void refreshCardBody() {
         if (card == null) return;
         card.removeAllViews();
+        if (hasFloatRow() || a.layerSheetOpen()) { card.setVisibility(View.GONE); return; }
         boolean selMode = mode == SELECT || mode == BOX;   // Box is a selection tool: it shows selection panels, never a drawing panel (device feedback Dec 9)
         if (selMode && breakOp) {   // break-at-point (approved breakfix25, Dec 10): step 2 drops a draggable marker - nothing is cut until Cut here
             card.setVisibility(View.VISIBLE);
@@ -817,48 +830,61 @@ final class CadUi {
         Toast.makeText(a, ui.t("Saved in the project", "تم الحفظ في المشروع"), Toast.LENGTH_SHORT).show(); changed();
     }
 
-    /** Small caret triangle at the bottom edge of a tool dropdown, pointing at the button that opened it (approved mockup, Dec 9). */
-    private final class CaretView extends View {
-        private float cx; private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        CaretView(android.content.Context c) { super(c); p.setColor(ui.card); p.setStyle(Paint.Style.FILL); }
-        void setCenterX(float x) { cx = x; invalidate(); }
-        @Override protected void onDraw(Canvas c) {
-            float h = getHeight(), w = ui.dp(18);
-            Path t = new Path(); t.moveTo(cx - w / 2, 0); t.lineTo(cx + w / 2, 0); t.lineTo(cx, h - ui.dp(2)); t.close();
-            c.drawPath(t, p);
+    /** The pointer uses reserved space inside the same popup as its panel, not a separately measured trailing view. */
+    private final class ToolPanel extends LinearLayout {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path pointer = new Path();
+        private float anchorX;
+        ToolPanel() {
+            super(a); setOrientation(VERTICAL); setPadding(0, 0, 0, ui.dp(15));
+            paint.setColor(ui.card);
+        }
+        @Override protected void dispatchDraw(Canvas c) {
+            super.dispatchDraw(c);
+            float half = ui.dp(11), base = getHeight() - getPaddingBottom(), tip = getHeight() - ui.dp(1);
+            float cx = Math.max(0, Math.min(getWidth(), anchorX));
+            float bx = Math.max(half, Math.min(getWidth() - half, cx));
+            pointer.reset(); pointer.moveTo(bx - half, base); pointer.lineTo(bx + half, base);
+            pointer.lineTo(cx, tip); pointer.close(); c.drawPath(pointer, paint);
         }
     }
 
     android.widget.PopupWindow toolPopup;
 
-    /** Anchored dropdown above a bottom-bar button with a caret pointing at it (approved mockup, Dec 9). */
+    /** Anchored dropdown above a bottom-bar button with a caret pointing at it. */
     void toolDropdown(LinearLayout anchorBtn, View content) {
-        LinearLayout wrap = ui.vbox();
-        content.setBackground(ui.round(ui.card, 14));
-        wrap.addView(content);
-        CaretView caret = new CaretView(a);
-        Object gw = content.getTag();   // the grid's own width: the caret never stretches the panel (root cause of the full-bleed background, Dec 10)
-        wrap.addView(caret, new LinearLayout.LayoutParams(gw instanceof Integer ? (Integer) gw : -2, ui.dp(12)));
         int sw = rootF.getWidth() > 0 ? rootF.getWidth() : a.getResources().getDisplayMetrics().widthPixels;
-        wrap.measure(View.MeasureSpec.makeMeasureSpec(sw, View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        int ww = wrap.getMeasuredWidth(), wh = wrap.getMeasuredHeight();
+        int ww = content.getTag() instanceof Integer ? (Integer) content.getTag() : sw - ui.dp(24);
+        ToolPanel panel = new ToolPanel();
+        content.setBackground(ui.round(ui.card, 14));
+        panel.addView(content, new LinearLayout.LayoutParams(-1, -2));
+        panel.measure(View.MeasureSpec.makeMeasureSpec(ww, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         int[] loc = new int[2]; anchorBtn.getLocationInWindow(loc);
         int cx = loc[0] + anchorBtn.getWidth() / 2;
         float rl = a.railLeftPx();
-        int rightEdge = rl >= 0 && rl + ui.dp(23) >= sw / 2f ? (int) rl - ui.dp(8) : sw - ui.dp(12);   // stop before the rail's live edge
-        int left = Math.max(ui.dp(12), Math.min(cx - ww / 2, rightEdge - ww));   // floating panel: never edge-to-edge, never under the rail (device markup Dec 10)
-        caret.setCenterX(cx - left);
-        toolPopup = new android.widget.PopupWindow(wrap, ww, wh, true);
-        toolPopup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        toolPopup.setElevation(ui.dp(8)); toolPopup.setOutsideTouchable(true);
-        toolPopup.setOnDismissListener(() -> { toolPopup = null; drawRow = null; editRow = null; measRow = null; refreshBar(); });
-        toolPopup.showAtLocation(rootF, Gravity.TOP | Gravity.LEFT, left, Math.max(ui.dp(4), loc[1] - wh - ui.dp(4)));
+        int rightEdge = rl >= 0 && rl + ui.dp(23) >= sw / 2f ? (int) rl - ui.dp(8) : sw - ui.dp(12);
+        int left = Math.max(ui.dp(12), Math.min(cx - ww / 2, rightEdge - ww));
+        panel.anchorX = cx - left;
+        if (card != null) card.setVisibility(View.GONE);  // hide the card, retain its selected entities
+        if (cardX != null) cardX.setVisibility(View.GONE);
+        a.updateSelCard(); updateZoomMargin();
+        PopupWindow popup = new PopupWindow(panel, ww, -2, true);
+        toolPopup = popup;
+        popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        popup.setElevation(ui.dp(8)); popup.setOutsideTouchable(true);
+        popup.setOnDismissListener(() -> {
+            if (toolPopup != popup) return;
+            toolPopup = null; drawRow = null; editRow = null; measRow = null;
+            refreshBar(); refreshCard(); a.updateSelCard();
+        });
+        popup.showAtLocation(rootF, Gravity.TOP | Gravity.LEFT, left, Math.max(ui.dp(4), loc[1] - panel.getMeasuredHeight() - ui.dp(3)));
     }
 
     /** Draw tools dropdown anchored at the Draw button (approved mockup Dec 9, grid Dec 9): line, area, text, circle, arc, cloud, rectangle, leader, block. */
     void drawSheet() {
         if (drawRow != null) { hideDrawRow(); return; }
-        if (mode != SELECT && mode != BOX) setMode(SELECT);   // a tool panel never stacks over another tool's card (device feedback Dec 9)
+        if (mode != SELECT) setMode(SELECT);
+        else hideDrawRow();
         String[][] r1 = {{"pin", ui.t("Point", "نقطة")}, {"line", ui.t("Line", "خط")}, {"poly", ui.t("Area", "مساحة")}, {"text", ui.t("Text", "نص")}, {"circle", ui.t("Circle", "دائرة")}};   // Point moved here from the bar, first cell (approved Dec 9)
         List<String[]> r2 = new ArrayList<>(java.util.Arrays.asList(new String[][]{{"arc", ui.t("Arc", "منحنى")}, {"cloud", ui.t("Cloud", "سحابة")}, {"rect", ui.t("Rectangle", "مستطيل")}, {"leader", ui.t("Leader", "خط إشارة")}}));
         if (!store.blocks.isEmpty()) r2.add(new String[]{"block", ui.t("Block", "بلوك")});   // place an imported block (approved Dec 9)
@@ -945,7 +971,7 @@ final class CadUi {
     /** Unified Edit dropdown (approved mockup Dec 9): every edit op as a compact icon grid, 5 per row like the other menus. Offset/Copy/Array/Move/Rotate/Scale act on the selected shape, same as the shape card's Edit sheet. */
     void editRowToggle() {
         if (editRow != null) { hideDrawRow(); return; }
-        if (mode != SELECT && mode != BOX) setMode(SELECT);   // a tool panel never stacks over another tool's card (device feedback Dec 9)
+        if (mode != SELECT) setMode(SELECT);   // a tool panel never stacks over another tool's card (device feedback Dec 9)
         hideDrawRow();
         String[][] it = {{"join", ui.t("Join", "دمج")}, {"explode", ui.t("Explode", "فك")}, {"chamf", ui.t("Chamfer", "شطبة")}, {"fillet", ui.t("Fillet", "تقويس")}, {"trim", ui.t("Trim", "قص")},
                 {"extend", ui.t("Extend", "تمديد")}, {"break", ui.t("Break", "كسر")}, {"offset", ui.t("Offset", "إزاحة")}, {"copy", ui.t("Copy", "نسخ")}, {"array", ui.t("Array", "مصفوفة")},
@@ -958,7 +984,7 @@ final class CadUi {
     void measureRowToggle() {
         if (measRow != null) { hideDrawRow(); return; }
         if (mode == MEASURE) { setMode(SELECT); return; }   // tapping Measure while measuring exits: the card already carries the kind tabs, never a second selector (device feedback Dec 9)
-        if (mode != SELECT && mode != BOX) setMode(SELECT);   // a tool panel never stacks over another tool's card
+        if (mode != SELECT) setMode(SELECT);   // a tool panel never stacks over another tool's card
         hideDrawRow();
         String[][] it = {{"ruler", ui.t("Length", "طول")}, {"poly", ui.t("Area", "مساحة")}, {"angle", ui.t("Angle", "زاوية")}, {CURVE_ICON, ui.t("Curve", "منحنى")}, {"search", ui.t("Find", "بحث")}};
         LinearLayout row = toolGrid(it, op -> { hideDrawRow(); if (op.equals("ruler")) setMeasureKind(0); else if (op.equals("poly")) setMeasureKind(1); else if (op.equals("angle")) setMeasureKind(2); else if (op.equals(CURVE_ICON)) setMeasureKind(3); else findDialog(); });
@@ -1724,7 +1750,7 @@ final class CadUi {
         ch.setBackground(ui.round(on ? ui.primary : ui.card, 10)); ch.setPadding(ui.dp(10), ui.dp(6), ui.dp(10), ui.dp(6));
         ch.setOnClickListener(cb); return ch;
     }
-    /** Horizontal-scroll chip container, tagged for tests. */
+    /** Horizontal-scroll container for the variable list of imported layer names. */
     private LinearLayout chipScroll(String cd) {
         LinearLayout wrap = ui.vbox(); wrap.setBackground(ui.round(ui.chip, 12)); wrap.setPadding(ui.dp(8), ui.dp(6), ui.dp(8), ui.dp(6)); wrap.setContentDescription(cd);
         HorizontalScrollView hs = new HorizontalScrollView(a); hs.setHorizontalScrollBarEnabled(false); LinearLayout row = ui.hbox();
@@ -1732,11 +1758,25 @@ final class CadUi {
     }
     private LinearLayout chipRowOf(LinearLayout wrap) { return (LinearLayout) ((HorizontalScrollView) wrap.getChildAt(0)).getChildAt(0); }
 
-    /** Inline color swatches (approved Dec 9): Auto plus AutoCAD's standard colors, current marked; a tap applies with undo and collapses - no dialog. */
+    private LinearLayout optionGrid(String tag) {
+        LinearLayout grid = ui.vbox(); grid.setBackground(ui.round(ui.chip, 12));
+        grid.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4)); grid.setContentDescription(tag);
+        grid.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        return grid;
+    }
+    private void addOption(LinearLayout grid, int i, int columns, View cell) {
+        if (i % columns == 0) grid.addView(ui.hbox(), new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout row = (LinearLayout) grid.getChildAt(grid.getChildCount() - 1);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+        lp.setMargins(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2));
+        row.addView(cell, lp);
+    }
+
+    /** Inline color swatches: all standard colors and any custom current ACI stay visible, without scrolling. */
     private View colorSwatchRow(final Store.SLine l, final Store.SText x) {
         final int cur = x != null ? x.color : l.color;
-        LinearLayout wrap = chipScroll("inlineColor"); LinearLayout row = chipRowOf(wrap);
-        swatchesInto(row, cur, aci -> pickColor(l, x, aci));
+        LinearLayout wrap = optionGrid("inlineColor");
+        swatchesInto(wrap, cur, aci -> pickColor(l, x, aci));
         return wrap;
     }
     interface IntCb { void pick(int aci); }
@@ -1747,7 +1787,8 @@ final class CadUi {
         LinearLayout auto = ui.vbox(); auto.setGravity(Gravity.CENTER); auto.setPadding(ui.dp(4), 0, ui.dp(4), 0); auto.setContentDescription(ui.t("Auto", "تلقائي"));
         View ad = new View(a); ad.setBackground(half); auto.addView(ad, new LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)));
         TextView at = t(ui.t("Auto", "تلقائي"), 11, cur == 0 ? ui.primary : ui.sub, cur == 0); auto.addView(at);
-        auto.setOnClickListener(v -> cb.pick(0)); row.addView(auto);
+        auto.setMinimumHeight(ui.dp(42)); auto.setOnClickListener(v -> cb.pick(0)); addOption(row, 0, 5, auto);
+        int index = 1;
         int[] sw = SWATCH;
         if (cur != 0) { boolean in = false; for (int s2 : SWATCH) if (s2 == cur) in = true; if (!in) { sw = Arrays.copyOf(SWATCH, SWATCH.length + 1); sw[SWATCH.length] = cur; } }
         for (int s2 : sw) {
@@ -1757,31 +1798,87 @@ final class CadUi {
             if (s2 == cur) { CheckBoxView k = new CheckBoxView(a, 0, 0, (s2 == 7 || s2 == 2) ? 0xFF212529 : Color.WHITE, 0, 0); k.setChecked(true); f2.addView(k, new FrameLayout.LayoutParams(ui.dp(16), ui.dp(16), Gravity.CENTER)); }
             f2.setContentDescription("ACI " + s2);
             final int aci = s2; f2.setOnClickListener(v -> cb.pick(aci));
-            row.addView(f2, new LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)));
+            f2.setMinimumHeight(ui.dp(42)); addOption(row, index++, 5, f2);
         }
     }
     private void pickColor(Store.SLine l, Store.SText x, int aci) {
         store.pushUndo(); if (x != null) { x.color = aci; x.colorRgb = 0; } else { l.color = aci; l.colorRgb = 0; }
         store.edited(); cardExpand = 0; changed(); refreshCard(); map.invalidate();
     }
-    /** Inline linetype chips (approved Dec 9): ByLayer plus the DXF linetypes, inside the card. */
-    private View ltypeChipRow(final Store.SLine l) {
-        final String[] lt = {"", "CONTINUOUS", "DASHED", "DOTTED", "DASHDOT", "CENTER"};
-        LinearLayout wrap = chipScroll("inlineLtype"); LinearLayout row = chipRowOf(wrap);
-        final String cur = l.ltype == null ? "" : l.ltype;
-        for (int k = 0; k < lt.length; k++) { final int q = k;
-            row.addView(chip(k == 0 ? ui.t("ByLayer", "حسب الطبقة") : ltypeLabel(lt[k]), lt[k].equals(cur), v -> {
-                store.pushUndo(); l.ltype = lt[q]; store.edited(); cardExpand = 0; changed(); refreshCard(); map.invalidate(); }), ui.lp(-2, -2, 4, 0, 4, 0)); }
-        return wrap;
+    private interface TypePick { void pick(String type); }
+
+    /** Small sample of the existing map stroke style, displayed next to its name. */
+    private final class LineSample extends android.graphics.drawable.Drawable {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        LineSample(String type, int color) {
+            paint.setColor(color); paint.setStrokeWidth(1.5f);
+            paint.setPathEffect(Store.dashFor(type, type.equals("DASHED") ? 1.35f : 1f));
+            if (type.equals("DOTTED")) paint.setStrokeCap(Paint.Cap.ROUND);
+        }
+        @Override public void draw(Canvas c) {
+            Rect r = getBounds();
+            c.save(); c.translate(r.left, r.exactCenterY()); c.scale(r.width() / 24f, ui.dp(1));
+            c.drawLine(1, 0, 23, 0, paint); c.restore();
+        }
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+        @Override public void setColorFilter(ColorFilter cf) { paint.setColorFilter(cf); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
-    /** Inline lineweight chips (approved Dec 9): ByLayer plus mm choices, inside the card. */
+
+    private View ltypeOptions(String current, TypePick pick) {
+        LinearLayout grid = optionGrid("inlineLtype");
+        for (int i = 0; i < Store.LTYPES.length; i++) {
+            final String type = Store.LTYPES[i]; boolean on = type.equals(current);
+            String label = type.isEmpty() ? ui.t("ByLayer", "حسب الطبقة") : ltypeLabel(type);
+            int color = on ? Color.WHITE : ui.text;
+            LineSample sample = new LineSample(type, type.isEmpty() ? (on ? 0xBBFFFFFF : ui.sub) : color);
+            TextView cell = new TextView(a) {
+                @Override protected void onMeasure(int wSpec, int hSpec) {
+                    int available = View.MeasureSpec.getSize(wSpec) - getPaddingLeft() - getPaddingRight() - getCompoundDrawablePadding();
+                    android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+                    float preferred = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 11, dm);
+                    float floor = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 10, dm);
+                    Paint sizing = new Paint(getPaint()); sizing.setTextSize(preferred);
+                    if (available > 0 && sizing.measureText(label) + ui.dp(12) > available) sizing.setTextSize(floor);
+                    if (getTextSize() != sizing.getTextSize()) setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sizing.getTextSize());
+                    int width = Math.max(ui.dp(11), Math.min(ui.dp(28), available - (int) Math.ceil(sizing.measureText(label)) - ui.dp(1)));
+                    if (sample.getBounds().width() != width) {
+                        sample.setBounds(0, 0, width, ui.dp(12));
+                        setCompoundDrawablesRelative(sample, null, null, null);
+                    }
+                    super.onMeasure(wSpec, hSpec);
+                }
+            };
+            cell.setText(label); cell.setTextSize(11); cell.setTextColor(color); cell.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            cell.setBackground(ui.round(on ? ui.primary : ui.card, 10)); cell.setSelected(on);
+            cell.setPaddingRelative(ui.dp(6), ui.dp(5), ui.dp(6), ui.dp(5)); cell.setMinimumHeight(ui.dp(38));
+            sample.setBounds(0, 0, ui.dp(22), ui.dp(12)); cell.setCompoundDrawablePadding(ui.dp(3));
+            cell.setCompoundDrawablesRelative(sample, null, null, null);
+            cell.setOnClickListener(v -> pick.pick(type));
+            addOption(grid, i, 3, cell);
+        }
+        return grid;
+    }
+    private View ltypeChipRow(final Store.SLine l) {
+        return ltypeOptions(l.ltype == null ? "" : l.ltype, type -> {
+            store.pushUndo(); l.ltype = type; store.edited(); cardExpand = 0; changed(); refreshCard(); map.invalidate();
+        });
+    }
+    private View weightOptions(String defaultName, int current, IntCb pick) {
+        LinearLayout grid = optionGrid("inlineWeight");
+        for (int i = 0; i < Store.LWEIGHTS.length; i++) {
+            final int weight = Store.LWEIGHTS[i]; boolean on = weight == current;
+            String label = weight == 0 ? defaultName : String.format(Locale.US, ui.t("%.2f mm", "%.2f مم"), weight / 100.0);
+            TextView cell = chip(label, on, v -> pick.pick(weight)); cell.setTextSize(11); cell.setSelected(on);
+            cell.setPaddingRelative(ui.dp(3), ui.dp(5), ui.dp(3), ui.dp(5)); cell.setGravity(Gravity.CENTER); cell.setMinimumHeight(ui.dp(38));
+            addOption(grid, i, 4, cell);
+        }
+        return grid;
+    }
     private View weightChipRow(final Store.SLine l) {
-        String[] names = {ui.t("ByLayer", "حسب الطبقة"), "0.13 mm", "0.25 mm", "0.35 mm", "0.50 mm", "0.70 mm", "1.00 mm"};
-        LinearLayout wrap = chipScroll("inlineWeight"); LinearLayout row = chipRowOf(wrap);
-        for (int k = 0; k < names.length; k++) { final int q = k;
-            row.addView(chip(names[k], Store.LWEIGHTS[k] == l.weight, v -> {
-                store.pushUndo(); l.weight = Store.LWEIGHTS[q]; store.edited(); cardExpand = 0; changed(); refreshCard(); map.invalidate(); }), ui.lp(-2, -2, 4, 0, 4, 0)); }
-        return wrap;
+        return weightOptions(ui.t("ByLayer", "حسب الطبقة"), l.weight, weight -> {
+            store.pushUndo(); l.weight = weight; store.edited(); cardExpand = 0; changed(); refreshCard(); map.invalidate();
+        });
     }
     /** Inline layer chips (approved Dec 9): assign the shape to an existing layer with one tap. */
     private View layerChipRow(final Store.SLine l) {
@@ -2631,6 +2728,8 @@ final class CadUi {
     }
 
     void layersSheet() {
+        if (mode == BOX) setMode(SELECT);
+        hideDrawRow();
         Map<String, int[]> L = new TreeMap<>();
         for (Store.SPoint p : store.points) L.computeIfAbsent(layerOf(p), k -> new int[3])[0]++;
         for (Store.SLine l : store.lines) L.computeIfAbsent(l.layer == null || l.layer.isEmpty() ? "-" : l.layer, k -> new int[3])[1]++;
@@ -2669,16 +2768,16 @@ final class CadUi {
             b.addView(r); b.addView(ui.divider());
         }
         b.addView(ui.label(ui.t("Tap a layer for options: rename, color, linetype, weight, zoom, delete.", "اضغط الطبقة للخيارات: إعادة تسمية، لون، نوع خط، سماكة، تقريب، حذف."), 11, ui.sub, false), ui.lp(-2, -2, 0, 8, 0, 0));
-        h[0] = a.sheet(ui.t("Layers", "الطبقات"), store.projectName(), b, null, null, true);   // floating rounded panel (approved layerfix25, Dec 10)
+        h[0] = a.layerSheet(ui.t("Layers", "الطبقات"), store.projectName(), b);   // floating rounded panel (approved layerfix25, Dec 10)
     }
 
-    static String ltypeLabel(String lt) {
+    private String ltypeLabel(String lt) {
         switch (lt == null ? "" : lt) {
-            case "DASHED": return "Dashed";
-            case "DOTTED": return "Dotted";
-            case "DASHDOT": return "Dash dot";
-            case "CENTER": return "Center";
-            default: return "Continuous";
+            case "DASHED": return ui.t("Dashed", "متقطع");
+            case "DOTTED": return ui.t("Dotted", "منقط");
+            case "DASHDOT": return ui.t("Dashdot", "شرطة ونقطة");
+            case "CENTER": return ui.t("Center", "محور");
+            default: return ui.t("Continuous", "متصل");
         }
     }
 
@@ -2688,7 +2787,7 @@ final class CadUi {
     private void layerOpsSheet(final String name, final String key, final int expand) {
         LinearLayout b = ui.vbox();
         Store.SLayer d = store.layerDef(key);
-        String sub = ui.t("Color ", "اللون ") + (d != null && d.color != 0 ? "ACI " + d.color : ui.t("Auto", "تلقائي")) + "  -  " + ltypeLabel(d == null ? "" : d.ltype) + "  -  " + (d != null && d.weight > 0 ? String.format(java.util.Locale.US, "%.2f", d.weight / 100.0) + " mm" : ui.t("Default weight", "سماكة افتراضية"));
+        String sub = ui.t("Color ", "اللون ") + (d != null && d.color != 0 ? "ACI " + d.color : ui.t("Auto", "تلقائي")) + "  -  " + ltypeLabel(d == null ? "" : d.ltype) + "  -  " + (d != null && d.weight > 0 ? String.format(Locale.US, ui.t("%.2f mm", "%.2f مم"), d.weight / 100.0) : ui.t("Default weight", "سماكة افتراضية"));
         b.addView(ui.label(sub, 13, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 8));
         final Dialog[] h = new Dialog[1];
         final boolean hid = store.hidden.contains(key);
@@ -2717,34 +2816,26 @@ final class CadUi {
         if (expand == 1) b.addView(layerColorRow(key, name, h), ui.lp(-1, -2, 0, 4, 0, 0));
         else if (expand == 2) b.addView(layerLtypeRow(key, name, h), ui.lp(-1, -2, 0, 4, 0, 0));
         else if (expand == 3) b.addView(layerWeightRow(key, name, h), ui.lp(-1, -2, 0, 4, 0, 0));
-        h[0] = a.sheet(name, null, b, null, null, true);   // floating rounded panel (approved layerfix25, Dec 10)
+        h[0] = a.layerSheet(name, null, b);
     }
 
     /** Inline layer color swatches (approved mockups layers_inline23 / panel_icons23): the same real color ovals as the
         properties card - never text chips; a tap applies and collapses. */
-    View layerColorRow(final String key, final String name, final Dialog[] h) {   // package-visible for tests
-        LinearLayout wrap = chipScroll("inlineColor"); LinearLayout row = chipRowOf(wrap);
+    View layerColorRow(final String key, final String name, final Dialog[] h) {
+        LinearLayout wrap = optionGrid("inlineColor");
         Store.SLayer d = store.layerDef(key); final int cur = d != null ? d.color : 0;
-        swatchesInto(row, cur, aci -> { setLayerProp(key, aci, null, -1); h[0].dismiss(); layerOpsSheet(name, key, 0); });
+        swatchesInto(wrap, cur, aci -> { setLayerProp(key, aci, null, -1); h[0].dismiss(); layerOpsSheet(name, key, 0); });
         return wrap;
     }
-    /** Inline layer linetype chips (approved Dec 9). */
     private View layerLtypeRow(final String key, final String name, final Dialog[] h) {
-        final String[] lt = {"", "CONTINUOUS", "DASHED", "DOTTED", "DASHDOT", "CENTER"};
-        LinearLayout wrap = chipScroll("inlineLtype"); LinearLayout row = chipRowOf(wrap);
-        Store.SLayer d = store.layerDef(key); final String cur = d == null || d.ltype == null ? "" : d.ltype;
-        for (int k = 0; k < lt.length; k++) { final int q = k;
-            row.addView(chip(k == 0 ? ui.t("ByLayer", "حسب الطبقة") : ltypeLabel(lt[k]), lt[k].equals(cur), v -> { setLayerProp(key, -1, lt[q], -1); h[0].dismiss(); layerOpsSheet(name, key, 0); }), ui.lp(-2, -2, 4, 0, 4, 0)); }
-        return wrap;
+        Store.SLayer d = store.layerDef(key);
+        return ltypeOptions(d == null || d.ltype == null ? "" : d.ltype,
+                type -> { setLayerProp(key, -1, type, -1); h[0].dismiss(); layerOpsSheet(name, key, 0); });
     }
-    /** Inline layer lineweight chips (approved Dec 9). */
     private View layerWeightRow(final String key, final String name, final Dialog[] h) {
-        String[] names = {ui.t("Default", "افتراضي"), "0.13 mm", "0.25 mm", "0.35 mm", "0.50 mm", "0.70 mm", "1.00 mm"};
-        LinearLayout wrap = chipScroll("inlineWeight"); LinearLayout row = chipRowOf(wrap);
-        Store.SLayer d = store.layerDef(key); final int cur = d != null ? d.weight : -1;
-        for (int k = 0; k < names.length; k++) { final int q = k;
-            row.addView(chip(names[k], Store.LWEIGHTS[q] == cur, v -> { setLayerProp(key, -1, null, Store.LWEIGHTS[q]); h[0].dismiss(); layerOpsSheet(name, key, 0); }), ui.lp(-2, -2, 4, 0, 4, 0)); }
-        return wrap;
+        Store.SLayer d = store.layerDef(key);
+        return weightOptions(ui.t("Default", "افتراضي"), d != null ? d.weight : 0,
+                weight -> { setLayerProp(key, -1, null, weight); h[0].dismiss(); layerOpsSheet(name, key, 0); });
     }
 
     private void changedLayers() { if (selKind == 1 && selIdx >= 0 && selIdx < store.lines.size() && store.hidden.contains(store.lines.get(selIdx).layer == null ? "" : store.lines.get(selIdx).layer)) clearSel(); a.afterEdit(); map.invalidate(); }

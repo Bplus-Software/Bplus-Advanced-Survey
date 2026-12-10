@@ -51,6 +51,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     Store store; Ui ui;
     private FrameLayout content; private final View[] panels = new View[4]; private View guidePanel; private int tab = 0;
     private LinearLayout nav;
+    private static final int SETTINGS_TAB = 3;
+    private ScrollView settingsScroll;
+    private LinearLayout settingsCards;
+    private boolean settingsAdvanced;
+    private int settingsAnchor = -1;
+    private int settingsOffset;
+    private boolean railResetPending;
     private boolean guiding = false, guideMap = false;
     FrameLayout locFab; private Icon locIcon; android.widget.PopupWindow addPopup, attrPopup; View attrSegBtn;
     private boolean followReq = false, followPaused = false, mapTouched = false; private final float[] dragXY = new float[2];
@@ -85,9 +92,24 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         sm = (SensorManager) getSystemService(SENSOR_SERVICE);
         getWindow().setStatusBarColor(ui.bg); getWindow().setNavigationBarColor(ui.dark ? ui.bg : ui.card);
         getWindow().getDecorView().setSystemUiVisibility(ui.dark ? 0 : (LIGHT_STATUS | (Build.VERSION.SDK_INT >= 26 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0)));
+        if (b != null) {
+            tab = Math.max(0, Math.min(panels.length - 1, b.getInt("activeTab", 0)));
+            settingsAdvanced = b.getBoolean("settingsAdvanced");
+            settingsAnchor = b.getInt("settingsAnchor", -1);
+            settingsOffset = b.getInt("settingsOffset");
+        }
         buildUi();
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, REQ_LOC);
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        rememberSettingsPlace();
+        out.putInt("activeTab", tab);
+        out.putBoolean("settingsAdvanced", settingsAdvanced);
+        out.putInt("settingsAnchor", settingsAnchor);
+        out.putInt("settingsOffset", settingsOffset);
     }
 
     @Override public void onBackPressed() {
@@ -176,9 +198,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     /** Bottom sheet; floating = rounded panel hovering above the bottom bar with the map visible above it (approved layerfix25, Dec 10). */
     Dialog sheet(String titleText, String subText, View body, String okText, Runnable ok, boolean floating) {
+        return sheet(titleText, subText, body, okText, ok, floating, false);
+    }
+    Dialog layerSheet(String title, String subtitle, View body) { return sheet(title, subtitle, body, null, null, true, true); }
+    private Dialog sheet(String titleText, String subText, View body, String okText, Runnable ok, boolean floating, boolean preserveSelection) {
         Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout box = ui.vbox(); box.setBackground(floating ? ui.round(ui.card, ui.dp(22)) : new TopRound(ui.card, ui.dp(22))); box.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(16));
+        LinearLayout box = ui.vbox(); box.setBackground(floating ? ui.round(ui.card, ui.dp(22)) : new TopRound(ui.card, ui.dp(22))); box.setPadding(ui.dp(18), ui.dp(floating ? 22 : 14), ui.dp(18), ui.dp(16));
         box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         if (!floating) {
             View grip = new View(this); grip.setBackground(ui.round(ui.line, 2));
@@ -198,9 +224,17 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         w.setLayout(-1, -2); w.setGravity(Gravity.BOTTOM); w.setDimAmount(0.45f);
         android.view.WindowManager.LayoutParams lp = w.getAttributes(); lp.y = cad.zoomBaseMargin > 0 ? cad.zoomBaseMargin : ui.dp(84); w.setAttributes(lp);   // every sheet floats ABOVE the tools bar and nav bar (Basem, Dec 10)
         dismissSheet();   // one panel at a time: a new sheet replaces the previous one and the open map card (Basem, Dec 10)
-        if (cad.mode == CadUi.SELECT || cad.mode == CadUi.BOX) cad.closeCard();   // selection cards close; an in-progress drawing (draft, cloud) survives behind the modal sheet and resumes on dismiss
+        if (!preserveSelection && (cad.mode == CadUi.SELECT || cad.mode == CadUi.BOX)) cad.closeCard();   // selection cards close; an in-progress drawing (draft, cloud) survives behind the modal sheet and resumes on dismiss
         d.show();
-        openSheet = d; d.setOnDismissListener(x -> { if (openSheet == d) openSheet = null; });
+        openSheet = d;
+        if (preserveSelection) { selectionOwningSheet = d; cad.refreshBar(); cad.refreshCard(); updateSelCard(); }
+        d.setOnDismissListener(x -> {
+            if (openSheet == d) openSheet = null;
+            if (selectionOwningSheet == d) {
+                selectionOwningSheet = null;
+                map.post(() -> { if (openSheet == null) { cad.refreshBar(); cad.refreshCard(); updateSelCard(); } });
+            }
+        });
         return d;
     }
 
@@ -328,7 +362,12 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); handleIncoming(i); }
 
-    private void showTab(int t) { tab = t; guiding = false; applyMode(); if (t == 1) refreshPoints(); }
+    private void showTab(int t) {
+        tab = t; guiding = false; applyMode();
+        if (t == 0 && railResetPending) { railResetPending = false; map.post(this::applySavedRailPosition); }
+        if (t == 1) refreshPoints();
+        else if (t == SETTINGS_TAB) refreshSettingsView();
+    }
 
     private void setGuiding(boolean g) { guiding = g; if (g) { guideMap = false; arrivedNotified = false; } applyMode(); if (g) updateGuide(); else refreshMap(); }
 
@@ -411,11 +450,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         fabs.addView(fab("plus", true, 46, v -> addMenu(v)), new LinearLayout.LayoutParams(ui.dp(46), ui.dp(46)));
         FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START); fp.setMargins(ui.dp(12), ui.dp(150), ui.dp(12), 0);
         f.addView(fabs, fp); mapNormalFabs = fabs;
-        // app-styled zoom in/out: dark rounded magnifiers, left side by default, above cards (Basem, Dec 10: عاوزها تكون على الشمال وتكون شكل العدسه المكبره)
+        // app-styled zoom in/out: dark rounded magnifiers, left side by default, slightly above map center by default
         LinearLayout zoomCol = ui.vbox();
         zoomCol.addView(fab("zoomin", false, 46, v -> map.getController().zoomIn()), ui.lp(ui.dp(46), ui.dp(46), 0, 0, 0, 10));
         zoomCol.addView(fab("zoomout", false, 46, v -> map.getController().zoomOut()), ui.lp(ui.dp(46), ui.dp(46), 0, 0, 0, 10));
-        FrameLayout.LayoutParams zp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START); zp.setMargins(ui.dp(12), 0, ui.dp(12), ui.dp(150));
+        FrameLayout.LayoutParams zp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL | Gravity.LEFT); zp.setMargins(ui.dp(12), 0, ui.dp(12), 0);
         f.addView(zoomCol, zp); mapZoomCol = zoomCol;
         makeRailMovable(f, fabs);
         f.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> { if (r - l != orr - ol || b - t != ob - ot) applyRailPos(f, fabs); });
@@ -515,6 +554,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
     /** Rail edges in map-container pixels, for keeping the loupe clear. -1 when unknown. */
     LinearLayout mapZoomCol;   // the app-styled zoom in/out column (Dec 10)
+    private Dialog selectionOwningSheet;
+    boolean layerSheetOpen() { return selectionOwningSheet != null && selectionOwningSheet.isShowing(); }
     Dialog openSheet;   // the one open sheet, for the one-panel-at-a-time rule (Basem, Dec 10)
     void dismissSheet() { Dialog d = openSheet; openSheet = null; if (d != null && d.isShowing()) d.dismiss(); }
     float railLeftPx() { return mapNormalFabs == null || mapNormalFabs.getWidth() == 0 ? -1 : mapNormalFabs.getLeft(); }
@@ -637,9 +678,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         updateSelCard(); map.invalidate();
     }
 
-    private void updateSelCard() {
+    void updateSelCard() {
         if (selCard == null) return;
-        if (guiding || (cad != null && (cad.drawing() || cad.selKind != 0)) || selected < 0 || selected >= store.points.size()) { selCard.setVisibility(View.GONE); return; }
+        if (guiding || layerSheetOpen() || (cad != null && (cad.hasFloatRow() || cad.drawing() || cad.selKind != 0)) || selected < 0 || selected >= store.points.size()) { selCard.setVisibility(View.GONE); return; }
         Store.SPoint p = store.points.get(selected);
         selTitle.setText(p.name);
         selSub.removeAllViews();   // each readout is its own shrink-to-fit line: coordinates never wrap mid-value (device screenshot Dec 10)
@@ -1200,7 +1241,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (cad != null) { cad.setMode(CadUi.SELECT); cad.clearSel(); cad.updateUndo(); }
         selected = -1; fitted = false; arrivedNotified = false; pointFilter = ""; if (filterBox != null) filterBox.setText("");
         updateChips(); refreshAll();
-        content.removeView(panels[3]); panels[3] = buildSettings(); content.addView(panels[3], 3, new FrameLayout.LayoutParams(-1, -1));
+        refreshSettingsView();
         applyMode();
     }
 
@@ -1645,7 +1686,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         boolean on = store.prefs.getBoolean(key, def);
         TextView t = ui.label(label, 14, on ? Color.WHITE : ui.sub, true);
         t.setBackground(ui.round(on ? ui.primary : ui.bg, 19)); t.setPadding(ui.dp(16), ui.dp(9), ui.dp(16), ui.dp(9));
-        t.setOnClickListener(v -> { store.prefs.edit().putBoolean(key, !store.prefs.getBoolean(key, def)).apply(); recreate(); });
+        t.setOnClickListener(v -> { store.prefs.edit().putBoolean(key, !store.prefs.getBoolean(key, def)).apply(); applySettingsChange(); });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2); lp.setMarginEnd(ui.dp(8)); t.setLayoutParams(lp);
         return t;
     }
@@ -1822,7 +1863,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 String err = Geoid.importGra(this, bo.toByteArray());
                 runOnUiThread(() -> {
                     if (err != null) ui.dlg(this).setTitle(ui.t("Could not read the grid", "تعذرت قراءة الشبكة")).setView(ui.msg(ui.t("Expected a Gravsoft (.gra) or TNL (.ggf) grid file.", "المتوقع ملف شبكة Gravsoft (.gra) أو TNL (.ggf).") + "\n" + err)).setPositiveButton(ui.t("OK", "حسنًا"), null).show();
-                    else { Geoid ga = Geoid.active(this); Toast.makeText(this, ga.label(ui) + " " + ui.t("active", "نشط") + " · " + ga.accuracy(ui), Toast.LENGTH_LONG).show(); recreate(); }
+                    else { Geoid ga = Geoid.active(this); Toast.makeText(this, ga.label(ui) + " " + ui.t("active", "نشط") + " · " + ga.accuracy(ui), Toast.LENGTH_LONG).show(); applySettingsChange(); }
                 });
             } catch (Exception ex) {
                 runOnUiThread(() -> ui.dlg(this).setView(ui.msg(ui.t("Could not read the file", "تعذرت قراءة الملف"))).setPositiveButton(ui.t("OK", "حسنًا"), null).show());
@@ -2558,7 +2599,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         LinearLayout.LayoutParams txp = new LinearLayout.LayoutParams(0, -2, 1f); txp.setMarginStart(ui.dp(12)); row.addView(tx, txp);
         row.setOnClickListener(v -> {
             if ("custom".equals(key) && !new java.io.File(getFilesDir(), Geoid.CUSTOM_FILE).exists()) openGeoidFile();
-            else { Geoid.setModel(this, key); recreate(); }
+            else { Geoid.setModel(this, key); applySettingsChange(); }
         });
         return row;
     }
@@ -2578,8 +2619,44 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private String themeName() { String l = store.theme(); return l.equals("light") ? ui.t("Light", "فاتح") : l.equals("dark") ? ui.t("Dark", "داكن") : ui.t("System", "النظام"); }
     private String crsLabel() { Crs c = Crs.fromKey(store.crsKey()); return c.label; }
 
+    /** Anchor the viewport to a settings card so translated text can change heights above it. */
+    private void rememberSettingsPlace() {
+        if (settingsScroll == null || settingsScroll.getHeight() <= 0
+                || settingsCards == null || settingsCards.getChildCount() == 0) return;
+        int y = settingsScroll.getScrollY();
+        settingsAnchor = 0;
+        for (int i = 1; i < settingsCards.getChildCount(); i++) {
+            if (settingsCards.getChildAt(i).getTop() > y) break;
+            settingsAnchor = i;
+        }
+        settingsOffset = y - settingsCards.getChildAt(settingsAnchor).getTop();
+    }
+
+    private void refreshSettingsView() {
+        if (content == null || panels[SETTINGS_TAB] == null) return;
+        rememberSettingsPlace();
+        View old = panels[SETTINGS_TAB];
+        int visibility = old.getVisibility();
+        content.removeView(old);
+        panels[SETTINGS_TAB] = buildSettings();
+        panels[SETTINGS_TAB].setVisibility(visibility);
+        content.addView(panels[SETTINGS_TAB], SETTINGS_TAB, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private void applySavedRailPosition() {
+        if (mapNormalFabs instanceof LinearLayout) applyRailPos((FrameLayout) mapNormalFabs.getParent(), (LinearLayout) mapNormalFabs);
+    }
+
+    /** Preference changes that don't alter the app theme/language stay in this activity and keep the user's project and viewport. */
+    private void applySettingsChange() {
+        if (cad != null) cad.reloadInteractionSettings();
+        if (map != null) { refreshMap(); refreshPoints(); if (guiding) updateGuide(); }
+        refreshSettingsView();
+    }
+
     private View buildSettings() {
         LinearLayout root = ui.vbox(); ScrollView sv = new ScrollView(this); LinearLayout col = ui.vbox(); sv.addView(col);
+        settingsScroll = sv; settingsCards = col;
         root.addView(title(ui.t("Settings", "الإعدادات"), null), new LinearLayout.LayoutParams(-1, -2));
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         LinearLayout c = ui.cardBox(); col.addView(c);
@@ -2589,42 +2666,42 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         c.addView(ui.divider());
         c.addView(alphaRow());
         c.addView(ui.divider());
-        c.addView(settingRow("globe", ui.t("Coordinate system", "نظام الإحداثيات"), crsLabel(), v -> crsSheet(ui.t("Coordinate system", "نظام الإحداثيات"), store.crsKey(), cc -> { store.setCrs(cc.key); recreate(); })));
+        c.addView(settingRow("globe", ui.t("Coordinate system", "نظام الإحداثيات"), crsLabel(), v -> crsSheet(ui.t("Coordinate system", "نظام الإحداثيات"), store.crsKey(), cc -> { store.setCrs(cc.key); applySettingsChange(); })));
         c.addView(ui.divider());
         { int ci = java.util.Arrays.asList(CrsCatalog.COUNTRY_CODES).indexOf(country());
-          c.addView(settingRow("globe", ui.t("Country", "الدولة"), ui.ar ? CrsCatalog.COUNTRY_AR[ci] : CrsCatalog.COUNTRY_EN[ci], v -> optionSheet(ui.t("Country", "الدولة"), CrsCatalog.COUNTRY_CODES, ui.ar ? CrsCatalog.COUNTRY_AR : CrsCatalog.COUNTRY_EN, country(), x -> { store.prefs.edit().putString("country", x).apply(); recreate(); })));
+          c.addView(settingRow("globe", ui.t("Country", "الدولة"), ui.ar ? CrsCatalog.COUNTRY_AR[ci] : CrsCatalog.COUNTRY_EN[ci], v -> optionSheet(ui.t("Country", "الدولة"), CrsCatalog.COUNTRY_CODES, ui.ar ? CrsCatalog.COUNTRY_AR : CrsCatalog.COUNTRY_EN, country(), x -> { store.prefs.edit().putString("country", x).apply(); applySettingsChange(); })));
           c.addView(ui.divider());
           boolean ac = store.prefs.getBoolean("autoCountry", true);
-          c.addView(settingRow("globe", ui.t("Pick country from my location", "اختيار الدولة من موقعي"), ac ? ui.t("On", "يعمل") : ui.t("Off", "متوقف"), v -> { store.prefs.edit().putBoolean("autoCountry", !ac).apply(); recreate(); })); }
+          c.addView(settingRow("globe", ui.t("Pick country from my location", "اختيار الدولة من موقعي"), ac ? ui.t("On", "يعمل") : ui.t("Off", "متوقف"), v -> { store.prefs.edit().putBoolean("autoCountry", !ac).apply(); applySettingsChange(); })); }
         c.addView(ui.divider());
-        c.addView(settingRow("ruler", ui.t("Arrival distance", "مسافة الوصول"), trimTol(store.tolerance()) + " " + ui.t("m", "م"), v -> optionSheet(ui.t("Arrival distance", "مسافة الوصول"), new String[]{"0.5", "1", "2", "5"}, new String[]{"0.5 m", "1 m", "2 m", "5 m"}, trimTol(store.tolerance()), x -> { store.prefs.edit().putFloat("tol", Float.parseFloat(x)).apply(); recreate(); })));
+        c.addView(settingRow("ruler", ui.t("Arrival distance", "مسافة الوصول"), trimTol(store.tolerance()) + " " + ui.t("m", "م"), v -> optionSheet(ui.t("Arrival distance", "مسافة الوصول"), new String[]{"0.5", "1", "2", "5"}, new String[]{"0.5 m", "1 m", "2 m", "5 m"}, trimTol(store.tolerance()), x -> { store.prefs.edit().putFloat("tol", Float.parseFloat(x)).apply(); applySettingsChange(); })));
         c.addView(ui.divider());
         { final String[] cmv = {"cross", "tap", "both"}; String[] cmn = {ui.t("Crosshair", "مؤشر التصويب"), ui.t("Tap on points", "الضغط على النقاط"), ui.t("Both", "كلاهما")};
           String cm = store.prefs.getString("connect", "cross"); int ci0 = java.util.Arrays.asList(cmv).indexOf(cm); final int ci = ci0 < 0 ? 0 : ci0;
-          c.addView(settingRow("magnet", ui.t("Connect points by", "ربط النقاط بـ"), cmn[ci], v -> optionSheet(ui.t("Connect points by", "ربط النقاط بـ"), cmv, cmn, cmv[ci], x -> { store.prefs.edit().putString("connect", x).apply(); recreate(); }))); }
+          c.addView(settingRow("magnet", ui.t("Connect points by", "ربط النقاط بـ"), cmn[ci], v -> optionSheet(ui.t("Connect points by", "ربط النقاط بـ"), cmv, cmn, cmv[ci], x -> { store.prefs.edit().putString("connect", x).apply(); applySettingsChange(); }))); }
         // Editing card: snap, loupe, button rail (approved mockup, Dec 8)
         LinearLayout ce = ui.cardBox(); col.addView(ce);
         ce.addView(ui.label(ui.t("Editing", "التحرير"), 13, ui.sub, true), ui.lp(-2, -2, 0, 4, 0, 4));
         boolean grd = store.prefs.getBoolean("grid", true);
-        ce.addView(switchRow("grid", ui.t("Background grid", "شبكة مربعات في الخلفية"), ui.t("Subtle metre grid in the No Map style", "خطوط خفيفة بالمتر في نمط بدون خريطة"), grd, v -> { store.prefs.edit().putBoolean("grid", !grd).apply(); recreate(); }));
+        ce.addView(switchRow("grid", ui.t("Background grid", "شبكة مربعات في الخلفية"), ui.t("Subtle metre grid in the No Map style", "خطوط خفيفة بالمتر في نمط بدون خريطة"), grd, v -> { store.prefs.edit().putBoolean("grid", !grd).apply(); applySettingsChange(); }));
         ce.addView(ui.divider());
         boolean snp = store.prefs.getBoolean("snap", true);
-        ce.addView(switchRow("magnet", ui.t("Snap to nearby points", "التقاط النقاط القريبة"), ui.t("Magnet pulls to points and vertices while dragging", "المغناطيس يلتقط النقاط والرؤوس أثناء السحب"), snp, v -> { store.prefs.edit().putBoolean("snap", !snp).apply(); recreate(); }));
+        ce.addView(switchRow("magnet", ui.t("Snap to nearby points", "التقاط النقاط القريبة"), ui.t("Magnet pulls to points and vertices while dragging", "المغناطيس يلتقط النقاط والرؤوس أثناء السحب"), snp, v -> { store.prefs.edit().putBoolean("snap", !snp).apply(); applySettingsChange(); }));
         ce.addView(ui.divider());
         int st = store.prefs.getInt("snapTol", 24);
-        ce.addView(valueRow(ui.t("Snap distance", "مسافة الالتقاط"), ui.t("About 2 mm on screen", "حوالي 2 ملم على الشاشة"), st + " px", v -> optionSheet(ui.t("Snap distance", "مسافة الالتقاط"), new String[]{"12", "16", "24", "32", "48"}, new String[]{"12 px", "16 px", "24 px", "32 px", "48 px"}, String.valueOf(st), x -> { store.prefs.edit().putInt("snapTol", Integer.parseInt(x)).apply(); recreate(); })));
+        ce.addView(valueRow(ui.t("Snap distance", "مسافة الالتقاط"), ui.t("About 2 mm on screen", "حوالي 2 ملم على الشاشة"), st + " px", v -> optionSheet(ui.t("Snap distance", "مسافة الالتقاط"), new String[]{"12", "16", "24", "32", "48"}, new String[]{"12 px", "16 px", "24 px", "32 px", "48 px"}, String.valueOf(st), x -> { store.prefs.edit().putInt("snapTol", Integer.parseInt(x)).apply(); applySettingsChange(); })));
         ce.addView(ui.divider());
         int pr = store.prefs.getInt("prec", 1);
-        ce.addView(valueRow(ui.t("Distance decimals", "الكسور العشرية للمسافات"), ui.t("Shown in every distance and length", "تظهر في كل المسافات والأطوال"), String.valueOf(pr), v -> optionSheet(ui.t("Distance decimals", "الكسور العشرية للمسافات"), new String[]{"0", "1", "2", "3"}, new String[]{"0", "1", "2", "3"}, String.valueOf(pr), x -> { store.prefs.edit().putInt("prec", Integer.parseInt(x)).apply(); recreate(); })));
+        ce.addView(valueRow(ui.t("Distance decimals", "الكسور العشرية للمسافات"), ui.t("Shown in every distance and length", "تظهر في كل المسافات والأطوال"), String.valueOf(pr), v -> optionSheet(ui.t("Distance decimals", "الكسور العشرية للمسافات"), new String[]{"0", "1", "2", "3"}, new String[]{"0", "1", "2", "3"}, String.valueOf(pr), x -> { store.prefs.edit().putInt("prec", Integer.parseInt(x)).apply(); applySettingsChange(); })));
         ce.addView(ui.divider());
         final String[] cfv = {"0", "1"}; final String[] cfn = {ui.t("Decimal degrees", "درجات عشرية"), ui.t("Degrees, minutes, seconds", "درجات ودقائق وثوانٍ")};
         int cf = store.prefs.getInt("crdFmt", 0);
-        ce.addView(valueRow(ui.t("Geographic coordinates", "الإحداثيات الجغرافية"), ui.t("How latitudes and longitudes are shown", "كيفية عرض خطوط الطول والعرض"), cfn[cf], v -> optionSheet(ui.t("Geographic coordinates", "الإحداثيات الجغرافية"), cfv, cfn, cfv[cf], x -> { store.prefs.edit().putInt("crdFmt", Integer.parseInt(x)).apply(); recreate(); })));
+        ce.addView(valueRow(ui.t("Geographic coordinates", "الإحداثيات الجغرافية"), ui.t("How latitudes and longitudes are shown", "كيفية عرض خطوط الطول والعرض"), cfn[cf], v -> optionSheet(ui.t("Geographic coordinates", "الإحداثيات الجغرافية"), cfv, cfn, cfv[cf], x -> { store.prefs.edit().putInt("crdFmt", Integer.parseInt(x)).apply(); applySettingsChange(); })));
         ce.addView(ui.divider());
         boolean lup = store.prefs.getBoolean("loupe", true);
-        ce.addView(switchRow("search", ui.t("Magnifier loupe", "العدسة المكبرة"), ui.t("Shows above your finger while dragging", "تظهر فوق إصبعك أثناء السحب"), lup, v -> { store.prefs.edit().putBoolean("loupe", !lup).apply(); recreate(); }));
+        ce.addView(switchRow("search", ui.t("Magnifier loupe", "العدسة المكبرة"), ui.t("Shows above your finger while dragging", "تظهر فوق إصبعك أثناء السحب"), lup, v -> { store.prefs.edit().putBoolean("loupe", !lup).apply(); applySettingsChange(); }));
         ce.addView(ui.divider());
-        ce.addView(valueRow(ui.t("Map button position", "موضع أزرار الخريطة"), ui.t("Right side · long-press and slide up or down · snaps to the nearer edge · tap to reset", "الجهة اليمنى · اضغط مطولًا واسحب رأسيًا · يثبت على أقرب حافة · المس لإعادة الضبط"), ui.t("Reset", "إعادة"), v -> { store.prefs.edit().remove("railX").remove("railY").apply(); recreate(); }));
+        ce.addView(valueRow(ui.t("Map button position", "موضع أزرار الخريطة"), ui.t("Right side · long-press and slide up or down · snaps to the nearer edge · tap to reset", "الجهة اليمنى · اضغط مطولًا واسحب رأسيًا · يثبت على أقرب حافة · المس لإعادة الضبط"), ui.t("Reset", "إعادة"), v -> { store.prefs.edit().remove("railX").remove("railY").apply(); railResetPending = true; applySettingsChange(); }));
         // Point marker card (approved mockup ptshape25c/d, Dec 10): shape + size of every survey point; default = today's circle
         LinearLayout pm = ui.cardBox(); col.addView(pm);
         pm.addView(ui.label(ui.t("Point marker", "علامة النقطة"), 13, ui.sub, true), ui.lp(-2, -2, 0, 4, 0, 4));
@@ -2638,21 +2715,21 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             android.graphics.drawable.GradientDrawable cb = ui.round(ui.card, 14); cb.setStroke(ui.dp(2), on ? ui.primary : ui.line); cell.setBackground(cb);
             cell.addView(new PtMarker.Glyph(this, sh, curSz), new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)));
             cell.setContentDescription(shNames[i]);
-            cell.setOnClickListener(v -> { store.prefs.edit().putString("ptShape", sh).apply(); recreate(); });
+            cell.setOnClickListener(v -> { store.prefs.edit().putString("ptShape", sh).apply(); applySettingsChange(); });
             shp.addView(cell, new LinearLayout.LayoutParams(0, -2, 1f));
         }
         pm.addView(shp, ui.lp(-1, -2, 0, 2, 0, 4));
         pm.addView(ui.divider());
         pm.addView(ui.label(ui.t("Size", "الحجم"), 15, ui.text, true), ui.lp(-2, -2, 0, 8, 0, 6));
-        LinearLayout sseg = segmented(new String[]{ui.t("Small", "صغير"), ui.t("Normal", "عادي"), ui.t("Large", "كبير")}, curSz, i -> { store.prefs.edit().putInt("ptSize", i).apply(); recreate(); });
+        LinearLayout sseg = segmented(new String[]{ui.t("Small", "صغير"), ui.t("Normal", "عادي"), ui.t("Large", "كبير")}, curSz, i -> { store.prefs.edit().putInt("ptSize", i).apply(); applySettingsChange(); });
         pm.addView(sseg, ui.lp(-1, -2, 0, 2, 0, 4));
         pm.addView(ui.divider());
         pm.addView(ui.label(ui.t("Point color", "لون النقطة"), 15, ui.text, true), ui.lp(-2, -2, 0, 8, 0, 6));
         final boolean autoCol = PtMarker.autoColor(store.prefs); final int curCol = PtMarker.color(store.prefs);
         LinearLayout crow = ui.hbox(); crow.setPadding(0, ui.dp(2), 0, ui.dp(4));
-        crow.addView(colorSwatch(null, autoCol, v -> { store.prefs.edit().putBoolean("ptColorAuto", true).apply(); recreate(); }));
+        crow.addView(colorSwatch(null, autoCol, v -> { store.prefs.edit().putBoolean("ptColorAuto", true).apply(); applySettingsChange(); }));
         final int[] swCols = {PtMarker.NORMAL_GREEN, 0xFF14532D, 0xFF3B82F6, 0xFFE8590C, 0xFFE03131, 0xFFF59F00, 0xFF9C36B5, 0xFFFFFFFF};
-        for (int ci = 0; ci < swCols.length; ci++) { final int sc = swCols[ci]; crow.addView(colorSwatch(sc, !autoCol && curCol == sc, v -> { store.prefs.edit().putBoolean("ptColorAuto", false).putInt("ptColor", sc).apply(); recreate(); })); }
+        for (int ci = 0; ci < swCols.length; ci++) { final int sc = swCols[ci]; crow.addView(colorSwatch(sc, !autoCol && curCol == sc, v -> { store.prefs.edit().putBoolean("ptColorAuto", false).putInt("ptColor", sc).apply(); applySettingsChange(); })); }
         android.widget.HorizontalScrollView cscroll = new android.widget.HorizontalScrollView(this); cscroll.setHorizontalScrollBarEnabled(false); cscroll.addView(crow);   // never clipped at the right edge (device screenshot Dec 10)
         pm.addView(cscroll, ui.lp(-1, -2, 0, 2, 0, 2));   // picking a color recolors every marker shape; no preview strip (Basem 1:29am)
         // Map labels card: which parts a point label shows + layout (approved mockup, Dec 8)
@@ -2667,16 +2744,16 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         cl.addView(ui.divider());
         cl.addView(ui.label(ui.t("Label layout", "شكل التسمية"), 15, ui.text, true), ui.lp(-2, -2, 0, 8, 0, 6));
         int lay = MapLabels.vertical(store.prefs) ? 1 : 0;
-        LinearLayout lseg = segmented(new String[]{ui.t("Horizontal", "أفقي"), ui.t("Vertical", "رأسي")}, lay, i -> { store.prefs.edit().putBoolean("labVertical", i == 1).apply(); recreate(); });
+        LinearLayout lseg = segmented(new String[]{ui.t("Horizontal", "أفقي"), ui.t("Vertical", "رأسي")}, lay, i -> { store.prefs.edit().putBoolean("labVertical", i == 1).apply(); applySettingsChange(); });
         cl.addView(lseg, ui.lp(-1, -2, 0, 2, 0, 4));
         cl.addView(ui.divider());
         boolean lbg = store.prefs.getBoolean("labelBg", true);
-        cl.addView(switchRow("text", ui.t("Text background", "خلفية نص التسميات"), ui.t("White pill behind point names and CAD text", "خلفية بيضاء خلف أسماء النقاط ونصوص الكاد"), lbg, v -> { store.prefs.edit().putBoolean("labelBg", !lbg).apply(); if (map != null) map.invalidate(); }));   // approved mockup textbg25, Dec 10; live apply - an activity restart here read as an app crash on device (Dec 10)
+        cl.addView(switchRow("text", ui.t("Text background", "خلفية نص التسميات"), ui.t("White pill behind point names and CAD text", "خلفية بيضاء خلف أسماء النقاط ونصوص الكاد"), lbg, v -> { store.prefs.edit().putBoolean("labelBg", !store.prefs.getBoolean("labelBg", true)).apply(); applySettingsChange(); }));   // approved mockup textbg25, Dec 10; live apply - an activity restart here read as an app crash on device (Dec 10)
         cl.addView(ui.divider());
         { final String[] lhv = {"auto", "early", "late", "never"};   // default = today's density guard (Basem, Dec 10: الافتراضي يبقي المسافه الحاليه)
           final String[] lhn = {ui.t("Auto - current", "تلقائي - الحالي"), ui.t("Hide earlier", "إخفاء أبكر"), ui.t("Hide later", "إخفاء متأخر"), ui.t("Always show", "إظهار دائمًا")};
           String lh = store.prefs.getString("labelHide", "auto"); int lhi = java.util.Arrays.asList(lhv).indexOf(lh); if (lhi < 0) lhi = 0; final int lhf = lhi;
-          c.addView(settingRow("eyeoff", ui.t("Hide names when crowded", "إخفاء الأسماء عند الزحمة"), lhn[lhf], v -> optionSheet(ui.t("Hide names when crowded", "إخفاء الأسماء عند الزحمة"), lhv, lhn, lhv[lhf], x -> { store.prefs.edit().putString("labelHide", x).apply(); recreate(); }))); }
+          c.addView(settingRow("eyeoff", ui.t("Hide names when crowded", "إخفاء الأسماء عند الزحمة"), lhn[lhf], v -> optionSheet(ui.t("Hide names when crowded", "إخفاء الأسماء عند الزحمة"), lhv, lhn, lhv[lhf], x -> { store.prefs.edit().putString("labelHide", x).apply(); applySettingsChange(); }))); }
         cl.addView(ui.divider());
         cl.addView(ui.label(ui.t("Labels appear when zoomed in. Anything a point does not have (elevation or code) is left out, never 0.", "تظهر التسميات عند التقريب الكافي، وما لا تملكه النقطة من منسوب أو كود يُترك تلقائيًا ولا يُكتب صفر أبدًا"), 12, ui.sub, false), ui.lp(-1, -2, 0, 6, 0, 4));
         // Elevation and geoid card (approved mockup, Dec 8)
@@ -2697,14 +2774,24 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         c2.addView(ui.divider());
         c2.addView(settingRow("info", ui.t("About", "حول"), null, v -> aboutDialog()));
         LinearLayout c3 = ui.cardBox(); col.addView(c3);
-        LinearLayout advBox = ui.vbox(); advBox.setVisibility(View.GONE);
+        LinearLayout advBox = ui.vbox(); advBox.setVisibility(settingsAdvanced ? View.VISIBLE : View.GONE);
         TextView adv = ui.label(ui.t("Advanced", "متقدم"), 14, ui.primary, true); adv.setPadding(0, ui.dp(8), 0, ui.dp(8));
-        adv.setOnClickListener(v -> advBox.setVisibility(advBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+        adv.setOnClickListener(v -> { settingsAdvanced = !settingsAdvanced; advBox.setVisibility(settingsAdvanced ? View.VISIBLE : View.GONE); });
         c3.addView(adv); c3.addView(advBox);
-        advBox.addView(settingRow("ruler", ui.t("Custom system (Transverse Mercator)", "نظام مخصص (Transverse Mercator)"), null, v -> customCrs(cc -> { store.setCrs(cc.key); recreate(); })));
+        advBox.addView(settingRow("ruler", ui.t("Custom system (Transverse Mercator)", "نظام مخصص (Transverse Mercator)"), null, v -> customCrs(cc -> { store.setCrs(cc.key); applySettingsChange(); })));
         advBox.addView(settingRow("trash", ui.t("Clear this project", "مسح هذا المشروع"), null, v -> ui.dlg(this).setView(ui.msg(ui.t("Delete EVERYTHING in this project: all points, shapes, texts and placed blocks? One undo brings them back.", "حذف كل شيء في هذا المشروع: كل النقاط والأشكال والنصوص والبلوكات الموضوعة؟ تراجع واحد يعيدها.")))
                 .setPositiveButton(ui.t("Clear", "مسح"), (d, w) -> { store.pushUndo(); store.points.clear(); store.lines.clear(); store.texts.clear(); store.inserts.clear(); selected = -1; if (cad != null) cad.clearSel(); store.edited(); fitted = false; afterEdit(); })
                 .setNegativeButton(ui.t("Cancel", "إلغاء"), null).show()));
+        if (settingsAnchor >= 0) {
+            final int anchor = settingsAnchor, offset = settingsOffset;
+            sv.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                    if (sv.getHeight() <= 0 || col.getChildCount() <= anchor) return;
+                    sv.removeOnLayoutChangeListener(this);
+                    sv.scrollTo(0, Math.max(0, col.getChildAt(anchor).getTop() + offset));
+                }
+            });
+        }
         return root;
     }
 

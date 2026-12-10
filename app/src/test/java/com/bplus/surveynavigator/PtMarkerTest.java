@@ -58,6 +58,29 @@ public class PtMarkerTest {
         assertEquals(2, ccx.circles.size()); assertEquals(4, ccx.lines.size());
     }
 
+    @Test public void pairedMarkersHaveLongerStrokesAndSmallerRingsAtEverySize() {
+        for (int size = 0; size < 3; size++) for (boolean selected : new boolean[]{false, true}) {
+            float base = PtMarker.radius(size) + (selected ? 2 : 0);
+            int ink = selected ? 0xFFD9480F : PtMarker.NORMAL_GREEN;
+            for (String plain : new String[]{"plus", "x"}) {
+                Rec before = new Rec(), paired = new Rec();
+                PtMarker.draw(before, f, s, sh, plain, size, 50, 50, ink, selected);
+                PtMarker.draw(paired, f, s, sh, "circle" + plain, size, 50, 50, ink, selected);
+                assertEquals(base * 0.58f, paired.circles.get(0)[2], 0.01f);
+                assertEquals(paired.circles.get(0)[2], paired.circles.get(1)[2], 0.01f);
+                for (int i = 0; i < 4; i++) {
+                    float[] a = before.lines.get(i), b = paired.lines.get(i);
+                    double oldSpan = Math.hypot(a[2] - a[0], a[3] - a[1]);
+                    double expectedPlain = 2 * base * ("plus".equals(plain) ? 1 : 0.72 * Math.sqrt(2));
+                    assertEquals(expectedPlain, oldSpan, 0.01);
+                    assertEquals(oldSpan * 1.24, Math.hypot(b[2] - b[0], b[3] - b[1]), 0.01);
+                    assertTrue(Math.hypot(b[0] - 50, b[1] - 50) > paired.circles.get(0)[2]);
+                }
+                assertTrue(paired.colors.contains(ink));
+            }
+        }
+    }
+
     @Test public void sizeChangesRadius() {
         assertTrue(PtMarker.radius(0) < PtMarker.radius(1));
         assertTrue(PtMarker.radius(1) < PtMarker.radius(2));

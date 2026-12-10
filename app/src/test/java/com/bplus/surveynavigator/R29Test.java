@@ -59,7 +59,8 @@ public class R29Test {
         int sw = a.getResources().getDisplayMetrics().widthPixels;
         assertTrue("the panel is narrower than the screen with real margins: " + a.cad.toolPopup.getWidth() + " vs " + sw,
                 a.cad.toolPopup.getWidth() < sw - a.ui.dp(60));
-        assertEquals("the caret is no wider than the grid", ((Integer) gw).intValue(), wrap.getChildAt(1).getLayoutParams().width);
+        assertEquals("pointer is part of the popup itself", 1, wrap.getChildCount());
+        assertTrue("pointer has space inside the popup", wrap.getPaddingBottom() >= a.ui.dp(12));
         a.cad.toolPopup.dismiss();
         flush();
     }
@@ -133,7 +134,7 @@ public class R29Test {
         a.cad.refreshCard();
         flush();
         assertEquals(View.VISIBLE, a.cad.card.getVisibility());
-        a.cad.layersSheet();
+        a.sheet("Test sheet", null, a.ui.vbox(), null, null, true);
         flush();
         assertEquals("opening a sheet closes the card", View.GONE, a.cad.card.getVisibility());
         assertNotNull("the sheet is tracked", a.openSheet);
