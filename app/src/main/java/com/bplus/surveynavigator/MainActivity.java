@@ -64,7 +64,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     int workItems = 0;   // how many things workBounds() found (points + shape vertices + texts)
     // map
     MapView map; private MapOverlay mapOverlay; private TilesOverlay labelOverlay;
-    private View mapNormalTop, mapNormalFabs, mapGuideTop, mapGuideBottom, emptyCard; View selCard;   // selCard package-visible for tests
+    private View mapNormalTop, mapNormalFabs, mapGuideTop, mapGuideBottom, mapGuideFabs, emptyCard; View selCard;   // selCard package-visible for tests
     private TextView selTitle, mapDistChip, mapGuideInfo, mapGuideTitle; LinearLayout selSub;   // selSub package-visible for tests
     LinearLayout styleSeg;
     private boolean fitted = false;
@@ -428,6 +428,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         mapNormalFabs.setVisibility(guiding ? View.GONE : View.VISIBLE);
         mapGuideTop.setVisibility(guiding ? View.VISIBLE : View.GONE);
         mapGuideBottom.setVisibility(guiding ? View.VISIBLE : View.GONE);
+        if (mapGuideFabs != null) mapGuideFabs.setVisibility(guiding && guideMap ? View.VISIBLE : View.GONE);
         if (cad != null) cad.setVisible(!guiding);
         updateSelCard();
         updateEmptyCard();
@@ -524,19 +525,24 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         gt.addView(tg, ui.lp(-2, -2, 0, 8, 0, 0));
         f.addView(gt, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP)); mapGuideTop = gt;
         LinearLayout gb = ui.vbox(); gb.setPadding(ui.dp(12), 0, ui.dp(12), ui.dp(20));   // stacked: the guide readout gets the full width, Done below (same squeeze class as the point card, device screenshot Dec 10)
-        mapGuideInfo = ui.fitLine("", 12, ui.sub); mapGuideInfo.setBackground(ui.round(ui.card, 14)); mapGuideInfo.setElevation(ui.dp(3)); mapGuideInfo.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
-        gb.addView(mapGuideInfo, new LinearLayout.LayoutParams(-1, -2));
-        mapGuideTarget = ui.fitLine("", 12, ui.sub); mapGuideTarget.setBackground(ui.round(ui.card, 14)); mapGuideTarget.setElevation(ui.dp(3)); mapGuideTarget.setPadding(ui.dp(14), ui.dp(8), ui.dp(14), ui.dp(8));   // target coordinate + elevation, its own line (Basem, Dec 10: بيظهر الاحداثي والمنسوب)
-        gb.addView(mapGuideTarget, ui.lp(-1, -2, 0, 6, 0, 0));
+        LinearLayout gCard = ui.vbox(); gCard.setBackground(ui.round(ui.card, 18)); gCard.setElevation(ui.dp(3)); gCard.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10));   // one polished card: bearing line, hairline divider, coords line (approved mockup v5, Dec 10)
+        mapGuideInfo = ui.fitLine("", 13, ui.text); mapGuideInfo.setPadding(0, ui.dp(2), 0, ui.dp(6));
+        gCard.addView(mapGuideInfo, new LinearLayout.LayoutParams(-1, -2));
+        gCard.addView(ui.divider(), ui.lp(-1, 1, 0, 0, 0, 6));   /* explicit 1dp: a bare View with wrap height fills the AT_MOST spec and blows the card up (render test caught it) */
+        mapGuideTarget = ui.fitLine("", 12, ui.sub); mapGuideTarget.setPadding(0, 0, 0, ui.dp(2));   // target coordinate + elevation, its own line (Basem, Dec 10: بيظهر الاحداثي والمنسوب)
+        gCard.addView(mapGuideTarget, new LinearLayout.LayoutParams(-1, -2));
+        gb.addView(gCard, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout grow = ui.hbox();
-        LinearLayout stk = ui.hbox(); stk.setGravity(Gravity.CENTER); stk.setBackground(ui.round(ui.chip, 12));
-        stk.addView(icon("nav", 20, ui.primary)); TextView stl = ui.label(ui.t("Stake", "توقيع"), 15, ui.text, true); stl.setPaddingRelative(ui.dp(6), 0, 0, 0); stk.addView(stl);
-        stk.setOnClickListener(v -> { guideMap = false; applyMode(); updateGuide(); });   // straight to the stakeout (compass) screen (Basem, Dec 10: اوقع النقطه ازاى)
-        grow.addView(stk, new LinearLayout.LayoutParams(0, ui.dp(48), 1f));
         Button done = ui.button(ui.t("Done", "تمت"), true); done.setOnClickListener(v -> donePoint());
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0, ui.dp(48), 1f); dlp.setMarginStart(ui.dp(8)); grow.addView(done, dlp);
+        grow.addView(done, new LinearLayout.LayoutParams(0, ui.dp(48), 1f));   // Done alone, full width (Basem approved the marked screenshot, Dec 10): the Compass toggle above still reaches the stakeout screen
         gb.addView(grow, ui.lp(-1, -2, 0, 8, 0, 0));
         FrameLayout.LayoutParams gbp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM); f.addView(gb, gbp); mapGuideBottom = gb;
+        // guide-on-map controls, right edge opposite the zoom lenses: locate me (keeps zoom), guidance fit (frames me + target) - approved mockup v5, Dec 10
+        LinearLayout gz = ui.vbox();
+        gz.addView(fab("loc", false, 46, v -> guideLocateMe()), ui.lp(ui.dp(46), ui.dp(46), 0, 0, 0, 10));
+        gz.addView(fab("fit", false, 46, v -> guideFit()), ui.lp(ui.dp(46), ui.dp(46), 0, 0, 0, 0));
+        FrameLayout.LayoutParams gzp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL | Gravity.RIGHT); gzp.setMargins(ui.dp(12), 0, ui.dp(12), 0);
+        f.addView(gz, gzp); mapGuideFabs = gz;
         // empty state
         LinearLayout ec = ui.vbox(); ec.setBackground(ui.round(ui.card, 16)); ec.setElevation(ui.dp(4)); ec.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14));
         ec.addView(ui.label(ui.t("No points yet", "لا توجد نقاط بعد"), 16, ui.text, true));
@@ -638,6 +644,21 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         else Toast.makeText(this, ui.t("Waiting for GPS", "في انتظار الـGPS"), Toast.LENGTH_SHORT).show();
         if (followReq && followPaused) { followPaused = false; updateFollowButton(); }   // a tap resumes a paused follow
     }
+
+    /** Guide > Map locate button: recenter on the fix, keep his zoom (approved Dec 10). */
+    private void guideLocateMe() {
+        if (loc != null) map.getController().animateTo(new GeoPoint(loc.getLatitude(), loc.getLongitude()));
+        else Toast.makeText(this, ui.t("Waiting for GPS", "في انتظار الـGPS"), Toast.LENGTH_SHORT).show();
+    }
+    /** Guide > Map fit button: frame the fix and the target together (approved Dec 10). */
+    private void guideFit() {
+        if (loc == null || selected < 0 || selected >= store.points.size()) { Toast.makeText(this, ui.t("Waiting for GPS", "في انتظار الـGPS"), Toast.LENGTH_SHORT).show(); return; }
+        java.util.List<GeoPoint> g = new java.util.ArrayList<>();
+        g.add(new GeoPoint(loc.getLatitude(), loc.getLongitude()));
+        double[] ll = store.points.get(selected).latLon(); g.add(new GeoPoint(ll[0], ll[1]));
+        map.zoomToBoundingBox(BoundingBox.fromGeoPoints(g).increaseByScale(1.35f), false);
+    }
+    void guideFitForTest() { guideFit(); }
 
     // ---- follow mode: long-press the locate button toggles it; dragging the map pauses it; a tap resumes it
     boolean following() { return followReq && !followPaused; }
@@ -843,6 +864,23 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     String fmtDist(double m) { return m >= 1000 ? String.format(Locale.US, "%.2f ", m / 1000) + ui.t("km", "كم") : String.format(Locale.US, "%1$." + prec() + "f ", m) + ui.t("m", "م"); }
+    /** Guide-on-map arrow direction as a screen unit vector for a bearing relative to the map's rotation (bearing and rotation both clockwise from north/up; screen y points down). Basem's approved arrow (Dec 10). */
+    static double[] guideArrowVec(double bearingDeg, float mapRotationDeg) {
+        double a = Math.toRadians(bearingDeg - mapRotationDeg);
+        return new double[]{Math.sin(a), -Math.cos(a)};
+    }
+    /** Distance text for the guide-on-map chip under the arrow; empty when no fix or no target. */
+    String guideMapDistText() {
+        if (selected < 0 || selected >= store.points.size()) return "";
+        double[] d = distTo(store.points.get(selected));
+        return d == null ? "" : fmtDist(d[0]);
+    }
+
+    /** Ring center offset along the guidance line: about midway when the target is near, a fixed step ahead when it is far, never past the target (Basem's approved ring mockup, Dec 10). */
+    static float guideRingOffset(float linePx, float minOff, float maxOff) {
+        float o = Math.min(Math.max(linePx * 0.55f, minOff), maxOff);
+        return Math.min(o, linePx * 0.8f);
+    }
 
     /** {distance, bearing, dE, dN} from current location to point, or null without a fix. */
     private double[] distTo(Store.SPoint p) {
@@ -857,6 +895,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         final List<List<GeoPoint>> lines = new ArrayList<>();
         final List<Boolean> closed = new ArrayList<>();
         final Paint pp = new Paint(Paint.ANTI_ALIAS_FLAG), tp = new Paint(Paint.ANTI_ALIAS_FLAG), lp = new Paint(Paint.ANTI_ALIAS_FLAG), gp = new Paint(Paint.ANTI_ALIAS_FLAG), halo = new Paint(Paint.ANTI_ALIAS_FLAG), hfp = new Paint(Paint.ANTI_ALIAS_FLAG), selRing = new Paint(Paint.ANTI_ALIAS_FLAG), pwp = new Paint(Paint.ANTI_ALIAS_FLAG), prp = new Paint(Paint.ANTI_ALIAS_FLAG), mkSt = new Paint(Paint.ANTI_ALIAS_FLAG), mkSh = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint gRing = new Paint(Paint.ANTI_ALIAS_FLAG), gArrow = new Paint(Paint.ANTI_ALIAS_FLAG), gTxt = new Paint(Paint.ANTI_ALIAS_FLAG), gTxtH = new Paint(Paint.ANTI_ALIAS_FLAG), gChip = new Paint(Paint.ANTI_ALIAS_FLAG), gChipT = new Paint(Paint.ANTI_ALIAS_FLAG);   // guide-on-map ring/arrow (approved Dec 10)
         final RectF tmpR = new RectF();
         final float[] slotX = new float[4], slotY = new float[4];   // pointLabel slot scratch (no per-frame arrays, Dec 10)
         final Point tmp = new Point(), tmp2 = new Point();
@@ -1103,6 +1142,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 if (selected >= 0 && selected < pts.size()) {
                     pr.toPixels(pts.get(selected), tmp);
                     c.drawLine(tmp2.x, tmp2.y, tmp.x, tmp.y, gp);
+                    if (guiding && guideMap) drawGuideRing(c, mv, tmp2, tmp);   // approved Dec 10: thin ring + cardinals on the guidance line, arrow toward the point, distance chip below
                 }
                 pp.setColor(Color.WHITE); c.drawCircle(tmp2.x, tmp2.y, 16, pp);
                 pp.setColor(0xFF1971C2); c.drawCircle(tmp2.x, tmp2.y, 11, pp);
@@ -1132,6 +1172,40 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 pointLabel(c, i, tmp.x, tmp.y, placed, false);
             }
         }
+        /** Basem's approved guide-on-map indicator (Dec 10): thin unfilled ring on the guidance line with small bare N/E/S/W letters on its perimeter (map-relative: N follows the map's north), a blue arrow lying on the line toward the point, and the distance on a dark chip below. */
+        void drawGuideRing(Canvas c, MapView mv, Point u, Point t) {
+            float dx = t.x - u.x, dy = t.y - u.y, len = (float) Math.hypot(dx, dy); if (len < 1) return;
+            float ux = dx / len, uy = dy / len;
+            float r = ui.dp(46), off = guideRingOffset(len, ui.dp(70), ui.dp(150));
+            float cx = u.x + ux * off, cy = u.y + uy * off;
+            float rot = mv.getMapOrientation();
+            gRing.setStyle(Paint.Style.STROKE); gRing.setStrokeWidth(ui.dp(2)); gRing.setColor(ui.primary);
+            c.drawCircle(cx, cy, r, gRing);
+            gTxt.setColor(Color.WHITE); gTxt.setTextSize(ui.dp(14)); gTxt.setTextAlign(Paint.Align.CENTER); gTxt.setFakeBoldText(true); gTxt.setStyle(Paint.Style.FILL);
+            gTxtH.set(gTxt); gTxtH.setStyle(Paint.Style.STROKE); gTxtH.setStrokeWidth(ui.dp(2)); gTxtH.setColor(0xFF1E2228);
+            String[] cards = {"N", "E", "S", "W"};
+            for (int i = 0; i < 4; i++) {
+                double[] v = guideArrowVec(i * 90, rot);
+                float lx = cx + (float) v[0] * r, ly = cy + (float) v[1] * r;
+                float ty = ly - (gTxt.descent() + gTxt.ascent()) / 2;
+                c.drawText(cards[i], lx, ty, gTxtH); c.drawText(cards[i], lx, ty, gTxt);
+            }
+            float back = r * 0.5f, shaft = r * 0.4f, hl = r * 0.45f, hw = r * 0.29f;   // head tip at 0.85r, inside the ring
+            float bx = cx - ux * back, by = cy - uy * back, ax = cx + ux * shaft, ay = cy + uy * shaft;
+            gArrow.setColor(ui.primary); gArrow.setStrokeWidth(ui.dp(5)); gArrow.setStrokeCap(Paint.Cap.ROUND); gArrow.setStyle(Paint.Style.FILL);
+            c.drawLine(bx, by, ax, ay, gArrow);
+            Path head = new Path(); head.moveTo(ax + ux * hl, ay + uy * hl); head.lineTo(ax - uy * hw, ay + ux * hw); head.lineTo(ax + uy * hw, ay - ux * hw); head.close();
+            c.drawPath(head, gArrow);
+            String dt = guideMapDistText();
+            if (!dt.isEmpty()) {
+                gChipT.setColor(ui.primary); gChipT.setTextSize(ui.dp(15)); gChipT.setTextAlign(Paint.Align.CENTER); gChipT.setFakeBoldText(true); gChipT.setStyle(Paint.Style.FILL);
+                float tw = gChipT.measureText(dt), pad = ui.dp(12), chh = ui.dp(34), top = cy + r + ui.dp(12);
+                tmpR.set(cx - tw / 2 - pad, top, cx + tw / 2 + pad, top + chh);
+                gChip.setColor(0xEB2B3138); gChip.setStyle(Paint.Style.FILL); c.drawRoundRect(tmpR, chh / 2, chh / 2, gChip);
+                c.drawText(dt, cx, top + chh / 2 - (gChipT.descent() + gChipT.ascent()) / 2, gChipT);
+            }
+        }
+
         /** White pill with a thin ring behind on-map text: dark text stays readable over ANY base map and theme (device feedback Dec 9). */
         void labelPill(Canvas c, float l, float t, float rr, float b) {   // reused paints/rect: no per-label allocations every frame (performance, Dec 9)
             pwp.setColor(Color.WHITE); tmpR.set(l, t, rr, b); c.drawRoundRect(tmpR, 14, 14, pwp);
@@ -2504,10 +2578,17 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private void donePoint() {
         if (selected < 0 || selected >= store.points.size()) return;
         store.points.get(selected).reached = true; store.saveView();
-        int n = store.points.size(), next = -1;
+        if (guideMap) {   // Guide > Map Done = mark reached + close the guidance window, no auto-advance (Basem approved ✅ Dec 10)
+            boolean anyLeft = false;
+            for (Store.SPoint q : store.points) if (!q.reached) { anyLeft = true; break; }
+            if (!anyLeft) Toast.makeText(this, ui.t("All points done", "تمت كل النقاط"), Toast.LENGTH_LONG).show();
+            setGuiding(false);
+            return;
+        }
+        int n = store.points.size(), next = -1;   // Compass "Point done": unchanged - advance to the next unreached point
         for (int k = 1; k <= n; k++) { int j = (selected + k) % n; if (!store.points.get(j).reached) { next = j; break; } }
         if (next < 0) { Toast.makeText(this, ui.t("All points done", "تمت كل النقاط"), Toast.LENGTH_LONG).show(); refreshAll(); return; }
-        select(next); refreshPoints(); if (guideMap) focusSelected();
+        select(next); refreshPoints();
     }
 
     private void updateGuide() {
@@ -2537,7 +2618,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         String u = ui.t("m", "م");
         stakeNE.setText(String.format(Locale.US, "%s %.1f %s · %s %.1f %s · %s %.0f°", ns, Math.abs(d[3]), u, ew, Math.abs(d[2]), u, ui.t("Bearing", "الاتجاه"), d[1]));   // one shrink-fit line (approved Dec 10)
         if (stakeTarget != null) stakeTarget.setText(fmtCoord(p));   // target coordinate + elevation always visible while staking (Basem, Dec 10)
-        mapGuideInfo.setText(String.format(Locale.US, "%s %.0f° · %s %.1f %s · %s %.1f %s", ui.t("Bearing", "الاتجاه"), d[1], ns, Math.abs(d[3]), u, ew, Math.abs(d[2]), u));
+        mapGuideInfo.setText(String.format(Locale.US, "%.0f° · %s %.1f %s · %s %.1f %s", d[1], ns, Math.abs(d[3]), u, ew, Math.abs(d[2]), u));   // approved v5 card: bearing, offsets (Dec 10)
         if (mapGuideTarget != null) mapGuideTarget.setText(fmtCoord(p));
         stakeAcc.setText(String.format(Locale.US, ui.t("GPS accuracy ± %.1f m", "دقة الـGPS ± %.1f م"), loc.getAccuracy()));
         stakeMsg.setText(arrived ? ui.t("You have arrived", "وصلت") : (loc.getAccuracy() > 8 ? ui.t("GPS accuracy is low. Wait in the open for a better fix.", "دقة الـGPS ضعيفة. انتظر في مكان مكشوف.") : ""));
