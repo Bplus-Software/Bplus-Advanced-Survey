@@ -71,7 +71,7 @@ public class Gesture23Test {
 
     @Test public void panWorksRightAfterLongPressBox() {
         setup("street");
-        a.cad.setMode(CadUi.BOX);   // the window gesture lives inside the Box tool (approved Dec 9)
+        a.cad.setMode(CadUi.SELECT);   // the window gesture lives inside Select (Box merged, approved Dec 10)
         long t = SystemClock.uptimeMillis();
         a.map.dispatchTouchEvent(ev(MotionEvent.ACTION_DOWN, t, 500, 900));
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();   // long press fires, box arms
@@ -135,40 +135,41 @@ public class Gesture23Test {
         assertEquals("no snap back after the gesture", afterDrag.getLongitude(), settled.getLongitude(), 1e-5);
     }
 
-    @Test public void selectModeLongPressNeverArms() {
+    @Test public void selectModeLongPressArmsWindow() {
         setup("street");
         long t = SystemClock.uptimeMillis();
         a.map.dispatchTouchEvent(ev(MotionEvent.ACTION_DOWN, t, 500, 900));
-        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();   // any old-style timer would fire here
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();   // the long press fires: the window arms inside Select (approved Dec 10)
+        assertTrue("a long press on empty space arms the window in Select", a.cad.boxArm);
         t += 600;
         for (int i = 1; i <= 5; i++) a.map.dispatchTouchEvent(ev(MotionEvent.ACTION_MOVE, t + i * 16, 500 - i * 30, 900));
         a.map.dispatchTouchEvent(ev(MotionEvent.ACTION_UP, t + 120, 350, 900));
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        assertEquals("plain Select never starts a window (approved Dec 9)", 0, a.cad.selTotal());
-        assertFalse("no rubber band in plain Select", a.cad.boxArm);
+        assertEquals("an empty window selects nothing", 0, a.cad.selTotal());
+        assertFalse("the rubber band is gone after the finger lifts", a.cad.boxArm);
         GeoPoint before2 = new GeoPoint(a.map.getProjection().getCurrentCenter());
         drag(700, 1100, 300, 1100, 8);   // a fresh drag still pans normally
         GeoPoint after2 = new GeoPoint(a.map.getProjection().getCurrentCenter());
         assertTrue("the next drag pans normally", Math.abs(after2.getLatitude() - before2.getLatitude()) + Math.abs(after2.getLongitude() - before2.getLongitude()) > 1e-6);
     }
 
-    @Test public void boxModeDragStillPans() {
+    @Test public void selectModeQuickDragPans() {
         setup("street");
-        a.cad.setMode(CadUi.BOX);
+        a.cad.setMode(CadUi.SELECT);
         GeoPoint before = new GeoPoint(a.map.getProjection().getCurrentCenter());
-        drag(700, 900, 300, 700, 10);   // a quick drag in Box mode: pan, not a window
+        drag(700, 900, 300, 700, 10);   // a quick drag in Select: pan, not a window
         GeoPoint after = new GeoPoint(a.map.getProjection().getCurrentCenter());
-        assertTrue("a quick drag in Box mode pans", Math.abs(after.getLatitude() - before.getLatitude()) + Math.abs(after.getLongitude() - before.getLongitude()) > 1e-6);
-        assertEquals("a quick drag in Box mode selects nothing", 0, a.cad.selTotal());
+        assertTrue("a quick drag in Select pans", Math.abs(after.getLatitude() - before.getLatitude()) + Math.abs(after.getLongitude() - before.getLongitude()) > 1e-6);
+        assertEquals("a quick drag in Select selects nothing", 0, a.cad.selTotal());
     }
 
-    @Test public void boxModeLongPressWindowSelects() {
+    @Test public void selectLongPressWindowSelects() {
         setup("street");
         Store.SLine ln = new Store.SLine(); ln.crs = s.crsKey(); ln.layer = "DRAW"; ln.pts.add(new double[]{553000, 2734000}); ln.pts.add(new double[]{553020, 2734020}); s.lines.add(ln);
         double[] ll0 = Crs.fromKey(s.crsKey()).toLatLon(553000, 2734000); double[] ll1 = Crs.fromKey(s.crsKey()).toLatLon(553020, 2734020);
         android.graphics.Point p0 = new android.graphics.Point(), p1 = new android.graphics.Point();
         a.map.getProjection().toPixels(new GeoPoint(ll0[0], ll0[1]), p0); a.map.getProjection().toPixels(new GeoPoint(ll1[0], ll1[1]), p1);
-        a.cad.setMode(CadUi.BOX);
+        a.cad.setMode(CadUi.SELECT);
         long t = SystemClock.uptimeMillis();
         int x0 = Math.min(p0.x, p1.x) - 160, y0 = Math.min(p0.y, p1.y) - 160, x1 = Math.max(p0.x, p1.x) + 160, y1 = Math.max(p0.y, p1.y) + 160;
         a.map.dispatchTouchEvent(ev(MotionEvent.ACTION_DOWN, t, x0, y0));
@@ -177,31 +178,39 @@ public class Gesture23Test {
         for (int i = 1; i <= 5; i++) a.map.dispatchTouchEvent(ev(MotionEvent.ACTION_MOVE, t + i * 16, x0 + (x1 - x0) * i / 5, y0 + (y1 - y0) * i / 5));
         a.map.dispatchTouchEvent(ev(MotionEvent.ACTION_UP, t + 120, x1, y1));
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        assertEquals("long press + drag inside Box selects the line (a single shape keeps its card)", 1, a.cad.effLines().size());
+        assertEquals("long press + drag inside Select selects the line (a single shape keeps its card)", 1, a.cad.effLines().size());
         assertEquals("single-shape selection keeps its card (selKind 1)", 1, a.cad.selKind);
-        assertEquals("Box mode stays on after a window", CadUi.BOX, a.cad.mode);
+        assertEquals("Select stays on after a window", CadUi.SELECT, a.cad.mode);
     }
 
-    @Test public void emptyTapExitsBoxMode() {
-        setup("street");
-        a.cad.setMode(CadUi.BOX);
-        long t = SystemClock.uptimeMillis();
-        a.cad.pick(ev(MotionEvent.ACTION_UP, t, 540, 900));   // empty map tap: exits Box (approved Dec 9)
-        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        assertEquals("an empty tap exits Box back to Select", CadUi.SELECT, a.cad.mode);
-    }
-
-    @Test public void shapeTapStaysInBoxMode() {
+    @Test public void emptyTapHidesPanelKeepsSelection() {
         setup("street");
         Store.SLine ln = new Store.SLine(); ln.crs = s.crsKey(); ln.layer = "DRAW"; ln.pts.add(new double[]{553000, 2734000}); ln.pts.add(new double[]{553020, 2734020}); s.lines.add(ln);
         double[] llm = Crs.fromKey(s.crsKey()).toLatLon(553010, 2734010);
         android.graphics.Point pm = new android.graphics.Point(); a.map.getProjection().toPixels(new GeoPoint(llm[0], llm[1]), pm);
-        a.cad.setMode(CadUi.BOX);
         long t = SystemClock.uptimeMillis();
-        a.cad.pick(ev(MotionEvent.ACTION_UP, t, pm.x, pm.y));   // tap the shape: selects, stays in Box (approved Dec 9)
+        a.cad.pick(ev(MotionEvent.ACTION_UP, t, pm.x, pm.y));   // tap the shape: selects
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         assertEquals(1, a.cad.selKind);
-        assertEquals("a shape tap keeps Box mode on", CadUi.BOX, a.cad.mode);
+        assertEquals(View.VISIBLE, a.cad.card.getVisibility());
+        a.cad.pick(ev(MotionEvent.ACTION_UP, t + 50, 540, 1200));   // an empty tap: the panel hides, the selection stays (Basem, Dec 10)
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        assertEquals("the selection survives an empty tap", 1, a.cad.selKind);
+        assertEquals(View.GONE, a.cad.card.getVisibility());
+        assertEquals(CadUi.SELECT, a.cad.mode);
+    }
+
+    @Test public void shapeTapSelectsInPlainSelect() {
+        setup("street");
+        Store.SLine ln = new Store.SLine(); ln.crs = s.crsKey(); ln.layer = "DRAW"; ln.pts.add(new double[]{553000, 2734000}); ln.pts.add(new double[]{553020, 2734020}); s.lines.add(ln);
+        double[] llm = Crs.fromKey(s.crsKey()).toLatLon(553010, 2734010);
+        android.graphics.Point pm = new android.graphics.Point(); a.map.getProjection().toPixels(new GeoPoint(llm[0], llm[1]), pm);
+        a.cad.setMode(CadUi.SELECT);
+        long t = SystemClock.uptimeMillis();
+        a.cad.pick(ev(MotionEvent.ACTION_UP, t, pm.x, pm.y));   // tap the shape: selects, stays in Select
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        assertEquals(1, a.cad.selKind);
+        assertEquals("a shape tap keeps Select on", CadUi.SELECT, a.cad.mode);
     }
 
     @Test public void panWithPointsLoaded() {

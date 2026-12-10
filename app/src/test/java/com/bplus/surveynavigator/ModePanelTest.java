@@ -50,23 +50,24 @@ public class ModePanelTest {
         return null;
     }
 
-    @Test public void boxEnterOpensNoPanel() {
+    @Test public void barHasFiveCellsAndNoBox() {
         setup();
-        a.cad.setMode(CadUi.BOX);
-        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        assertEquals("Box opens NO card (device feedback Dec 9)", View.GONE, a.cad.card.getVisibility());
+        assertEquals("bar cells: Select, Draw, Edit, Measure, Layers - Box merged into Select (approved Dec 10)", 5, a.cad.bar.getChildCount());
+        assertNotNull(findText(a.cad.bar, "Select"));
+        assertNull("no Box cell anywhere in the bar", findText(a.cad.bar, "Box"));
+        assertEquals("Select opens NO card", View.GONE, a.cad.card.getVisibility());
         assertFalse("no tool dropdown either", a.cad.hasFloatRow());
     }
 
-    @Test public void boxSelectionShowsActionBarImmediately() {
+    @Test public void selectionShowsActionBarImmediately() {
         setup(); twoLines();
-        a.cad.setMode(CadUi.BOX);
+        a.cad.setMode(CadUi.SELECT);
         a.cad.selSet.add(0); a.cad.selSet.add(1); a.cad.refreshCard();
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        assertEquals(CadUi.BOX, a.cad.mode);
-        assertEquals("selection shows its action bar at once, inside Box", View.VISIBLE, a.cad.card.getVisibility());
+        assertEquals(CadUi.SELECT, a.cad.mode);
+        assertEquals("selection shows its action bar at once", View.VISIBLE, a.cad.card.getVisibility());
         assertNotNull(findText(a.cad.card, "selected"));
-        assertNull("never the stray Total length panel in Box", findText(a.cad.card, "Total length"));
+        assertNull("never the stray Total length panel", findText(a.cad.card, "Total length"));
     }
 
     @Test public void switchingFromMeasureToSelectClosesThePanel() {
@@ -103,28 +104,25 @@ public class ModePanelTest {
     }
 
     @Test public void highlightMatchesTheRealMode() {
-        setup();
+        setup();   // bar cells: 0 Select, 1 Draw, 2 Edit, 3 Measure, 4 Layers (Box merged, approved Dec 10)
         a.cad.setMode(CadUi.SELECT);
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        assertTrue(cellOn(0)); assertFalse(cellOn(1)); assertFalse(cellOn(4));
-        a.cad.setMode(CadUi.BOX);
-        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        assertTrue(cellOn(1)); assertFalse(cellOn(0)); assertFalse(cellOn(4)); assertFalse(cellOn(2));
+        assertTrue(cellOn(0)); assertFalse(cellOn(1)); assertFalse(cellOn(3));
         a.cad.setMeasureKind(0);
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        assertTrue("Measure lit while measuring", cellOn(4));
-        assertFalse("Box is NOT lit while measuring (device feedback Dec 9)", cellOn(1));
+        assertTrue("Measure lit while measuring", cellOn(3));
+        assertFalse("Select is NOT lit while measuring (device feedback Dec 9)", cellOn(0));
         a.cad.setMode(CadUi.SELECT); a.cad.drawSheet();
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        assertTrue("Draw lit while its grid is open", cellOn(2));
+        assertTrue("Draw lit while its grid is open", cellOn(1));
         a.cad.hideDrawRow(); a.cad.editRowToggle();
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        assertTrue("Edit lit while its grid is open", cellOn(3));
+        assertTrue("Edit lit while its grid is open", cellOn(2));
     }
 
     @Test public void measureIsActiveForShapeSelectionsAndListsEachShape() {
         setup(); twoLines();
-        a.cad.setMode(CadUi.BOX);
+        a.cad.setMode(CadUi.SELECT);
         a.cad.selSet.add(0); a.cad.selSet.add(1); a.cad.refreshCard();
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         View m = findCell(a.cad.card, "Measure");
@@ -141,7 +139,7 @@ public class ModePanelTest {
     @Test public void measureStaysOffForPointOnlySelections() {
         setup();
         Store.SPoint p = new Store.SPoint(); p.name = "P1"; p.crs = s.crsKey(); p.e = 553100; p.n = 2734100; s.points.add(p);
-        a.cad.setMode(CadUi.BOX);
+        a.cad.setMode(CadUi.SELECT);
         a.cad.selPts.add(0); a.cad.refreshCard();
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         View m = findCell(a.cad.card, "Measure");

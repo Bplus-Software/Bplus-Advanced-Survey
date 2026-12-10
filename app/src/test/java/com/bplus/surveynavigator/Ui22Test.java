@@ -43,10 +43,10 @@ public class Ui22Test {
     private void layoutW(int px) { View v = a.getWindow().getDecorView(); v.measure(View.MeasureSpec.makeMeasureSpec(px, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2280, View.MeasureSpec.EXACTLY)); v.layout(0, 0, px, 2280); }
     private Point px(double e, double n) { double[] ll = Crs.fromKey(s.crsKey()).toLatLon(e, n); Point p = new Point(); a.map.getProjection().toPixels(new GeoPoint(ll[0], ll[1]), p); return p; }
 
-    @Test public void barIsSixCellsAndLabelsFit() {
+    @Test public void barIsFiveCellsAndLabelsFit() {
         for (String lang : new String[]{"en", "ar"}) {
             setup(lang);
-            assertEquals("bar cells: Select, Box, Draw, Edit, Measure, Layers - point is the first chip in the Draw grid, box select is its own tool (approved Dec 9)", 6, a.cad.bar.getChildCount());
+            assertEquals("bar cells: Select, Draw, Edit, Measure, Layers - Box merged into Select via long-press-drag (approved Dec 10)", 5, a.cad.bar.getChildCount());
             for (int i = 0; i < a.cad.bar.getChildCount(); i++) {
                 LinearLayout cell = (LinearLayout) a.cad.bar.getChildAt(i);
                 TextView tv = (TextView) cell.getChildAt(1);

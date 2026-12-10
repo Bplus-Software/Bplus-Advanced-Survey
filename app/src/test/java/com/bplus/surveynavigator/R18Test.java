@@ -63,9 +63,9 @@ public class R18Test {
         assertEquals(45, EditGeo.angleDeg(new double[]{1, 1}, V, new double[]{0, 5}), 1e-9);
     }
 
-    @Test public void barHasSixToolsAndRows() {
+    @Test public void barHasFiveToolsAndRows() {
         MainActivity a = app("en");
-        assertEquals(6, a.cad.bar.getChildCount());   // Select + Box + Draw + Edit + Measure + Layers (approved Dec 9): point lives as the first chip in the Draw grid, box select is its own tool
+        assertEquals(5, a.cad.bar.getChildCount());   // Select + Draw + Edit + Measure + Layers (approved Dec 10): Box merged into Select as long-press-drag, point lives in the Draw grid
         assertFalse(a.cad.hasFloatRow());
         a.cad.editRowToggle(); assertTrue(a.cad.hasFloatRow());
         a.cad.editRowToggle(); assertFalse(a.cad.hasFloatRow());

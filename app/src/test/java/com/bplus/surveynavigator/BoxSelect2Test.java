@@ -77,7 +77,7 @@ public class BoxSelect2Test {
 
     @Test public void longPressThenDragSelects() {
         setup(); s.lines.add(line(553000, 2734000)); s.lines.add(line(553060, 2734060));
-        a.cad.setMode(CadUi.BOX);   // the window gesture lives inside the Box tool (approved Dec 9)
+        a.cad.setMode(CadUi.SELECT);   // the window gesture lives inside Select (Box merged, approved Dec 10)
         Point p0 = px(553000, 2734000), p1 = px(553080, 2734080);
         touch(MotionEvent.ACTION_DOWN, p0.x - 150, p0.y + 150);
         ShadowLooper.shadowMainLooper().idleFor(600, TimeUnit.MILLISECONDS);   // the long press fires

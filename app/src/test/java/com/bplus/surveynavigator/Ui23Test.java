@@ -59,12 +59,12 @@ public class Ui23Test {
         return null;
     }
 
-    @Test public void barHasSixCellsWithBox() {
+    @Test public void barHasFiveCellsNoBox() {
         setup();
-        assertEquals(6, a.cad.bar.getChildCount());
+        assertEquals("Box merged into Select (approved Dec 10)", 5, a.cad.bar.getChildCount());
         List<String> labels = new ArrayList<>();
         collect(a.cad.bar, labels);
-        assertEquals("[Select, Box, Draw, Edit, Measure, Layers]", labels.toString());
+        assertEquals("[Select, Draw, Edit, Measure, Layers]", labels.toString());
     }
     private void collect(View v, List<String> out) {
         if (v instanceof TextView) out.add(((TextView) v).getText().toString());
@@ -73,7 +73,7 @@ public class Ui23Test {
 
     @Test public void pointChipLivesInDrawGrid() {
         setup();
-        a.cad.bar.getChildAt(2).performClick();   // Draw (after Select and Box)
+        a.cad.bar.getChildAt(1).performClick();   // Draw (after Select; Box merged into Select, approved Dec 10)
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         assertNotNull(a.cad.drawRow);
         ViewGroup grid = (ViewGroup) a.cad.drawRow; ViewGroup row0 = (ViewGroup) grid.getChildAt(0);
@@ -138,10 +138,11 @@ public class Ui23Test {
         s.lines.add(line(553000, 2734000, "DRAW"));
         Point m = px(553010, 2734010); tap(m.x, m.y);
         assertEquals(1, a.cad.selKind); assertEquals(0, a.cad.selTotal());
-        // exactly one Layer cell and one Delete cell in the whole card (the property row's)
+        // exactly one Layer cell and one Delete cell in the whole card (the property rows')
         assertEquals(1, countCd(a.cad.card, "Layer"));
         assertEquals(1, countCd(a.cad.card, "Delete"));
-        assertNotNull(findByCd(a.cad.card, "Measure"));
+        assertNull("Measure dropped from the single-shape card (approved Dec 10)", findByCd(a.cad.card, "Measure"));
+        assertNotNull("Offset added to the single-shape card (approved Dec 10)", findByCd(a.cad.card, "Offset"));
         assertNotNull(findByCd(a.cad.card, "Zoom"));
     }
     private int countCd(View v, String cd) {

@@ -57,34 +57,33 @@ public class R30Test {
         }
         return null;
     }
-    private void boxWithSelection() {
-        a.cad.setMode(CadUi.BOX);
-        a.cad.selSet.add(0); a.cad.boxArm = true; a.cad.boxActive = true; a.cad.boxPending = true;
+    private void selectWithSelection() {
+        a.cad.setMode(CadUi.SELECT);   // Box merged into Select (approved Dec 10): this is the selection state a toolbar menu can meet
+        a.cad.selSet.add(0);
         a.cad.refreshCard();
     }
-    private void assertBoxExited() {
+    private void assertCardHiddenSelectionKept() {
         assertEquals(CadUi.SELECT, a.cad.mode);
-        assertFalse(a.cad.boxArm); assertFalse(a.cad.boxActive); assertFalse(a.cad.boxPending);
         assertEquals(java.util.Collections.singletonList(0), a.cad.selSet);
         assertEquals(View.GONE, a.cad.card.getVisibility());
-        assertNull(a.cad.bar.getChildAt(1).getBackground());
+        assertNull("Select is not lit while another panel is open", a.cad.bar.getChildAt(0).getBackground());
     }
-    @Test public void toolbarMenusLeaveBoxAndHideSelectionCardUntilDismissed() {
+    @Test public void toolbarMenusHideSelectionCardUntilDismissed() {
         for (View button : new View[]{a.cad.drawBtn, a.cad.editBtn, a.cad.measBtn}) {
-            boxWithSelection(); button.performClick(); idle();
-            assertBoxExited(); assertNotNull(a.cad.toolPopup);
-            assertNotNull(button.getBackground()); assertNull(a.cad.bar.getChildAt(0).getBackground());
+            selectWithSelection(); button.performClick(); idle();
+            assertCardHiddenSelectionKept(); assertNotNull(a.cad.toolPopup);
+            assertNotNull(button.getBackground());
             a.cad.toolPopup.dismiss(); idle();
             assertEquals(View.VISIBLE, a.cad.card.getVisibility());
             a.cad.clearSel();
         }
     }
-    @Test public void toolbarLayersLeavesBoxAndKeepsSelectionThroughLayerDetails() {
-        boxWithSelection(); a.cad.bar.getChildAt(5).performClick(); idle();
-        assertBoxExited();
+    @Test public void toolbarLayersKeepsSelectionThroughLayerDetails() {
+        selectWithSelection(); a.cad.bar.getChildAt(4).performClick(); idle();   // Layers is cell 4 in the 5-cell bar (Box merged, Dec 10)
+        assertCardHiddenSelectionKept();
         View heading = find(a.openSheet.getWindow().getDecorView(), "DRAW"); assertNotNull(heading);
         ((View) heading.getParent()).performClick(); idle();
-        assertBoxExited();
+        assertCardHiddenSelectionKept();
         a.openSheet.dismiss(); idle();
         assertEquals(View.VISIBLE, a.cad.card.getVisibility());
         a.cad.closeCard(); assertTrue(a.cad.selSet.isEmpty());
@@ -126,12 +125,12 @@ public class R30Test {
             } else { a.cad.toolPopup.dismiss(); idle(); }
         }
     }
-    @Test public void zoomSitsSlightlyAboveMidLeftAndFlipsAwayFromMovedRail() {
+    @Test public void zoomSitsAtMidLeftAndFlipsAwayFromMovedRail() {
         FrameLayout root = (FrameLayout) a.mapZoomCol.getParent();
         FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) a.mapZoomCol.getLayoutParams();
         assertTrue(root.getHeight() > 0);
         assertEquals(Gravity.LEFT, p.gravity & Gravity.HORIZONTAL_GRAVITY_MASK);
-        assertEquals(root.getHeight() / 2 - a.ui.dp(24), p.topMargin + a.mapZoomCol.getHeight() / 2, 1);
+        assertEquals("midpoint on the map's vertical centre (Basem, Dec 10: عدسات الزوم فالنص)", root.getHeight() / 2, p.topMargin + a.mapZoomCol.getHeight() / 2, 1);
         a.store.prefs.edit().putFloat("railX", 0f).apply();
         root.layout(0, 0, root.getWidth(), root.getHeight() - 1); idle(); layoutMap();
         assertEquals(Gravity.RIGHT, ((FrameLayout.LayoutParams) a.mapZoomCol.getLayoutParams()).gravity & Gravity.HORIZONTAL_GRAVITY_MASK);

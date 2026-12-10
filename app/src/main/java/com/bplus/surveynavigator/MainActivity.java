@@ -200,11 +200,27 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     Dialog sheet(String titleText, String subText, View body, String okText, Runnable ok, boolean floating) {
         return sheet(titleText, subText, body, okText, ok, floating, false);
     }
-    Dialog layerSheet(String title, String subtitle, View body) { return sheet(title, subtitle, body, null, null, true, true); }
-    private Dialog sheet(String titleText, String subText, View body, String okText, Runnable ok, boolean floating, boolean preserveSelection) {
+    Dialog layerSheet(String title, String subtitle, View body) { return layerSheet(title, subtitle, body, null); }
+    Dialog layerSheet(String title, String subtitle, View body, View anchor) { return sheet(title, subtitle, body, null, null, true, true, anchor); }
+    private Dialog sheet(String titleText, String subText, View body, String okText, Runnable ok, boolean floating, boolean preserveSelection) { return sheet(titleText, subText, body, okText, ok, floating, preserveSelection, null); }
+    /** Floating sheet wrap: reserves bottom space and draws a pointer triangle at the button that opened the sheet (approved Dec 10: كل قائمة يطلع منها مثلث على زرارها). */
+    private final class PointerWrap extends FrameLayout {
+        float anchorX = -1;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path path = new android.graphics.Path();
+        PointerWrap() { super(MainActivity.this); paint.setColor(ui.card); }
+        @Override protected void dispatchDraw(Canvas c) {
+            super.dispatchDraw(c);
+            if (anchorX < 0) return;
+            float half = ui.dp(11), base = getHeight() - getPaddingBottom(), tip = getHeight() - ui.dp(1);
+            float cx = Math.max(half, Math.min(getWidth() - half, anchorX));
+            path.reset(); path.moveTo(cx - half, base); path.lineTo(cx + half, base); path.lineTo(cx, tip); path.close(); c.drawPath(path, paint);
+        }
+    }
+    private Dialog sheet(String titleText, String subText, View body, String okText, Runnable ok, boolean floating, boolean preserveSelection, View anchor) {
         Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout box = ui.vbox(); box.setBackground(floating ? ui.round(ui.card, ui.dp(22)) : new TopRound(ui.card, ui.dp(22))); box.setPadding(ui.dp(18), ui.dp(floating ? 22 : 14), ui.dp(18), ui.dp(16));
+        LinearLayout box = ui.vbox(); box.setBackground(floating ? ui.round(ui.card, 22) : new TopRound(ui.card, ui.dp(22))); box.setPadding(ui.dp(18), ui.dp(floating ? 22 : 14), ui.dp(18), ui.dp(16));   // ui.round takes dp (the double conversion bulged the corners, Dec 10)
         box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         if (!floating) {
             View grip = new View(this); grip.setBackground(ui.round(ui.line, 2));
@@ -218,14 +234,35 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             Button b = ui.button(okText, true); b.setOnClickListener(v -> { d.dismiss(); if (ok != null) ok.run(); });
             box.addView(b, ui.lp(-1, -2, 0, 10, 0, 0));
         }
-        if (floating) { android.widget.FrameLayout wrap = new android.widget.FrameLayout(this); wrap.setPadding(ui.dp(12), 0, ui.dp(12), ui.dp(10)); wrap.addView(box); d.setContentView(wrap); }
+        final PointerWrap[] pwp = new PointerWrap[1];
+        if (floating) { PointerWrap wrap = new PointerWrap(); wrap.setPadding(ui.dp(12), 0, ui.dp(12), ui.dp(anchor != null ? 8 : 10)); wrap.addView(box); d.setContentView(wrap); pwp[0] = wrap; }
         else d.setContentView(box);
         Window w = d.getWindow(); w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        w.setLayout(-1, -2); w.setGravity(Gravity.BOTTOM); w.setDimAmount(0.45f);
-        android.view.WindowManager.LayoutParams lp = w.getAttributes(); lp.y = cad.zoomBaseMargin > 0 ? cad.zoomBaseMargin : ui.dp(84); w.setAttributes(lp);   // every sheet floats ABOVE the tools bar and nav bar (Basem, Dec 10)
+        if (floating) {   // centered card of the same width as the selection cards (approved Dec 10)
+            int sw = getResources().getDisplayMetrics().widthPixels;
+            w.setLayout(Math.min(sw - ui.dp(76), ui.dp(360)), -2); w.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        } else { w.setLayout(-1, -2); w.setGravity(Gravity.BOTTOM); }
+        w.setDimAmount(0.45f);
+        android.view.WindowManager.LayoutParams lp = w.getAttributes(); lp.y = (cad.zoomBaseMargin > 0 ? cad.zoomBaseMargin : ui.dp(84)) + ui.dp(62); w.setAttributes(lp);   // first guess: nav bar + CAD bar; corrected after layout below
         dismissSheet();   // one panel at a time: a new sheet replaces the previous one and the open map card (Basem, Dec 10)
-        if (!preserveSelection && (cad.mode == CadUi.SELECT || cad.mode == CadUi.BOX)) cad.closeCard();   // selection cards close; an in-progress drawing (draft, cloud) survives behind the modal sheet and resumes on dismiss
+        if (!preserveSelection && cad.mode == CadUi.SELECT) cad.closeCard();   // selection cards close; an in-progress drawing (draft, cloud) survives behind the modal sheet and resumes on dismiss
         d.show();
+        if (floating) {   // the nav bar is measured only after layout: re-position above nav + CAD bar and aim the pointer (device feedback Dec 10: sheets were clipped into the bar)
+            final Window ww = w; final View anch = anchor; final PointerWrap pw = pwp[0];
+            ww.getDecorView().post(() -> {
+                if (!d.isShowing()) return;
+                int below = 0;
+                if (nav != null && nav.getVisibility() == View.VISIBLE) below = nav.getHeight() > 0 ? nav.getHeight() : ui.dp(62);
+                android.view.WindowManager.LayoutParams lp2 = ww.getAttributes();
+                lp2.y = below + (cad.zoomBaseMargin > 0 ? cad.zoomBaseMargin : ui.dp(84));
+                ww.setAttributes(lp2);
+                if (anch != null && pw != null && anch.isShown()) {
+                    int[] al = new int[2], pl = new int[2]; anch.getLocationOnScreen(al); pw.getLocationOnScreen(pl);
+                    pw.anchorX = al[0] + anch.getWidth() / 2f - pl[0];
+                    pw.invalidate();
+                }
+            });
+        }
         openSheet = d;
         if (preserveSelection) { selectionOwningSheet = d; cad.refreshBar(); cad.refreshCard(); updateSelCard(); }
         d.setOnDismissListener(x -> {
@@ -400,7 +437,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     void updateEmptyCard() {
         if (emptyCard == null) return;
         boolean empty = store.points.isEmpty() && store.lines.isEmpty() && store.texts.isEmpty();
-        emptyCard.setVisibility(!guiding && empty && !(cad != null && cad.drawing()) ? View.VISIBLE : View.GONE);
+        emptyCard.setVisibility(!guiding && empty && !(cad != null && cad.drawing()) && !(cad != null && cad.card != null && cad.card.getVisibility() == View.VISIBLE) ? View.VISIBLE : View.GONE);   // one panel at a time (Basem, Dec 10)
     }
     boolean emptyCardShown() { return emptyCard != null && emptyCard.getVisibility() == View.VISIBLE; }
 
@@ -435,7 +472,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         row.addView(projectChip(true), new LinearLayout.LayoutParams(0, ui.dp(46), 1f));
         row.addView(fab("search", false, 46, v -> pickPoint()), ui.lp(ui.dp(46), ui.dp(46), 8, 0, 0, 0));
         row.addView(fab("image", false, 46, v -> styleSeg.setVisibility(styleSeg.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE)), ui.lp(ui.dp(46), ui.dp(46), 8, 0, 0, 0));
-        row.addView(fab("layers", false, 46, v -> cad.layersSheet()), ui.lp(ui.dp(46), ui.dp(46), 8, 0, 0, 0));
+        row.addView(fab("layers", false, 46, v -> cad.layersSheet(v)), ui.lp(ui.dp(46), ui.dp(46), 8, 0, 0, 0));
         top.addView(row);
         styleSeg = new LinearLayout(this); styleSeg.setOrientation(LinearLayout.HORIZONTAL);
         top.addView(styleSeg, ui.lp(-2, -2, 0, 10, 0, 0));
@@ -560,6 +597,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     void dismissSheet() { Dialog d = openSheet; openSheet = null; if (d != null && d.isShowing()) d.dismiss(); }
     float railLeftPx() { return mapNormalFabs == null || mapNormalFabs.getWidth() == 0 ? -1 : mapNormalFabs.getLeft(); }
     float railRightPx() { return mapNormalFabs == null || mapNormalFabs.getWidth() == 0 ? -1 : mapNormalFabs.getRight(); }
+    float railBottomPx() { return mapNormalFabs == null || mapNormalFabs.getHeight() == 0 ? -1 : mapNormalFabs.getBottom(); }
+    View mapRail() { return mapNormalFabs; }   // for tests
 
     private View guideButton() {
         LinearLayout b = ui.hbox(); b.setBackground(ui.round(ui.primary, 12)); b.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(10));

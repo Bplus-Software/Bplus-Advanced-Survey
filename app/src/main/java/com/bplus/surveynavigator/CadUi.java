@@ -27,7 +27,7 @@ import java.util.*;
 
 /** Map tools: draw and measure (point, line, area), snap, select, edit, layers, text. Works on the open project. */
 final class CadUi {
-    static final int SELECT = 0, POINT = 1, LINE = 2, AREA = 3, MEASURE = 4, VERTEX = 5, CIRCLE = 6, ARC = 7, CLOUD = 8, LEADER = 9, RECT = 10, BOX = 11;
+    static final int SELECT = 0, POINT = 1, LINE = 2, AREA = 3, MEASURE = 4, VERTEX = 5, CIRCLE = 6, ARC = 7, CLOUD = 8, LEADER = 9, RECT = 10;   // Box merged into Select (approved Dec 10): long-press empty space, then drag for the window
     /** Snap target kinds (OSNAP-style): each has its own map marker and its own toggle. */
     static final int SN_NODE = 1, SN_END = 2, SN_MID = 3, SN_INT = 4, SN_CEN = 5, SN_NEAR = 6, SN_EXT = 7;
     static final String DRAW = "DRAW";
@@ -70,7 +70,7 @@ final class CadUi {
     }
 
     boolean busy() { return mode != SELECT || selKind != 0; }
-    boolean drawing() { return mode != SELECT && mode != BOX; }   // Box is a selection mode: plain drags pan and taps reach pick (approved Dec 9)
+    boolean drawing() { return mode != SELECT; }   // Select (with its merged box window) is a selection mode: plain drags pan and taps reach pick
 
     // ------------------------------------------------------------ views
     FrameLayout cardX;   // the X riding every bottom panel's corner (Basem Dec 10)
@@ -100,10 +100,10 @@ final class CadUi {
         f.addView(loupe, new FrameLayout.LayoutParams(-1, -1));
         // bottom tool bar
         bar = ui.hbox(); bar.setBackground(ui.round(ui.card, 18)); bar.setElevation(ui.dp(5)); bar.setPadding(ui.dp(4), 0, ui.dp(4), 0);
-        String[] ic = {"sel", "box"};   // Select and Box are the mode cells: Point lives in the Draw menu with its functions (approved Dec 9)
-        String[] nm = {ui.t("Select", "اختيار"), ui.t("Box", "إطار")};
-        int[] modes = {SELECT, BOX};
-        for (int i = 0; i < 2; i++) {
+        String[] ic = {"sel"};   // one mode cell: Box merged into Select (approved Dec 10: الغي زرار بوكس) - long-press empty space, then drag for the window
+        String[] nm = {ui.t("Select", "اختيار")};
+        int[] modes = {SELECT};
+        for (int i = 0; i < ic.length; i++) {
             LinearLayout b = ui.vbox(); b.setGravity(Gravity.CENTER); final int m = modes[i];
             b.addView(a.icon(ic[i], 22, ui.sub)); TextView t = capLabel(nm[i], ui.sub);
             b.addView(t, new LinearLayout.LayoutParams(-1, -2)); b.setOnClickListener(v -> setMode(m));
@@ -119,34 +119,55 @@ final class CadUi {
         zoomBaseMargin = bp.height + bp.bottomMargin + ui.dp(8);   // floor above the tools bar for the app-styled zoom column and for raised sheets (device feedback Dec 10)
         map.post(() -> updateZoomMargin());
         card = ui.vbox(); card.setBackground(ui.round(ui.card, 18)); card.setElevation(ui.dp(5)); card.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12)); card.setVisibility(View.GONE);
-        FrameLayout cw = new FrameLayout(a); cw.setClipChildren(false); cardWrap = cw;
+        CardWrap cw = new CardWrap(); cw.setClipChildren(false); cardWrap = cw;
         cw.addView(card, new FrameLayout.LayoutParams(-1, -2));
         cardX = new FrameLayout(a); cardX.setBackground(ui.round(ui.chip, 13)); cardX.setElevation(ui.dp(6));
         cardX.addView(a.icon("x", 14, ui.sub), new FrameLayout.LayoutParams(ui.dp(14), ui.dp(14), Gravity.CENTER));
         cardX.setContentDescription(ui.t("Close", "إغلاق")); cardX.setVisibility(View.GONE);
         cardX.setOnClickListener(v -> closeCard());   // every panel dismisses with an X (Basem Dec 10)
-        FrameLayout.LayoutParams xp = new FrameLayout.LayoutParams(ui.dp(26), ui.dp(26), Gravity.TOP | Gravity.END); xp.topMargin = -ui.dp(10); xp.setMarginEnd(ui.dp(6));
+        FrameLayout.LayoutParams xp = new FrameLayout.LayoutParams(ui.dp(26), ui.dp(26), Gravity.TOP | Gravity.END); xp.topMargin = ui.dp(6); xp.setMarginEnd(ui.dp(6));   // fully inside the card corner, never half-hidden (Basem, Dec 10)
         cw.addView(cardX, xp);
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM); cp.setMargins(ui.dp(10), 0, ui.dp(10), ui.dp(78));
-        f.addView(cw, cp);
-        cw.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> { clampCardMargins(); updateZoomMargin(); });   // any card open/close/resize re-lifts the +/- and re-clamps the panel to the rail
-        // undo / redo
+        // undo / redo - added BEFORE the card wrap: the card may cover them (accepted), its X never hides behind them (Dec 10)
         LinearLayout ur = ui.vbox();
         undoB = a.fab("undo", false, 40, v -> { if (store.undo()) { clearSel(); a.deselectPoint(); changed(); } });
         redoB = a.fab("redo", false, 40, v -> { if (store.redo()) { clearSel(); a.deselectPoint(); changed(); } });
         ur.addView(undoB, ui.lp(ui.dp(40), ui.dp(40), 0, 0, 0, 8)); ur.addView(redoB, new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)));
-        FrameLayout.LayoutParams up = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END); up.setMargins(ui.dp(15), ui.dp(268), ui.dp(15), 0);
+        FrameLayout.LayoutParams up = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT); up.setMargins(ui.dp(15), ui.dp(268), ui.dp(15), 0);
         f.addView(ur, up); undoRedoBox = ur;
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM); cp.setMargins(ui.dp(10), 0, ui.dp(10), ui.dp(78));
+        f.addView(cw, cp);
+        cw.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> { clampCardMargins(); updateZoomMargin(); });   // any card open/close/resize re-lifts the +/- and re-clamps the panel to the rail
         refreshBar(); updateUndo();
     }
-    private View undoRedoBox; FrameLayout cardWrap;
+    View undoRedoBox;   // package-visible for tests
+    CardWrap cardWrap;
+    /** Bottom-panel wrap: reserves space under the card for a pointer triangle aimed at the Select cell (approved Dec 10: مثلث من الكارت لزراره). */
+    final class CardWrap extends FrameLayout {
+        float anchorX = -1;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path pointer = new Path();
+        CardWrap() { super(a); paint.setColor(ui.card); setPadding(0, 0, 0, ui.dp(8)); }
+        @Override protected void dispatchDraw(Canvas c) {
+            super.dispatchDraw(c);
+            if (anchorX < 0 || card == null || card.getVisibility() != View.VISIBLE) return;   // no stray pointer when no card is open
+            float half = ui.dp(11), base = getHeight() - getPaddingBottom(), tip = getHeight() - ui.dp(1);
+            float cx = Math.max(half, Math.min(getWidth() - half, anchorX));
+            pointer.reset(); pointer.moveTo(cx - half, base); pointer.lineTo(cx + half, base); pointer.lineTo(cx, tip); pointer.close(); c.drawPath(pointer, paint);
+        }
+    }
 
     void reorder() { map.getOverlays().remove(overlay); map.getOverlays().add(overlay); }
 
+    private boolean cadShown = true;
     void setVisible(boolean v) {
         int vis = v ? View.VISIBLE : View.GONE;
-        bar.setVisibility(vis); undoRedoBox.setVisibility(vis);
+        cadShown = v;
+        bar.setVisibility(vis); updateUndoRedoVis();
         if (!v) { card.setVisibility(View.GONE); cross.setVisibility(View.GONE); } else refreshCard();
+    }
+    /** Undo/redo step away while a selection card is open: the card may cover icons (accepted), icons never stack on each other or block the X (Basem, Dec 10). */
+    void updateUndoRedoVis() {
+        if (undoRedoBox != null) undoRedoBox.setVisibility(cadShown && !(card != null && card.getVisibility() == View.VISIBLE) ? View.VISIBLE : View.GONE);
     }
 
     private LinearLayout barButton(String ic, String nm, View.OnClickListener cb) {
@@ -204,11 +225,11 @@ final class CadUi {
         TextView t = (TextView) b.getChildAt(1); t.setTextColor(on ? Color.WHITE : ui.sub); t.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
     }
     void refreshBar() {
-        int[] modes = {SELECT, BOX};
+        int[] modes = {SELECT};
         for (int i = 0; i < toolBtns.size(); i++) styleBarBtn(toolBtns.get(i), (mode == modes[i] && !hasFloatRow() && !a.layerSheetOpen()) || (mode == VERTEX && i == 0 && !a.layerSheetOpen()));
         if (measBtn != null) styleBarBtn(measBtn, !a.layerSheetOpen() && (mode == MEASURE || measRow != null));
         if (editBtn != null) styleBarBtn(editBtn, editRow != null);
-        if (drawBtn != null) styleBarBtn(drawBtn, !a.layerSheetOpen() && (drawRow != null || (mode != SELECT && mode != BOX && mode != MEASURE && mode != VERTEX)));   // any drawing tool lights the Draw cell (device feedback Dec 9)
+        if (drawBtn != null) styleBarBtn(drawBtn, !a.layerSheetOpen() && (drawRow != null || (mode != SELECT && mode != MEASURE && mode != VERTEX)));   // any drawing tool lights the Draw cell (device feedback Dec 9)
         if (layersBtn != null) styleBarBtn(layersBtn, a.layerSheetOpen());
         a.updateEmptyCard();
     }
@@ -221,7 +242,7 @@ final class CadUi {
     void setMode(int m) {
         hideDrawRow(); cloudDraw = false; resetDims(); cornerReset(); curveInfo = null;
         if (m == mode && m != SELECT) m = SELECT;
-        if (mode == BOX && m != BOX) { cancelBoxPending(); boxArm = false; boxActive = false; }
+        if (m != SELECT) { cancelBoxPending(); boxArm = false; boxActive = false; }   // the window gesture only lives in Select (Box merged, approved Dec 10)
         mode = m; breakOp = false; draft.clear(); measured = false; snapTo = null; snapZ = Double.NaN;
         if (m != SELECT && m != VERTEX) clearSel();
         if (m == SELECT) { /* keep selection */ }
@@ -493,7 +514,7 @@ final class CadUi {
     /** The panel X (Basem Dec 10): back to plain Select - a pending break is cancelled, a drawing/measure mode exits, a selection clears. */
     void closeCard() {
         if (breakOp) { breakOp = false; breakReset(); }
-        if (mode == SELECT || mode == BOX) { clearSel(); a.deselectPoint(); refreshBar(); refreshCard(); }
+        if (mode == SELECT) { clearSel(); a.deselectPoint(); refreshBar(); refreshCard(); }
         else setMode(SELECT);
     }
     int zoomBaseMargin;   // bar height + margins: the +/- floor when no card is open
@@ -508,7 +529,7 @@ final class CadUi {
             int obstruction = zoomBaseMargin;
             if (card != null && card.getVisibility() == View.VISIBLE && card.getHeight() > 0)
                 obstruction = Math.max(obstruction, ui.dp(78) + card.getHeight() + ui.dp(8));
-            int top = Math.max(ui.dp(8), Math.min((h - columnHeight) / 2 - ui.dp(24), h - obstruction - columnHeight));
+            int top = Math.max(ui.dp(8), Math.min((h - columnHeight) / 2, h - obstruction - columnHeight));   // midpoint on the map's vertical centre (Basem, Dec 10: عدسات الزوم فالنص)
             float rl = a.railLeftPx();
             int gravity = Gravity.TOP | (rl >= 0 && rl + ui.dp(23) < w / 2f ? Gravity.RIGHT : Gravity.LEFT);
             FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) a.mapZoomCol.getLayoutParams();
@@ -516,28 +537,40 @@ final class CadUi {
                 p.topMargin = top; p.bottomMargin = 0; p.gravity = gravity;
                 a.mapZoomCol.setLayoutParams(p);
             }
+            if (undoRedoBox != null) {   // undo/redo ride under the button rail on the rail's side: never stacked on the rail, the lenses, or the card's X (visual defect, Dec 10)
+                int urH = undoRedoBox.getHeight() > 0 ? undoRedoBox.getHeight() : ui.dp(88);
+                float rb = a.railBottomPx();
+                int urTop = Math.max(ui.dp(268), (rb >= 0 ? Math.round(rb) : ui.dp(308)) + ui.dp(8));
+                urTop = Math.min(urTop, Math.max(ui.dp(8), h - urH - ui.dp(96)));
+                int urGravity = Gravity.TOP | (rl >= 0 && rl + ui.dp(23) < w / 2f ? Gravity.LEFT : Gravity.RIGHT);
+                FrameLayout.LayoutParams up2 = (FrameLayout.LayoutParams) undoRedoBox.getLayoutParams();
+                if (up2.topMargin != urTop || up2.gravity != urGravity) { up2.topMargin = urTop; up2.gravity = urGravity; undoRedoBox.setLayoutParams(up2); }
+            }
         });
     }
-    /** Every bottom panel stops before the button rail (his red-line markup, Dec 10): margin from the rail's LIVE edge, mirrored when the rail sits left. */
+    /** Bottom panels are centered cards of a fixed width (approved Dec 10: الكروت فى نص الشاشه بالعرض), with a pointer triangle under the card aiming at the Select cell. */
     void clampCardMargins() {
         if (cardWrap == null || rootF == null) return;
         int sw = rootF.getWidth(); if (sw <= 0) return;
-        float rl = a.railLeftPx(), rrp = a.railRightPx();
+        int w = Math.min(sw - ui.dp(76), ui.dp(360));
         FrameLayout.LayoutParams cp = (FrameLayout.LayoutParams) cardWrap.getLayoutParams();
-        int mL = ui.dp(10), mR = ui.dp(10);
-        if (rl >= 0 && rl + ui.dp(23) >= sw / 2f) mR = Math.max(mR, sw - (int) rl + ui.dp(8));   // rail on the right
-        else if (rl >= 0 && rrp > 0) mL = Math.max(mL, (int) rrp + ui.dp(8));                    // rail on the left
-        else mR = ui.dp(58) + ui.dp(8);   // rail not laid out yet: it defaults to the right side
-        if (cp.leftMargin != mL || cp.rightMargin != mR) { cp.setMargins(mL, 0, mR, ui.dp(78)); cardWrap.setLayoutParams(cp); }
+        if (cp.width != w || cp.bottomMargin != ui.dp(78) || cp.gravity != (Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL)) {
+            cp.width = w; cp.setMargins(0, 0, 0, ui.dp(78)); cp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL; cardWrap.setLayoutParams(cp);
+        }
+        if (!toolBtns.isEmpty()) {   // the pointer sits on the Select cell's centre, wherever the bar put it
+            int[] bl = new int[2], wl = new int[2]; toolBtns.get(0).getLocationInWindow(bl); cardWrap.getLocationInWindow(wl);
+            cardWrap.anchorX = bl[0] - wl[0] + toolBtns.get(0).getWidth() / 2f;
+        }
     }
 
-    void refreshCard() { refreshCardBody(); if (card != null && card.getVisibility() == View.VISIBLE) a.dismissSheet();   // one panel at a time: an opening card closes any sheet (Basem, Dec 10)
+    void refreshCard() { refreshCardBody(); updateUndoRedoVis(); a.updateEmptyCard();   // the empty card re-evaluates once this card's visibility is final (setMode order: refreshBar runs first)
+        if (card != null && card.getVisibility() == View.VISIBLE) a.dismissSheet();   // one panel at a time: an opening card closes any sheet (Basem, Dec 10)
         if (cardX != null && card != null) cardX.setVisibility(card.getVisibility()); }
     private void refreshCardBody() {
         if (card == null) return;
         card.removeAllViews();
         if (hasFloatRow() || a.layerSheetOpen()) { card.setVisibility(View.GONE); return; }
-        boolean selMode = mode == SELECT || mode == BOX;   // Box is a selection tool: it shows selection panels, never a drawing panel (device feedback Dec 9)
+        boolean selMode = mode == SELECT;   // Select (box window merged in) shows selection panels, never a drawing panel
         if (selMode && breakOp) {   // break-at-point (approved breakfix25, Dec 10): step 2 drops a draggable marker - nothing is cut until Cut here
             card.setVisibility(View.VISIBLE);
             breakDistLabel = null;
@@ -1904,15 +1937,18 @@ final class CadUi {
     }
     /** The single-shape property row (approved Dec 9): color, linetype, weight, layer, zoom, delete - tidy icons with tiny captions. */
     private void shapePropRow(final Store.SLine l) {
-        LinearLayout row = ui.hbox();
+        LinearLayout row = ui.hbox();   // 3 + 3 (approved Dec 10): six properties over two rows, captions never squeezed
         row.addView(iconCell(null, colorDot(Aci.lineColor(l, ui.dark), null), ui.t("Color", "اللون"), ui.primary, true, v -> toggleExpand(1)), new LinearLayout.LayoutParams(0, -2, 1f));
         row.addView(iconCell("dash", null, ui.t("Linetype", "نوع الخط"), ui.primary, true, v -> toggleExpand(2)), new LinearLayout.LayoutParams(0, -2, 1f));
         row.addView(iconCell("wt", null, ui.t("Lineweight", "السماكة"), ui.primary, true, v -> toggleExpand(3)), new LinearLayout.LayoutParams(0, -2, 1f));
-        row.addView(iconCell("layers", null, ui.t("Layer", "الطبقة"), ui.primary, true, v -> toggleExpand(4)), new LinearLayout.LayoutParams(0, -2, 1f));
-        row.addView(iconCell("fit", null, ui.t("Zoom", "تقريب"), ui.primary, true, v -> zoomShape(l)), new LinearLayout.LayoutParams(0, -2, 1f));
-        row.addView(iconCell("trash", null, ui.t("Delete", "حذف"), 0xFFD64545, true, v -> shapeDelete(l)), new LinearLayout.LayoutParams(0, -2, 1f));
         uniformCaptions(row);
         card.addView(row, ui.lp(-1, -2, 0, 4, 0, 0));
+        LinearLayout row2 = ui.hbox();
+        row2.addView(iconCell("layers", null, ui.t("Layer", "الطبقة"), ui.primary, true, v -> toggleExpand(4)), new LinearLayout.LayoutParams(0, -2, 1f));
+        row2.addView(iconCell("fit", null, ui.t("Zoom", "تقريب"), ui.primary, true, v -> zoomShape(l)), new LinearLayout.LayoutParams(0, -2, 1f));
+        row2.addView(iconCell("trash", null, ui.t("Delete", "حذف"), 0xFFD64545, true, v -> shapeDelete(l)), new LinearLayout.LayoutParams(0, -2, 1f));
+        uniformCaptions(row2);
+        card.addView(row2, ui.lp(-1, -2, 0, 2, 0, 0));
     }
     /** The expanded inline section under the property row (approved Dec 9). */
     private void shapeExpandSection(Store.SLine l) {
@@ -1937,28 +1973,38 @@ final class CadUi {
         boolean multi = selTotal() > 0;
         boolean singleText = !multi && selKind == 2;
         boolean singleShape = !multi && selKind == 1 && selIdx >= 0 && selIdx < store.lines.size();
-        LinearLayout r = ui.hbox();
-        if (singleShape) {   // merged action row (approved propsgrid25b, Dec 10): the shape's own actions lead the row
+        List<LinearLayout> cells = new ArrayList<>();
+        if (singleShape) {   // the shape's own actions lead (approved Dec 10): Offset joins here, Measure drops out - its length is already in the readouts
             final Store.SLine sl = store.lines.get(selIdx);
-            r.addView(iconCell("profile", null, ui.t("Profile", "مقطع"), ui.primary, true, v -> elevSheet(sl)), new LinearLayout.LayoutParams(0, -2, 1f));
-            if (sl.isPlain()) r.addView(iconCell("v2pts", null, ui.t("Vertices as points", "الرؤوس كنقاط"), ui.primary, true, v -> verticesAsPoints(sl)), new LinearLayout.LayoutParams(0, -2, 1f));
-            r.addView(iconCell("edit", null, ui.t("Edit", "تعديل"), ui.primary, true, v -> editSheet()), new LinearLayout.LayoutParams(0, -2, 1f));
+            cells.add(iconCell("profile", null, ui.t("Profile", "مقطع"), ui.primary, true, v -> elevSheet(sl)));
+            if (sl.isPlain()) cells.add(iconCell("v2pts", null, ui.t("Vertices as points", "الرؤوس كنقاط"), ui.primary, true, v -> verticesAsPoints(sl)));
+            cells.add(iconCell("edit", null, ui.t("Edit", "تعديل"), ui.primary, true, v -> editSheet()));
+            if (!sl.isCloud() && !sl.isLeader()) cells.add(iconCell("offset", null, ui.t("Offset", "إزاحة"), ui.primary, true, v -> offsetDialog(sl)));   // same dialog as the Edit menu (approved Dec 10: ضيف الاوفست)
         }
         boolean canMeasure = !effLines().isEmpty();
         boolean canCopy = canMeasure || !effTxts().isEmpty() || !selIns.isEmpty();   // points are not copied
-        r.addView(iconCell("ruler", null, ui.t("Measure", "قياس"), ui.primary, canMeasure, v -> multiMeasureSheet()), new LinearLayout.LayoutParams(0, -2, 1f));
+        if (!singleShape) cells.add(iconCell("ruler", null, ui.t("Measure", "قياس"), ui.primary, canMeasure, v -> multiMeasureSheet()));   // a single shape already shows its length/area in the card
         if (!singleText) {   // single text: Move and Copy already sit beside each other in its property row (approved Dec 10)
-            r.addView(iconCell("copy", null, ui.t("Copy", "نسخ"), ui.primary, canCopy, v -> multiMoveDialog(true)), new LinearLayout.LayoutParams(0, -2, 1f));
-            r.addView(iconCell("move", null, ui.t("Move", "تحريك"), ui.primary, true, v -> multiMoveDialog(false)), new LinearLayout.LayoutParams(0, -2, 1f));
+            cells.add(iconCell("copy", null, ui.t("Copy", "نسخ"), ui.primary, canCopy, v -> multiMoveDialog(true)));
+            cells.add(iconCell("move", null, ui.t("Move", "تحريك"), ui.primary, true, v -> multiMoveDialog(false)));
         }
-        r.addView(iconCell("sims", null, ui.t("Select similar", "تحديد المشابه"), ui.primary, true, v -> selectSimilar()), new LinearLayout.LayoutParams(0, -2, 1f));
-        if (multi || singleText) {   // single shape: Layer and Delete live in the property row - never duplicated (approved Dec 9)
-            if (multi) r.addView(iconCell("layers", null, ui.t("Layer", "الطبقة"), ui.primary, true, v -> multiLayerDialog()), new LinearLayout.LayoutParams(0, -2, 1f));
-            r.addView(iconCell("trash", null, ui.t("Delete", "حذف"), 0xFFD64545, true, v -> multiDelete()), new LinearLayout.LayoutParams(0, -2, 1f));
+        cells.add(iconCell("sims", null, ui.t("Select similar", "تحديد المشابه"), ui.primary, true, v -> selectSimilar()));
+        if (multi || singleText) {   // single shape: Layer and Delete live in the property rows - never duplicated (approved Dec 9)
+            if (multi) cells.add(iconCell("layers", null, ui.t("Layer", "الطبقة"), ui.primary, true, v -> multiLayerDialog()));
+            cells.add(iconCell("trash", null, ui.t("Delete", "حذف"), 0xFFD64545, true, v -> multiDelete()));
         }
-        r.addView(iconCell("x", null, ui.t("Clear", "إلغاء"), ui.primary, true, v -> clearSel()), new LinearLayout.LayoutParams(0, -2, 1f));
-        uniformCaptions(r);
-        card.addView(r, ui.lp(-1, -2, 0, 6, 0, 0));
+        cells.add(iconCell("x", null, ui.t("Clear", "إلغاء"), ui.primary, true, v -> clearSel()));
+        if (singleShape) {   // confirmed divider between the property rows and the edit tools (his green markup, Dec 10)
+            View div = new View(a); div.setBackgroundColor(ui.dark ? 0x59FFFFFF : ui.line);
+            LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(-1, ui.dp(1)); dp.setMargins(0, ui.dp(2), 0, ui.dp(2));
+            card.addView(div, dp);
+        }
+        for (int i = 0; i < cells.size(); i += 4) {   // four per row, whole-word captions (approved Dec 10: ٨ ادوات ٤ فى كل صف)
+            LinearLayout row = ui.hbox();
+            for (int j = i; j < Math.min(i + 4, cells.size()); j++) row.addView(cells.get(j), new LinearLayout.LayoutParams(0, -2, 1f));
+            uniformCaptions(row);
+            card.addView(row, ui.lp(-1, -2, 0, 6, 0, 0));
+        }
     }
 
     /** Select similar (approved Dec 10): every element of the same type on the same layer as the current selection
@@ -2158,7 +2204,7 @@ final class CadUi {
             cloudOptions(src);
             return true;
         }
-        if (mode != SELECT && mode != VERTEX && mode != BOX) return false;
+        if (mode != SELECT && mode != VERTEX) return false;
         if (mode == VERTEX) {
             // Vertex editing: only the handles react; an empty tap keeps the mode alive (approved mockup, Dec 8).
             if (selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) {
@@ -2220,7 +2266,6 @@ final class CadUi {
             double d = Math.hypot(bdx, bdy); if (d < best) { best = d; bk = 3; bi = i; }
         }
         if (bk == 0) {
-            if (mode == BOX) { setMode(SELECT); return true; }   // an empty tap exits the Box tool; the selection stays (Basem, Dec 10: الاختيار يفضل لحد Clear)
             if (selKind != 0 || selTotal() > 0) {   // an empty tap dismisses the panel only - Clear or the X clears the selection (Basem, Dec 10)
                 if (card != null) card.setVisibility(View.GONE);
                 if (cardX != null) cardX.setVisibility(View.GONE);
@@ -2234,7 +2279,7 @@ final class CadUi {
         }
         boolean inSel = (bk == 1 && (selSet.contains(bi) || (selKind == 1 && bi == selIdx))) || (bk == 2 && (selTxts.contains(bi) || (selKind == 2 && bi == selIdx))) || (bk == 3 && selIns.contains(bi));
         if (inSel && card != null && card.getVisibility() != View.VISIBLE) { refreshCard(); map.invalidate(); return true; }   // re-tapping a selected element reopens the panel; the selection is unchanged (Basem, Dec 10)
-        if (mode != BOX) mode = SELECT;   // a shape tap inside Box selects and STAYS in Box (approved Dec 9)
+        mode = SELECT;   // a shape tap selects into plain Select (Box merged, approved Dec 10)
         selKind = bk; selIdx = bi; selSet.clear(); selPts.clear(); selTxts.clear(); selIns.clear(); cardExpand = 0; a.deselectPoint(); refreshBar(); refreshCard(); map.invalidate(); return true;   // tap owns the selection: no stale box members (device bug Dec 9)
     }
     /** Nearest vertex handle of the shape to a screen point, or -1. Handles are the tappable circles of vertex edit mode. */
@@ -2342,7 +2387,7 @@ final class CadUi {
         card.setVisibility(View.VISIBLE);
         LinearLayout h = ui.hbox(); View dot = new View(a); dot.setBackground(ui.round(layerColor(l.layer), 2)); h.addView(dot, new LinearLayout.LayoutParams(ui.dp(10), ui.dp(10)));
         TextView tt = t(l.isCircle() ? ui.t("Circle", "دائرة") : l.isArc() ? ui.t("Arc", "منحنى") : l.isCloud() ? ui.t("Revision cloud", "سحابة مراجعة") : l.isLeader() ? ui.t("Leader", "خط إشارة") : l.closed ? ui.t("Area shape", "شكل مغلق") : ui.t("Line", "خط"), 15, ui.text, true); tt.setPaddingRelative(ui.dp(8), 0, 0, 0); h.addView(tt, new LinearLayout.LayoutParams(0, -2, 1f));
-        h.addView(a.fab("x", false, 30, v -> clearSel()), new LinearLayout.LayoutParams(ui.dp(30), ui.dp(30))); card.addView(h);
+        card.addView(h);   // one corner X only: the shared wrapper button (approved Dec 10)
         LinearLayout r = ui.hbox();
         r.addView(col2(ui.t("Layer", "الطبقة"), l.layer == null || l.layer.isEmpty() ? "-" : l.layer, ui.text, 14), new LinearLayout.LayoutParams(0, -2, 1f));
         if (l.isCircle()) {   // native circle: 2*pi*r and pi*r^2 from the radius, not from its single anchor
@@ -2727,8 +2772,8 @@ final class CadUi {
         store.edited(); changed();
     }
 
-    void layersSheet() {
-        if (mode == BOX) setMode(SELECT);
+    void layersSheet() { layersSheet(layersBtn); }
+    void layersSheet(View anchor) {
         hideDrawRow();
         Map<String, int[]> L = new TreeMap<>();
         for (Store.SPoint p : store.points) L.computeIfAbsent(layerOf(p), k -> new int[3])[0]++;
@@ -2768,7 +2813,7 @@ final class CadUi {
             b.addView(r); b.addView(ui.divider());
         }
         b.addView(ui.label(ui.t("Tap a layer for options: rename, color, linetype, weight, zoom, delete.", "اضغط الطبقة للخيارات: إعادة تسمية، لون، نوع خط، سماكة، تقريب، حذف."), 11, ui.sub, false), ui.lp(-2, -2, 0, 8, 0, 0));
-        h[0] = a.layerSheet(ui.t("Layers", "الطبقات"), store.projectName(), b);   // floating rounded panel (approved layerfix25, Dec 10)
+        h[0] = a.layerSheet(ui.t("Layers", "الطبقات"), store.projectName(), b, anchor);   // floating rounded panel with a pointer at its button (approved Dec 10)
     }
 
     private String ltypeLabel(String lt) {
@@ -2816,7 +2861,7 @@ final class CadUi {
         if (expand == 1) b.addView(layerColorRow(key, name, h), ui.lp(-1, -2, 0, 4, 0, 0));
         else if (expand == 2) b.addView(layerLtypeRow(key, name, h), ui.lp(-1, -2, 0, 4, 0, 0));
         else if (expand == 3) b.addView(layerWeightRow(key, name, h), ui.lp(-1, -2, 0, 4, 0, 0));
-        h[0] = a.layerSheet(name, null, b);
+        h[0] = a.layerSheet(name, null, b, layersBtn);   // pointer keeps aiming at the Layers cell
     }
 
     /** Inline layer color swatches (approved mockups layers_inline23 / panel_icons23): the same real color ovals as the
@@ -3135,7 +3180,7 @@ final class CadUi {
                 }
             }
             if (mode == SELECT && selDrag(e, mv)) return true;   // handle drags (incl. a circle's centre) win over box select
-            if (mode == BOX && cornerOp == 0 && !copyActive()) {   // box select: only inside the Box tool (approved Dec 9): LONG PRESS on empty space, then drag; plain Select never arms, so its drags always pan
+            if (mode == SELECT && cornerOp == 0 && !copyActive()) {   // box select lives in Select (merged, approved Dec 10): LONG PRESS on empty space, then drag; a quick drag never arms, so pans always pan
                 // Gesture arbitration (device bug Dec 9): the overlay NEVER consumes ACTION_DOWN while merely arming the box.
                 // A consumed DOWN starves the map's own pan detector of the gesture start, so a plain drag stopped panning
                 // (the view only jumped on later events) and empty-space taps never reached pick(). The overlay only starts

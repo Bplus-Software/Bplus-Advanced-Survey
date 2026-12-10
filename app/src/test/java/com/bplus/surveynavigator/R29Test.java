@@ -66,16 +66,16 @@ public class R29Test {
     }
 
     // ------------------------------------------------ A/C: the bottom card stops before the rail's live edge
-    @Test public void cardStopsBeforeRail() {
+    @Test public void cardCenteredFixedWidth() {
         setup();
         ViewGroup f = (ViewGroup) a.cad.cardWrap.getParent();
         f.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY));
         f.layout(0, 0, 1080, 1920);
         flush();
-        float rl = a.railLeftPx();
-        assertTrue("the rail lays out on the right half, got " + rl, rl > 540);
         android.widget.FrameLayout.LayoutParams cp = (android.widget.FrameLayout.LayoutParams) a.cad.cardWrap.getLayoutParams();
-        assertEquals("the card's right edge stops 8dp before the rail", 1080 - (int) rl + a.ui.dp(8), cp.rightMargin);
+        assertEquals("centered card width min(sw-76dp, 360dp) (approved Dec 10)", Math.min(1080 - a.ui.dp(76), a.ui.dp(360)), cp.width);
+        assertEquals("the wrap has no side margins: the card is centered by gravity", 0, cp.rightMargin);
+        assertEquals("bottom|center_horizontal", android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL, cp.gravity);
     }
 
     // ------------------------------------------------ B: the break loupe samples the cut marker, not the finger
@@ -140,7 +140,7 @@ public class R29Test {
         assertNotNull("the sheet is tracked", a.openSheet);
         assertTrue(a.openSheet.isShowing());
         android.view.WindowManager.LayoutParams lp = a.openSheet.getWindow().getAttributes();
-        assertEquals("the sheet floats above the tools bar", a.cad.zoomBaseMargin, lp.y);
+        assertEquals("the sheet floats above the nav bar AND the tools bar (Dec 10: sheets were clipped into the bar)", a.cad.zoomBaseMargin + a.ui.dp(62), lp.y);
         android.app.Dialog open = a.openSheet;
         a.cad.selKind = 1; a.cad.selIdx = 0; a.cad.selSet.add(0);
         a.cad.refreshCard();

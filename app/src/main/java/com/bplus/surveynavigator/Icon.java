@@ -83,7 +83,7 @@ public final class Icon extends View {
         P.put("extend", "M21 4V20 M3 12H14 M10 8 L18 12 L10 16");   // line extended with an arrow up to the target edge
         P.put("array", "M4 4H7V7H4Z M10.5 4H13.5V7H10.5Z M17 4H20V7H17Z M4 10.5H7V13.5H4Z M10.5 10.5H13.5V13.5H10.5Z M17 10.5H20V13.5H17Z M4 17H7V20H4Z M10.5 17H13.5V20H10.5Z M17 17H20V20H17Z");   // 3x3 array
         P.put("move", "M12 3V21 M3 12H21 M12 3 L9.5 5.5 M12 3 L14.5 5.5 M12 21 L9.5 18.5 M12 21 L14.5 18.5 M3 12 L5.5 9.5 M3 12 L5.5 14.5 M21 12 L18.5 9.5 M21 12 L18.5 14.5");   // 4-way move arrows
-        P.put("break", "M3 8 H10 L14 12 H21 M3 16 H21");   // a line with a jog where it is split
+        P.put("break", "M3 12 H9 M15 12 H21 M12 4 L10 9.5 L14 14.5 L12 20");   // split at the cut point: gapped line with a break crack (Basem picked option 2, Dec 10)
         P.put("block", "M4 4H20V20H4Z M12 8.5V15.5 M8.5 12H15.5");   // block: square with its insert mark
         P.put("print", "M6 9V3H18V9 M6 18H4 a2 2 0 0 1 -2 -2 V11 a2 2 0 0 1 2 -2 H20 a2 2 0 0 1 2 2 V16 a2 2 0 0 1 -2 2 H18 M6 14 H18 V21 H6 Z");
         P.put("circle", c(12, 12, 8) + c(12, 12, 1.2));
