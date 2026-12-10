@@ -82,18 +82,30 @@ public class R27Test {
         assertEquals(View.GONE, a.selCard.getVisibility());
     }
 
-    @Test public void emptyTapDismissesPointCard() throws Exception {
+    @Test public void emptyTapHidesPointCardKeepsSelection() throws Exception {   // updated Dec 10: the point stays selected until the card's X (R28Test covers CAD shapes)
         setup();
         point(s, "2251");
         double[] ll = Crs.fromKey(s.crsKey()).toLatLon(553100, 2734100);
         a.map.getController().setCenter(new GeoPoint(ll[0], ll[1])); a.map.getController().setZoom(18.0);
         selectPoint(0);
         assertEquals(0, a.selected);
+        assertEquals(View.VISIBLE, a.selCard.getVisibility());
         long t = 1000;
         a.map.dispatchTouchEvent(ev(MotionEvent.ACTION_DOWN, t, 30, 300)); t += 16;
         a.map.dispatchTouchEvent(ev(MotionEvent.ACTION_UP, t, 30, 300));
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        assertEquals("empty tap clears the point card", -1, a.selected);
+        assertEquals("the point stays selected", 0, a.selected);
+        assertEquals("only the panel is dismissed", View.GONE, a.selCard.getVisibility());
+        java.lang.reflect.Field of = MainActivity.class.getDeclaredField("mapOverlay"); of.setAccessible(true);   // the overlay fills pts in draw(); Robolectric never draws, so seed the projected list
+        java.lang.reflect.Field pf = of.get(a).getClass().getDeclaredField("pts"); pf.setAccessible(true);
+        ((java.util.List<GeoPoint>) pf.get(of.get(a))).add(new GeoPoint(ll[0], ll[1]));
+        android.graphics.Point pm = new android.graphics.Point(); a.map.getProjection().toPixels(new GeoPoint(ll[0], ll[1]), pm);
+        long t2 = 2000;   // re-tapping the point reopens the card
+        a.map.dispatchTouchEvent(ev(MotionEvent.ACTION_DOWN, t2, pm.x, pm.y)); t2 += 16;
+        a.map.dispatchTouchEvent(ev(MotionEvent.ACTION_UP, t2, pm.x, pm.y));
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        assertEquals(0, a.selected);
+        assertEquals("re-tapping the selected point reopens the card", View.VISIBLE, a.selCard.getVisibility());
     }
 
     @Test public void cadCardClosesWithX() throws Exception {
@@ -190,9 +202,9 @@ public class R27Test {
         for (int i = 0; i < grid.getChildCount(); i++) {
             View q = grid.getChildAt(i); if (!(q instanceof LinearLayout)) continue;
             ViewGroup row = (ViewGroup) q; ri++;
-            assertEquals("5 column slots + 4 thin dividers in every row", 9, row.getChildCount());
             int cells = 0; for (int k = 0; k < row.getChildCount(); k++) if (row.getChildAt(k) instanceof LinearLayout) cells++;
-            assertEquals("row " + ri + " cells (blank spacer keeps the last row on the grid)", ri < 3 ? 5 : 4, cells);
+            assertEquals("row " + ri + " cells, no blank padding cells (Basem, Dec 10: شيل الزيادات)", ri < 3 ? 5 : 4, cells);
+            assertEquals("row " + ri + ": cells + (cells-1) thin dividers", cells * 2 - 1, row.getChildCount());
         }
         a.cad.hideDrawRow();
     }

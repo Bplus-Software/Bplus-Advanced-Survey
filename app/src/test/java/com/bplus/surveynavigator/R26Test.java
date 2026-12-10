@@ -54,7 +54,7 @@ public class R26Test {
         line(s, "A", 553000, 2734000, 553020, 2734020); line(s, "A", 553030, 2734000, 553040, 2734020); line(s, "B", 553050, 2734000, 553060, 2734020);
         a.cad.selKind = 1; a.cad.selIdx = 0;
         selectSimilar();
-        assertEquals(1, a.cad.selSet.size()); assertEquals(Integer.valueOf(1), a.cad.selSet.get(0));   // the other A line only
+        assertEquals(2, a.cad.selSet.size()); assertTrue(a.cad.selSet.contains(0)); assertTrue(a.cad.selSet.contains(1));   // the tapped line stays selected (device feedback Dec 10; full case in R28Test)
     }
     @Test public void selectSimilarPointsSameLayer() throws Exception {
         setup();
@@ -68,7 +68,7 @@ public class R26Test {
         text(s, "one", "TXT"); text(s, "two", "TXT"); text(s, "three", "X");
         a.cad.selKind = 2; a.cad.selIdx = 0;
         selectSimilar();
-        assertEquals(1, a.cad.selTxts.size()); assertEquals(Integer.valueOf(1), a.cad.selTxts.get(0));
+        assertEquals(2, a.cad.selTxts.size()); assertTrue(a.cad.selTxts.contains(0)); assertTrue(a.cad.selTxts.contains(1));   // the tapped text stays selected (device feedback Dec 10)
     }
     @Test public void selectSimilarBlocksSameName() throws Exception {
         setup();

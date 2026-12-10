@@ -90,7 +90,7 @@ public class Ui22Test {
         assertEquals("5+5+4 grid rows with dividers", 5, a.cad.editRow.getChildCount());
         assertEquals(9, ((ViewGroup) a.cad.editRow.getChildAt(0)).getChildCount());
         assertEquals(9, ((ViewGroup) a.cad.editRow.getChildAt(2)).getChildCount());
-        assertEquals(9, ((ViewGroup) a.cad.editRow.getChildAt(4)).getChildCount());   // last row padded with a blank cell: columns align
+        assertEquals(7, ((ViewGroup) a.cad.editRow.getChildAt(4)).getChildCount());   // last row: 4 real cells + 3 dividers, NO blank padding cells (Basem, Dec 10: شيل الزيادات)
         StringBuilder chips = new StringBuilder(); collectDesc(a.cad.editRow, chips);
         assertTrue("Break chip present", chips.toString().contains("Break"));
     }

@@ -103,13 +103,15 @@ final class CadUi {
             b.addView(t, new LinearLayout.LayoutParams(-1, -2)); b.setOnClickListener(v -> setMode(m));
             bar.addView(b, new LinearLayout.LayoutParams(0, ui.dp(50), 1f)); toolBtns.add(b);
         }
-        drawBtn = barButton("tools", ui.t("Draw", "أدوات"), v -> drawSheet());
+        drawBtn = barButton("draw", ui.t("Draw", "أدوات"), v -> drawSheet());   // pen nib, not the wrench (approved Dec 10)
         editBtn = barButton("edit", ui.t("Edit", "تعديل"), v -> editRowToggle());
         measBtn = barButton("ruler", ui.t("Measure", "قياس"), v -> measureRowToggle());
         barButton("layers", ui.t("Layers", "الطبقات"), v -> layersSheet());
         uniformCaptions(bar);
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-1, ui.dp(62), Gravity.BOTTOM); bp.setMargins(ui.dp(10), 0, ui.dp(10), ui.dp(8));
         f.addView(bar, bp);
+        zoomBaseMargin = bp.height + bp.bottomMargin + ui.dp(8);   // lift the map library's own +/- zoom controls above the tools bar (device feedback Dec 10: they sat hidden under it)
+        map.post(() -> updateZoomMargin());
         card = ui.vbox(); card.setBackground(ui.round(ui.card, 18)); card.setElevation(ui.dp(5)); card.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12)); card.setVisibility(View.GONE);
         FrameLayout cw = new FrameLayout(a); cw.setClipChildren(false);
         cw.addView(card, new FrameLayout.LayoutParams(-1, -2));
@@ -121,6 +123,7 @@ final class CadUi {
         cw.addView(cardX, xp);
         FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM); cp.setMargins(ui.dp(10), 0, ui.dp(10), ui.dp(78));
         f.addView(cw, cp);
+        cw.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> updateZoomMargin());   // any card open/close/resize re-lifts the +/- above whatever is showing
         // undo / redo
         LinearLayout ur = ui.vbox();
         undoB = a.fab("undo", false, 40, v -> { if (store.undo()) { clearSel(); a.deselectPoint(); changed(); } });
@@ -485,6 +488,18 @@ final class CadUi {
         if (mode == SELECT || mode == BOX) { clearSel(); a.deselectPoint(); refreshBar(); refreshCard(); }
         else setMode(SELECT);
     }
+    int zoomBaseMargin;   // bar height + margins: the +/- floor when no card is open
+
+    void updateZoomMargin() {   // the +/- must clear the taller of (tools bar, open card) - device feedback Dec 10
+        if (map == null) return;
+        map.post(() -> {
+            int bottom = zoomBaseMargin;
+            if (card != null && card.getVisibility() == View.VISIBLE && card.getHeight() > 0)
+                bottom = ui.dp(78) + card.getHeight() + ui.dp(8);   // card wrapper's bottom margin + card height + gap
+            map.getZoomController().getDisplay().setAdditionalPixelMargins(0, 0, 0, bottom);
+        });
+    }
+
     void refreshCard() { refreshCardBody(); if (cardX != null && card != null) cardX.setVisibility(card.getVisibility()); }
     private void refreshCardBody() {
         if (card == null) return;
@@ -808,7 +823,7 @@ final class CadUi {
         int ww = wrap.getMeasuredWidth(), wh = wrap.getMeasuredHeight();
         int[] loc = new int[2]; anchorBtn.getLocationInWindow(loc);
         int cx = loc[0] + anchorBtn.getWidth() / 2;
-        int left = Math.max(ui.dp(4), Math.min(cx - ww / 2, sw - ww - ui.dp(4)));
+        int left = Math.max(ui.dp(12), Math.min(cx - ww / 2, sw - ww - ui.dp(12)));   // floating panel: never edge-to-edge (device markup Dec 10)
         caret.setCenterX(cx - left);
         toolPopup = new android.widget.PopupWindow(wrap, ww, wh, true);
         toolPopup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -842,29 +857,28 @@ final class CadUi {
         else setMode(CLOUD);
     }
     interface ToolPick { void on(String op); }
-    /** One visible grid for a tool panel (approved Dec 10): 5 fixed columns with thin dividers, the last row padded
-        with blank cells so every column lines up, captions shrink to fit instead of clipping, tight padding (Basem: trim the extras). */
+    /** One visible grid for a tool panel (approved Dec 10): up to 5 columns with visible 1dp hairline dividers,
+        no blank padding cells (Basem: شيل الزيادات), captions shrink to fit instead of clipping, tight padding. */
     LinearLayout toolGrid(String[][] it, ToolPick cb) {
         final int COLS = 5;
+        int div = ui.dark ? 0x59FFFFFF : ui.line;   // hairline that stays visible over satellite through the translucent panel (device feedback Dec 10: الشبكه مش ظاهره)
+        int cellW = Math.min(ui.dp(56), (a.getResources().getDisplayMetrics().widthPixels - ui.dp(28)) / COLS);   // cells shrink so the panel floats with margins on narrow phones
         LinearLayout grid = ui.vbox();
         int rows = (it.length + COLS - 1) / COLS;
         for (int r = 0; r < rows; r++) {
-            if (r > 0) { View hd = new View(a); hd.setBackgroundColor(ui.line); grid.addView(hd, new LinearLayout.LayoutParams(-1, 1)); }
+            if (r > 0) { View hd = new View(a); hd.setBackgroundColor(div); grid.addView(hd, new LinearLayout.LayoutParams(-1, ui.dp(1))); }
             LinearLayout row = ui.hbox(); row.setGravity(Gravity.CENTER); row.setPadding(ui.dp(2), ui.dp(1), ui.dp(2), ui.dp(1));
             row.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
-            for (int c = 0; c < COLS; c++) {
-                if (c > 0) { View vd = new View(a); vd.setBackgroundColor(ui.line); row.addView(vd, new LinearLayout.LayoutParams(1, ui.dp(40))); }
+            int n = Math.min(COLS, it.length - r * COLS);
+            for (int c = 0; c < n; c++) {   // no blank padding cells: the panel hugs its real tools (Basem, Dec 10: شيل الزيادات)
+                if (c > 0) { View vd = new View(a); vd.setBackgroundColor(div); row.addView(vd, new LinearLayout.LayoutParams(ui.dp(1), ui.dp(40))); }
                 int i = r * COLS + c;
-                if (i < it.length) {
-                    final String op = it[i][0]; boolean red = op.equals("trash"); int col = red ? 0xFFD64545 : ui.primary;
-                    LinearLayout cell = ui.vbox(); cell.setGravity(Gravity.CENTER); cell.setPadding(ui.dp(1), ui.dp(4), ui.dp(1), ui.dp(4)); cell.setContentDescription(it[i][1]);
-                    cell.addView(a.icon(op, 26, col), new LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)));
-                    TextView tv = capLabel(it[i][1], red ? col : ui.text); cell.addView(tv, new LinearLayout.LayoutParams(-1, -2));
-                    cell.setOnClickListener(v -> cb.on(op));
-                    row.addView(cell, new LinearLayout.LayoutParams(ui.dp(56), -2));
-                } else {
-                    row.addView(new View(a), new LinearLayout.LayoutParams(ui.dp(56), ui.dp(44)));   // blank cell keeps the last row on the grid
-                }
+                final String op = it[i][0]; boolean red = op.equals("trash"); int col = red ? 0xFFD64545 : ui.primary;
+                LinearLayout cell = ui.vbox(); cell.setGravity(Gravity.CENTER); cell.setPadding(ui.dp(1), ui.dp(4), ui.dp(1), ui.dp(4)); cell.setContentDescription(it[i][1]);
+                cell.addView(a.icon(op, 26, col), new LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)));
+                TextView tv = capLabel(it[i][1], red ? col : ui.text); cell.addView(tv, new LinearLayout.LayoutParams(-1, -2));
+                cell.setOnClickListener(v -> cb.on(op));
+                row.addView(cell, new LinearLayout.LayoutParams(cellW, -2));
             }
             grid.addView(row);
             uniformCaptions(row);
@@ -1825,6 +1839,8 @@ final class CadUi {
         if (!pl.isEmpty()) for (int i = 0; i < store.points.size(); i++) { String y = store.points.get(i).layer; if (pl.contains(y == null ? "" : y) && !selPts.contains(i)) selPts.add(i); }
         if (!tl.isEmpty()) for (int i = 0; i < store.texts.size(); i++) { String y = store.texts.get(i).layer; if (tl.contains(y == null ? "" : y) && !selTxts.contains(i) && !(selKind == 2 && i == selIdx)) selTxts.add(i); }
         if (!in.isEmpty()) for (int i = 0; i < store.inserts.size(); i++) { if (in.contains(store.inserts.get(i).name) && !selIns.contains(i)) selIns.add(i); }
+        if (selKind == 1 && selIdx >= 0 && !selSet.contains(selIdx)) selSet.add(selIdx);   // the tapped shape stays in the selection and keeps its mark (Basem, Dec 10: الشكل اللي ضغط عليه لازم يتظلل)
+        if (selKind == 2 && selIdx >= 0 && !selTxts.contains(selIdx)) selTxts.add(selIdx);
         if (selTotal() > 0) { selKind = 1; selIdx = selSet.isEmpty() ? -1 : selSet.get(0); }   // any set renders as the multi card (same as box select)
         int after = selTotal();
         Toast.makeText(a, ui.t("Select similar: ", "تحديد المشابه: ") + Math.max(0, after - before) + ui.t(" added, ", " أُضيف، ") + after + ui.t(" total", " إجمالي"), Toast.LENGTH_SHORT).show();
@@ -2053,13 +2069,20 @@ final class CadUi {
             double d = Math.hypot(bdx, bdy); if (d < best) { best = d; bk = 3; bi = i; }
         }
         if (bk == 0) {
-            if (mode == BOX) { clearSel(); setMode(SELECT); return true; }   // an empty tap exits the Box tool (approved Dec 9)
-            if (selKind != 0) { clearSel(); return true; } return false;
+            if (mode == BOX) { setMode(SELECT); return true; }   // an empty tap exits the Box tool; the selection stays (Basem, Dec 10: الاختيار يفضل لحد Clear)
+            if (selKind != 0 || selTotal() > 0) {   // an empty tap dismisses the panel only - Clear or the X clears the selection (Basem, Dec 10)
+                if (card != null) card.setVisibility(View.GONE);
+                if (cardX != null) cardX.setVisibility(View.GONE);
+                map.invalidate(); return true;
+            }
+            return false;
         }
         if (bk == 3) {   // one block: same panel state as a box-selected block (approved Dec 10)
             selKind = 1; selIdx = -1; selSet.clear(); selPts.clear(); selTxts.clear(); selIns.clear(); selIns.add(bi);
             cardExpand = 0; a.deselectPoint(); refreshBar(); refreshCard(); map.invalidate(); return true;
         }
+        boolean inSel = (bk == 1 && (selSet.contains(bi) || (selKind == 1 && bi == selIdx))) || (bk == 2 && (selTxts.contains(bi) || (selKind == 2 && bi == selIdx))) || (bk == 3 && selIns.contains(bi));
+        if (inSel && card != null && card.getVisibility() != View.VISIBLE) { refreshCard(); map.invalidate(); return true; }   // re-tapping a selected element reopens the panel; the selection is unchanged (Basem, Dec 10)
         if (mode != BOX) mode = SELECT;   // a shape tap inside Box selects and STAYS in Box (approved Dec 9)
         selKind = bk; selIdx = bi; selSet.clear(); selPts.clear(); selTxts.clear(); selIns.clear(); cardExpand = 0; a.deselectPoint(); refreshBar(); refreshCard(); map.invalidate(); return true;   // tap owns the selection: no stale box members (device bug Dec 9)
     }
@@ -3135,7 +3158,7 @@ final class CadUi {
     private final class LoupeView extends View {
         LoupeView() { super(a); }
         @Override protected void onDraw(Canvas c) {
-            if (!vDrag) return;
+            if (!vDrag && !breakDragOn) return;   // the cut-marker drag gets the loupe too (Basem, Dec 10: فين مرايه الزوم فى اداه بريك)
             float R = ui.dp(56), Z = 3f;
             float w = getWidth();
             float cx = dragX, cy = dragY - R - ui.dp(70);
