@@ -196,7 +196,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         else d.setContentView(box);
         Window w = d.getWindow(); w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         w.setLayout(-1, -2); w.setGravity(Gravity.BOTTOM); w.setDimAmount(0.45f);
+        android.view.WindowManager.LayoutParams lp = w.getAttributes(); lp.y = cad.zoomBaseMargin > 0 ? cad.zoomBaseMargin : ui.dp(84); w.setAttributes(lp);   // every sheet floats ABOVE the tools bar and nav bar (Basem, Dec 10)
+        dismissSheet();   // one panel at a time: a new sheet replaces the previous one and the open map card (Basem, Dec 10)
+        if (cad.mode == CadUi.SELECT || cad.mode == CadUi.BOX) cad.closeCard();   // selection cards close; an in-progress drawing (draft, cloud) survives behind the modal sheet and resumes on dismiss
         d.show();
+        openSheet = d; d.setOnDismissListener(x -> { if (openSheet == d) openSheet = null; });
         return d;
     }
 
@@ -368,6 +372,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         FrameLayout f = new FrameLayout(this);
         map = new MapView(this);
         map.setMultiTouchControls(true);
+        map.getZoomController().setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER);   // app-styled zoom buttons replace the library's white squares (Basem, Dec 10)
         map.setTilesScaleFactor(Math.max(1f, getResources().getDisplayMetrics().density / 2f));
         map.getController().setZoom(5.0); map.getController().setCenter(new GeoPoint(24.7, 46.7));
         map.setOnTouchListener((v, ev) -> {   // follow mode: a real finger drag pauses it (a tap does not), a tap on the locate button resumes it
@@ -406,6 +411,12 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         fabs.addView(fab("plus", true, 46, v -> addMenu(v)), new LinearLayout.LayoutParams(ui.dp(46), ui.dp(46)));
         FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START); fp.setMargins(ui.dp(12), ui.dp(150), ui.dp(12), 0);
         f.addView(fabs, fp); mapNormalFabs = fabs;
+        // app-styled zoom in/out: dark rounded magnifiers, left side by default, above cards (Basem, Dec 10: عاوزها تكون على الشمال وتكون شكل العدسه المكبره)
+        LinearLayout zoomCol = ui.vbox();
+        zoomCol.addView(fab("zoomin", false, 46, v -> map.getController().zoomIn()), ui.lp(ui.dp(46), ui.dp(46), 0, 0, 0, 10));
+        zoomCol.addView(fab("zoomout", false, 46, v -> map.getController().zoomOut()), ui.lp(ui.dp(46), ui.dp(46), 0, 0, 0, 10));
+        FrameLayout.LayoutParams zp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START); zp.setMargins(ui.dp(12), 0, ui.dp(12), ui.dp(150));
+        f.addView(zoomCol, zp); mapZoomCol = zoomCol;
         makeRailMovable(f, fabs);
         f.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> { if (r - l != orr - ol || b - t != ob - ot) applyRailPos(f, fabs); });
         f.post(() -> applyRailPos(f, fabs));
@@ -473,6 +484,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         int in = ui.dp(12); x = Math.max(in, Math.min(x, Math.max(in, f.getWidth() - rw - in))); y = Math.max(0, Math.min(y, Math.max(0, f.getHeight() - rh)));   // snapped rail keeps a 12dp inset from the screen edge (approved Dec 9)
         p.gravity = Gravity.TOP | Gravity.LEFT; p.leftMargin = x; p.topMargin = y; p.rightMargin = 0;
         fabs.setLayoutParams(p);
+        cad.clampCardMargins(); cad.updateZoomMargin();
     }
     private void makeRailMovable(FrameLayout f, LinearLayout fabs) {
         final boolean[] drag = {false}; final float[] down = new float[4];
@@ -488,6 +500,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                         int maxX = Math.max(0, f.getWidth() - fabs.getWidth());
                         int x = (down[2] + ev.getRawX() - down[0]) < maxX / 2f ? ui.dp(12) : Math.max(ui.dp(12), maxX - ui.dp(12));   // snap with a 12dp inset (approved Dec 9)
                         p.gravity = Gravity.TOP | Gravity.LEFT; p.leftMargin = x; p.topMargin = y; fabs.setLayoutParams(p);
+                        cad.clampCardMargins(); cad.updateZoomMargin();
                         return true;
                     }
                     break;
@@ -501,6 +514,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         for (int i = 0; i < fabs.getChildCount(); i++) { View ch = fabs.getChildAt(i); if (ch != locFab) ch.setOnLongClickListener(lc); ch.setOnTouchListener(tl); }
     }
     /** Rail edges in map-container pixels, for keeping the loupe clear. -1 when unknown. */
+    LinearLayout mapZoomCol;   // the app-styled zoom in/out column (Dec 10)
+    Dialog openSheet;   // the one open sheet, for the one-panel-at-a-time rule (Basem, Dec 10)
+    void dismissSheet() { Dialog d = openSheet; openSheet = null; if (d != null && d.isShowing()) d.dismiss(); }
     float railLeftPx() { return mapNormalFabs == null || mapNormalFabs.getWidth() == 0 ? -1 : mapNormalFabs.getLeft(); }
     float railRightPx() { return mapNormalFabs == null || mapNormalFabs.getWidth() == 0 ? -1 : mapNormalFabs.getRight(); }
 
@@ -1029,7 +1045,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 if (cadSel) c.drawCircle(tmp.x, tmp.y, 19, selRing);   // selection halo ring, visible on any base map
                 if (sel || cadSel) pointLabel(c, i, tmp.x, tmp.y, placed, sel);   // selected points keep their labels (the GPS-selected one always)
             }
-            if (showNames && !labelsSuppressed(onScreen, scrW, scrH, tp.getTextSize())) for (int i = 0; i < pts.size(); i++) {   // packed too tight to read: hide the names until he zooms in - markers all stay (Basem, Dec 10: لو الزوم بعيد اوى اخفى اسامى النقط)
+            if (showNames && !labelsSuppressed(onScreen, scrW, scrH, tp.getTextSize(), labelHideMult())) for (int i = 0; i < pts.size(); i++) {   // packed too tight to read: hide the names until he zooms in - markers all stay (Basem, Dec 10: لو الزوم بعيد اوى اخفى اسامى النقط)
                 if (i == selected || (cad != null && cad.selPts.contains(i)) || store.hidden.contains(ptLayer(store.points.get(i)))) continue;
                 pr.toPixels(pts.get(i), tmp);
                 if (tmp.x < -mgn || tmp.y < -mgn || tmp.x > scrW + mgn || tmp.y > scrH + mgn) continue;
@@ -1043,10 +1059,14 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         }
         /** True when more points are on screen than could ever carry a readable label: a label needs roughly
             4x1.7 text-size cells, so beyond screen/cell the names would all collide anyway. */
-        static boolean labelsSuppressed(int onScreen, int scrW, int scrH, float textSize) {
+        static boolean labelsSuppressed(int onScreen, int scrW, int scrH, float textSize) { return labelsSuppressed(onScreen, scrW, scrH, textSize, 1.0); }
+        /** mult scales the capacity ("Hide earlier" 0.5, "Hide later" 2.0); mult <= 0 means "Always show" (Basem, Dec 10). */
+        static boolean labelsSuppressed(int onScreen, int scrW, int scrH, float textSize, double mult) {
+            if (mult <= 0) return false;
             double cell = (textSize * 4.0) * (textSize * 1.7);
-            return onScreen > (scrW * scrH) / cell;
+            return onScreen > mult * (scrW * scrH) / cell;
         }
+        double labelHideMult() { String lh = store.prefs.getString("labelHide", "auto"); return lh.equals("never") ? 0 : lh.equals("early") ? 0.5 : lh.equals("late") ? 2.0 : 1.0; }
 
         /** Point name label with declutter: tries above-right, below-right, above-left, below-left; hides when every slot
             overlaps an already drawn label. force (the selected point) draws the first slot regardless. */
@@ -2652,6 +2672,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         cl.addView(ui.divider());
         boolean lbg = store.prefs.getBoolean("labelBg", true);
         cl.addView(switchRow("text", ui.t("Text background", "خلفية نص التسميات"), ui.t("White pill behind point names and CAD text", "خلفية بيضاء خلف أسماء النقاط ونصوص الكاد"), lbg, v -> { store.prefs.edit().putBoolean("labelBg", !lbg).apply(); if (map != null) map.invalidate(); }));   // approved mockup textbg25, Dec 10; live apply - an activity restart here read as an app crash on device (Dec 10)
+        cl.addView(ui.divider());
+        { final String[] lhv = {"auto", "early", "late", "never"};   // default = today's density guard (Basem, Dec 10: الافتراضي يبقي المسافه الحاليه)
+          final String[] lhn = {ui.t("Auto - current", "تلقائي - الحالي"), ui.t("Hide earlier", "إخفاء أبكر"), ui.t("Hide later", "إخفاء متأخر"), ui.t("Always show", "إظهار دائمًا")};
+          String lh = store.prefs.getString("labelHide", "auto"); int lhi = java.util.Arrays.asList(lhv).indexOf(lh); if (lhi < 0) lhi = 0; final int lhf = lhi;
+          c.addView(settingRow("eyeoff", ui.t("Hide names when crowded", "إخفاء الأسماء عند الزحمة"), lhn[lhf], v -> optionSheet(ui.t("Hide names when crowded", "إخفاء الأسماء عند الزحمة"), lhv, lhn, lhv[lhf], x -> { store.prefs.edit().putString("labelHide", x).apply(); recreate(); }))); }
         cl.addView(ui.divider());
         cl.addView(ui.label(ui.t("Labels appear when zoomed in. Anything a point does not have (elevation or code) is left out, never 0.", "تظهر التسميات عند التقريب الكافي، وما لا تملكه النقطة من منسوب أو كود يُترك تلقائيًا ولا يُكتب صفر أبدًا"), 12, ui.sub, false), ui.lp(-1, -2, 0, 6, 0, 4));
         // Elevation and geoid card (approved mockup, Dec 8)

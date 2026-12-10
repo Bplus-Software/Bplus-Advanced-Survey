@@ -42,6 +42,7 @@ public class SelActionTest {
         l.pts.add(new double[]{553000, 2734000}); l.pts.add(new double[]{553020, 2734020}); s.lines.add(l);
         Store.SPoint p = new Store.SPoint(); p.name = "P1"; p.crs = s.crsKey(); p.e = 553100; p.n = 2734100; s.points.add(p);
         Store.SText t = new Store.SText(); t.crs = s.crsKey(); t.layer = "TEXT"; t.text = "Plot 7"; t.e = 553110; t.n = 2734110; t.h = 2; s.texts.add(t);
+        Store.SBlk b1 = new Store.SBlk("B1"); Store.SLine m1 = new Store.SLine(); m1.crs = s.crsKey(); m1.layer = "0"; m1.kind = ""; m1.pts.add(new double[]{0, 0}); m1.pts.add(new double[]{1, 0}); b1.members.add(m1); s.blocks.add(b1);   // a def on a visible layer: the insert is selectable under the hidden-layer guard (Dec 10)
         Store.SIns ins = new Store.SIns(); ins.name = "B1"; ins.crs = s.crsKey(); ins.e = 553120; ins.n = 2734120; s.inserts.add(ins);
     }
     private Point px(double e, double n) { double[] ll = Crs.fromKey(s.crsKey()).toLatLon(e, n); Point p = new Point(); a.map.getProjection().toPixels(new GeoPoint(ll[0], ll[1]), p); return p; }

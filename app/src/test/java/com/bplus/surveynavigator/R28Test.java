@@ -152,7 +152,12 @@ public class R28Test {
         assertEquals("5 cells + 4 vertical hairlines", 9, row1.getChildCount());
         assertEquals("3 cells + 2 vertical hairlines - NO blank padding cells", 5, row2.getChildCount());
         View cell = row1.getChildAt(0);
-        assertEquals("cell width capped at 56dp so the panel floats with margins", a.ui.dp(56), cell.getLayoutParams().width);
+        int cellW = cell.getLayoutParams().width;
+        assertTrue("cell width never exceeds 56dp, got " + cellW, cellW <= a.ui.dp(56));
+        int gridW = ((Integer) g.getTag());
+        assertEquals("grid width = cells + hairlines + padding", 5 * cellW + 4 * a.ui.dp(1) + a.ui.dp(4), gridW);
+        assertTrue("the whole grid stops before the rail's default edge, got " + gridW,
+                gridW <= a.getResources().getDisplayMetrics().widthPixels - a.ui.dp(66) - a.ui.dp(12));   // 58dp rail + 8dp gap + 12dp left margin
     }
 
     // ------------------------------------------------ Select similar keeps the tapped element marked (device feedback Dec 10)
@@ -254,15 +259,17 @@ public class R28Test {
         ov.draw(new android.graphics.Canvas(bmp), a.map, false);   // a full frame with labelBg=false
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
     }
-    // ------------------------------------------------ map zoom controls lifted above the tools bar (device feedback Dec 10)
+    // ------------------------------------------------ app-styled zoom controls on the left, above the tools bar (Basem Dec 10: left side, magnifier icons)
     @Test public void zoomControlsClearToolsBar() throws Exception {
         setup();
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        org.osmdroid.views.CustomZoomButtonsDisplay d = a.map.getZoomController().getDisplay();
-        java.lang.reflect.Field f = org.osmdroid.views.CustomZoomButtonsDisplay.class.getDeclaredField("mAdditionalPixelMarginBottom");
-        f.setAccessible(true);
-        float m = f.getFloat(d);
-        assertTrue("zoom controls sit above the tools bar (62dp + margins), got " + m, m >= a.ui.dp(70));
+        java.lang.reflect.Field vf = org.osmdroid.views.CustomZoomButtonsController.class.getDeclaredField("mVisibility"); vf.setAccessible(true);
+        assertEquals("the library's white zoom squares are gone", org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER, vf.get(a.map.getZoomController()));
+        assertNotNull("the app zoom column exists", a.mapZoomCol);
+        assertEquals("zoom in + zoom out", 2, a.mapZoomCol.getChildCount());
+        android.widget.FrameLayout.LayoutParams p = (android.widget.FrameLayout.LayoutParams) a.mapZoomCol.getLayoutParams();
+        assertTrue("the zoom column sits above the tools bar, got " + p.bottomMargin, p.bottomMargin >= a.cad.zoomBaseMargin - 1);
+        assertTrue("left side by default", (p.gravity & android.view.Gravity.START) != 0);
     }
     @Test public void zoomControlsLiftAboveOpenCard() throws Exception {
         setup();
@@ -274,17 +281,16 @@ public class R28Test {
         a.cad.card.measure(View.MeasureSpec.makeMeasureSpec(a.getResources().getDisplayMetrics().widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
         int cardH = Math.max(a.cad.card.getHeight(), a.cad.card.getMeasuredHeight());
         assertTrue("card has height in the test harness, got " + cardH, cardH > 0);
-        org.osmdroid.views.CustomZoomButtonsDisplay d = a.map.getZoomController().getDisplay();
-        java.lang.reflect.Field f = org.osmdroid.views.CustomZoomButtonsDisplay.class.getDeclaredField("mAdditionalPixelMarginBottom");
-        f.setAccessible(true);
-        float m = f.getFloat(d);
+        a.cad.updateZoomMargin();
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        android.widget.FrameLayout.LayoutParams p = (android.widget.FrameLayout.LayoutParams) a.mapZoomCol.getLayoutParams();
         int want = a.ui.dp(78) + cardH + a.ui.dp(8);
-        assertTrue("with a card open the +/- clear the card (" + want + "), got " + m, m >= want - 1);
+        assertTrue("with a card open the +/- clear the card (" + want + "), got " + p.bottomMargin, p.bottomMargin >= want - 1);
         a.cad.card.setVisibility(View.GONE);
         a.cad.updateZoomMargin();
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        float m2 = f.getFloat(d);
-        assertTrue("card closed: back to just clearing the bar, got " + m2, m2 >= a.ui.dp(70) && m2 < want);
+        p = (android.widget.FrameLayout.LayoutParams) a.mapZoomCol.getLayoutParams();
+        assertTrue("card closed: back to just clearing the bar, got " + p.bottomMargin, p.bottomMargin >= a.ui.dp(70) && p.bottomMargin < want);
     }
     // ------------------------------------------------ Break step 2: the loupe shows while the cut marker is dragged (device feedback Dec 10)
     @Test public void breakDragShowsLoupe() throws Exception {
