@@ -73,11 +73,16 @@ public class R28Test {
         setup();
         java.lang.reflect.Field f = MainActivity.class.getDeclaredField("mapGuideInfo"); f.setAccessible(true);
         android.widget.TextView info = (android.widget.TextView) f.get(a);
-        ViewGroup gb = (ViewGroup) info.getParent();
-        assertEquals("guide bar stacks info over the buttons", LinearLayout.VERTICAL, ((LinearLayout) gb).getOrientation());
-        assertEquals("guide readout spans the full width", -1, ((LinearLayout.LayoutParams) info.getLayoutParams()).width);
-        assertEquals("info line + target coords line + buttons row", 3, gb.getChildCount());
-        assertEquals("target coordinate line spans the full width", -1, ((LinearLayout.LayoutParams) ((View) a.mapGuideTarget).getLayoutParams()).width);
+        ViewGroup card = (ViewGroup) info.getParent();
+        ViewGroup gb = (ViewGroup) card.getParent();
+        assertEquals("guide bar stacks info card over the buttons", LinearLayout.VERTICAL, ((LinearLayout) gb).getOrientation());
+        assertEquals("info line + target coords inside ONE polished card, buttons row below (v5, Dec 10)", 2, gb.getChildCount());
+        assertSame(card, gb.getChildAt(0));
+        assertEquals("card holds info, divider, target", 3, card.getChildCount());
+        assertSame(info, card.getChildAt(0));
+        assertSame((View) a.mapGuideTarget, card.getChildAt(2));
+        assertEquals("info spans the card width", -1, ((LinearLayout.LayoutParams) info.getLayoutParams()).width);
+        assertEquals("target coordinate line spans the card width", -1, ((LinearLayout.LayoutParams) ((View) a.mapGuideTarget).getLayoutParams()).width);
     }
 
     // ------------------------------------------------ guide bar: target E/N/Z shown + Stake button jumps to the stakeout screen (Basem, Dec 10: اوقع النقطه ازاى + بيظهر الاحداثي والمنسوب)
@@ -92,12 +97,13 @@ public class R28Test {
         String tg = a.mapGuideTarget.getText().toString();
         assertTrue("map guide bar shows the target coordinate: " + tg, tg.contains("E:") && tg.contains("N:"));
         assertTrue("and the elevation: " + tg, tg.contains("Z:612.40"));
-        ViewGroup gb = (ViewGroup) a.mapGuideTarget.getParent();
-        ViewGroup grow = (ViewGroup) gb.getChildAt(2);
-        View stake = grow.getChildAt(0);
-        stake.performClick();
+        ViewGroup gb = (ViewGroup) a.mapGuideTarget.getParent().getParent();
+        ViewGroup grow = (ViewGroup) gb.getChildAt(1);
+        assertEquals("Done alone on the buttons row (Stake removed, approved Dec 10)", 1, grow.getChildCount());
+        gm.setBoolean(a, false);   // the Compass toggle above still reaches the stakeout screen
+        Method am2 = MainActivity.class.getDeclaredMethod("applyMode"); am2.setAccessible(true); am2.invoke(a);
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        assertFalse("Stake jumps to the compass stakeout screen", gm.getBoolean(a));
+        assertFalse("back on the compass stakeout screen", gm.getBoolean(a));
         // with a GPS fix the compass stake screen shows the target coordinate + elevation on their own line
         java.lang.reflect.Field lf = MainActivity.class.getDeclaredField("loc"); lf.setAccessible(true);
         double[] ll = Crs.fromKey(s.crsKey()).toLatLon(553100, 2734100);
