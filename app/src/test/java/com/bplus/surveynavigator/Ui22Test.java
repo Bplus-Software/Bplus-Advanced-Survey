@@ -79,17 +79,18 @@ public class Ui22Test {
         assertTrue(chips.toString(), chips.toString().contains("Line"));
         assertTrue(chips.toString(), chips.toString().contains("Area"));
         assertTrue(chips.toString(), chips.toString().contains("Cloud"));
-        assertEquals("grid rows", 2, a.cad.drawRow.getChildCount());
+        assertEquals("grid rows with a thin divider (Dec 10)", 3, a.cad.drawRow.getChildCount());
     }
 
     @Test public void editGridFivePerRowWithBreak() {
         setup("en");
         a.cad.editRowToggle();
         assertNotNull(a.cad.editRow);
-        assertEquals("5+5+4 grid rows", 3, a.cad.editRow.getChildCount());
-        assertEquals(5, ((ViewGroup) a.cad.editRow.getChildAt(0)).getChildCount());
-        assertEquals(5, ((ViewGroup) a.cad.editRow.getChildAt(1)).getChildCount());
-        assertEquals(4, ((ViewGroup) a.cad.editRow.getChildAt(2)).getChildCount());
+        // Dec 10: the grid is one card with thin dividers (Basem: خطوط رفيعة) - row, divider, row, divider, row; each row is 5 columns + 4 dividers
+        assertEquals("5+5+4 grid rows with dividers", 5, a.cad.editRow.getChildCount());
+        assertEquals(9, ((ViewGroup) a.cad.editRow.getChildAt(0)).getChildCount());
+        assertEquals(9, ((ViewGroup) a.cad.editRow.getChildAt(2)).getChildCount());
+        assertEquals(9, ((ViewGroup) a.cad.editRow.getChildAt(4)).getChildCount());   // last row padded with a blank cell: columns align
         StringBuilder chips = new StringBuilder(); collectDesc(a.cad.editRow, chips);
         assertTrue("Break chip present", chips.toString().contains("Break"));
     }

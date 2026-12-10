@@ -97,7 +97,7 @@ public class R26Test {
 
     @Test public void fitLineShrinksToOneLine() {
         setup();
-        TextView tv = a.ui.fitLine("E 530604.088  N 2367549.224  Z 72.03", 12, 0xFF999999);
+        TextView tv = a.ui.fitLine("E:530604.088  N:2367549.224  Z:72.03", 12, 0xFF999999);
         assertEquals(1, tv.getMaxLines());
         ViewGroup content = a.getWindow().getDecorView().findViewById(android.R.id.content);
         content.addView(tv, new LinearLayout.LayoutParams(20, -2));   // narrower than any rendered line: forces the shrink pass
@@ -148,6 +148,16 @@ public class R26Test {
         assertNotNull("Point color row exists in Settings", findText(a.getWindow().getDecorView(), "Point color"));
     }
 
+    @Test public void coordReadoutsUseColon() throws Exception {
+        setup();
+        Store.SPoint p = point(s, "P5", "PTS"); p.z = 72.03;
+        java.lang.reflect.Method fc = MainActivity.class.getDeclaredMethod("fmtCoord", Store.SPoint.class); fc.setAccessible(true);
+        String got = (String) fc.invoke(a, p);
+        assertTrue("E: " + got, got.startsWith("E:"));
+        assertTrue("N: " + got, got.contains("  N:"));
+        assertTrue("Z: " + got, got.contains("  Z:"));
+    }
+
     @Test public void pointsRowCoordsAreOneLine() throws Exception {
         setup();
         point(s, "P5", "PTS");
@@ -155,7 +165,7 @@ public class R26Test {
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         java.lang.reflect.Field f = MainActivity.class.getDeclaredField("pointsList"); f.setAccessible(true);
         LinearLayout list = (LinearLayout) f.get(a);
-        TextView coords = findTextStarts(list, "E ");
+        TextView coords = findTextStarts(list, "E:");   // colon after the letter (Basem, Dec 10)
         assertNotNull("coordinate line rendered", coords);
         assertEquals("coordinate line never wraps", 1, coords.getMaxLines());
     }
