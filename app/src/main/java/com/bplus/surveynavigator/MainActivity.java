@@ -1725,7 +1725,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 store.pushUndo();
                 String nm = name.getText().toString().trim(); if (!nm.isEmpty()) p.name = nm;
                 p.code = code.getText().toString().trim().replaceAll("[\\r\\n,]", " ");
-                p.e = ne; p.n = nn; p.z = nz; p.hasZ = !zs.isEmpty();
+                p.e = ne; p.n = nn; p.z = nz; p.hasZ = !zs.isEmpty(); p.zs = p.hasZ ? "manual" : "";
                 store.edited(); h[0].dismiss(); afterEdit();
             } catch (NumberFormatException ex) { Toast.makeText(this, ui.t("Invalid coordinates", "إحداثيات غير صحيحة"), Toast.LENGTH_LONG).show(); }
         });
@@ -1753,6 +1753,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                         p.name = name.getText().toString().trim().isEmpty() ? String.valueOf(store.points.size() + 1) : name.getText().toString().trim();
                         p.e = Double.parseDouble(e.getText().toString().trim()); p.n = Double.parseDouble(n.getText().toString().trim());
                         p.z = z.getText().toString().trim().isEmpty() ? 0 : Double.parseDouble(z.getText().toString().trim());
+                        p.hasZ = !z.getText().toString().trim().isEmpty(); p.zs = p.hasZ ? "manual" : "";   /* hasZ was never set here: manual elevations used to vanish */
                         p.code = code.getText().toString().trim().replaceAll("[\\r\\n,]", " ");
                         p.crs = crs.key;
                         double[] ll = p.latLon();
@@ -2488,7 +2489,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         }
         for (Importer.Pt p : r.points) {
             if (layers != null && !layers.contains(p.layer)) continue;
-            Store.SPoint s = new Store.SPoint(); s.name = p.name; s.e = p.e; s.n = p.n; s.z = p.z; s.hasZ = p.hz; s.crs = crs.key; s.layer = p.layer == null || p.layer.equals("0") ? "" : p.layer; s.code = p.code == null ? "" : p.code;
+            Store.SPoint s = new Store.SPoint(); s.name = p.name; s.e = p.e; s.n = p.n; s.z = p.z; s.hasZ = p.hz; s.crs = crs.key; s.layer = p.layer == null || p.layer.equals("0") ? "" : p.layer; s.code = p.code == null ? "" : p.code; s.zs = "file";
             double[] ll = s.latLon();
             if (Double.isNaN(ll[0]) || Double.isNaN(ll[1]) || Math.abs(ll[0]) > 90) { bad++; continue; }
             store.points.add(s); np++;
