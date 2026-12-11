@@ -1049,7 +1049,9 @@ final class CadUi {
 
     /** (chainage, Z) pairs along the shape: surveyed points with Z inside the corridor, projected onto the path,
         plus the shape's own vertex Z values. Sorted by chainage. Empty when no Z data exists near the path. */
+    final List<String> profZg = new ArrayList<>();   /* geoid labels referenced by profile entries' 4th slot (Dec 11) */
     List<double[]> elevProfile(Store.SLine l) {
+        profZg.clear();
         List<double[]> path = l.isArc() && l.pts.size() >= 3 ? tessellated(l) : l.isCloud() ? cloudPath(l) : lls(l);
         if (path.size() < 2) return new ArrayList<>();
         double[] base = path.get(0);
@@ -1068,38 +1070,120 @@ final class CadUi {
                 double d = Math.hypot(m[0] - (a[0] + f * dx), m[1] - (a[1] + f * dy));
                 if (d < bestD) { bestD = d; bestCh = cum[k] + f * Math.sqrt(len2); }
             }
-            if (bestD <= PROFILE_CORRIDOR) out.add(new double[]{bestCh, p.z});
+            if (bestD <= PROFILE_CORRIDOR) {
+                int ord = 0;
+                if (!p.zg.isEmpty()) { ord = profZg.indexOf(p.zg) + 1; if (ord == 0) { profZg.add(p.zg); ord = profZg.size(); } }
+                out.add(new double[]{bestCh, p.z, zsrcCode(p.zs), ord});
+            }
         }
         for (int k = 0; k < l.pts.size() && k < n; k++) {
             double[] d = l.pts.get(k);
-            if (d.length > 2) out.add(new double[]{cum[k], d[2]});
+            if (d.length > 2) out.add(new double[]{cum[k], d[2], 3, 0});
         }
         out.sort((x, y) -> Double.compare(x[0], y[0]));
         return out;
+    }
+
+    /** Z source ordinal for profile entries (approved Dec 11: source line on the profile). */
+    static int zsrcCode(String zs) { return "file".equals(zs) ? 1 : "manual".equals(zs) ? 2 : "vertices".equals(zs) ? 3 : "converted".equals(zs) ? 4 : 0; }
+    private String zsrcLabel(int c) {
+        return c == 1 ? ui.t("imported file (Z as in file)", "من الملف (المنسوب كما فيه)") : c == 2 ? ui.t("manual entry", "إدخال يدوي") : c == 3 ? ui.t("line vertices", "رؤوس الخط") : c == 4 ? ui.t("converted coordinates", "تحويل إحداثيات") : ui.t("not recorded (existing points)", "غير مسجّل (نقاط موجودة)");
+    }
+    /** Geoid line (parent Dec 11): separate from Source, shown only when every entry carries the same recorded geoid label. */
+    String zgSummary(List<double[]> pr) {
+        if (pr.isEmpty()) return "";
+        int ord = -1;
+        for (double[] d : pr) {
+            int o = d.length > 3 ? (int) d[3] : 0;
+            if (o == 0) return "";
+            if (ord < 0) ord = o; else if (ord != o) return "";
+        }
+        return profZg.get(ord - 1);
+    }
+
+    /** Source line text for a profile: exact when uniform, honest mix otherwise. */
+    String zsrcSummary(List<double[]> pr) {
+        int seen = 0; for (double[] d : pr) if (d.length > 2) seen |= 1 << (int) d[2];
+        if (seen == 0) return "";
+        if ((seen & (seen - 1)) == 0) return zsrcLabel(Integer.numberOfTrailingZeros(seen));
+        StringBuilder m = new StringBuilder();
+        for (int c = 1; c <= 4; c++) if ((seen & (1 << c)) != 0) { if (m.length() > 0) m.append(", "); m.append(zsrcLabel(c)); }
+        if ((seen & 1) != 0) m.append(m.length() > 0 ? ", " : "").append(zsrcLabel(0));
+        return ui.t("mixed: ", "مختلط: ") + m;
+    }
+
+    /** Elevation grid step: nice 1-2-5 steps, denser when the range is small (Basem, Dec 11: لو الفرق قليل زود الخطوط). */
+    static double gridStep(double range) {
+        double[] steps = {0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000};
+        for (double st : steps) if (range / st <= 6) return st;
+        return 2000;
+    }
+    static String gridLbl(double v, double step) {
+        if (step >= 1 || v == Math.rint(v)) return String.format(java.util.Locale.US, "%.0f", v);
+        return String.format(java.util.Locale.US, "%.1f", v);
     }
 
     /** Elevation profile sheet (approved Dec 9): a simple distance/height chart with min/max. */
     void elevSheet(Store.SLine l) {
         List<double[]> pr = elevProfile(l);
         LinearLayout b = ui.vbox();
-        if (pr.size() < 2) { b.addView(ui.label(ui.t("No surveyed Z points near this path yet.", "لا توجد نقاط مساحية ذات منسوب قرب هذا المسار بعد."), 14, ui.sub, false)); a.sheet(ui.t("Elevation profile", "مقطع الارتفاع"), null, b, null, null); return; }
+        if (pr.size() < 2) {
+            /* Empty state (approved Dec 11): neutral wording, opt-in terrain estimate; coordinates leave the device only on tap. */
+            b.addView(ui.label(ui.t("No elevations on or near this path yet.", "لا توجد مناسيب لهذا المسار بعد."), 14, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 8));
+            Button est = ui.button(ui.t("Use map terrain estimate", "استخدم تقدير تضاريس الخريطة"), true);
+            est.setOnClickListener(v -> terrainFlow(l));
+            b.addView(est, ui.lp(-1, -2, 0, 0, 0, 6));
+            b.addView(ui.label(ui.t("Downloads map-terrain tiles for the area (kept on the device). Only the coarse 1°×1° tile is requested - this path never leaves the device.", "ينزّل بلاطات تضاريس للمنطقة (تُحفظ على الجهاز). لا يُرسل سوى بلاطة المنطقة العامة ١°×١° - هذا المسار لا يغادر الجهاز أبدًا."), 12, ui.sub, false));
+            a.sheet(ui.t("Elevation profile", "مقطع الارتفاع"), null, b, null, null); return;
+        }
         double mn = Double.MAX_VALUE, mx = -Double.MAX_VALUE, end = 0;
         for (double[] d : pr) { mn = Math.min(mn, d[1]); mx = Math.max(mx, d[1]); end = Math.max(end, d[0]); }
         final double fmn = mn, fmx = mx, fend = end;
         b.addView(ui.label(ui.t("Lowest ", "أدنى ") + Geo.fmt(mn) + ui.t(" m  ·  Highest ", " م  ·  أعلى ") + Geo.fmt(mx) + ui.t(" m  ·  Path ", " م  ·  المسار ") + a.fmtDist(end), 13, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 6));
+        String src = zsrcSummary(pr); if (!src.isEmpty()) b.addView(ui.label(ui.t("Source: ", "المصدر: ") + src, 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 4));
+        String zg = zgSummary(pr); if (!zg.isEmpty()) b.addView(ui.label(ui.t("Heights: geoid ", "الارتفاعات: جيود ") + zg, 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 4));
         View chart = new View(a) {
             @Override protected void onDraw(Canvas c) {
                 super.onDraw(c);
-                float w = getWidth(), h = getHeight(), pad = ui.dp(8);
-                Paint ax = new Paint(Paint.ANTI_ALIAS_FLAG); ax.setColor(ui.line); ax.setStrokeWidth(2);
-                c.drawLine(pad, h - pad, w - pad, h - pad, ax);
+                /* Axes + grid (approved Dec 11): Y elevation axis with adaptive nice steps (denser when the range is small), X every 50 m, faint grid behind the curve. */
+                float w = getWidth(), h = getHeight();
+                float left = ui.dp(34), right = w - ui.dp(8), top = ui.dp(8), base = h - ui.dp(20);
+                double range = Math.max(0.5, fmx - fmn);
+                float span = base - top - ui.dp(6);
+                Paint ax = new Paint(Paint.ANTI_ALIAS_FLAG); ax.setColor(ui.sub); ax.setStrokeWidth(2);   /* ui.line is near-invisible on the card; ui.sub matches the approved mock contrast */
+                Paint grid = new Paint(Paint.ANTI_ALIAS_FLAG); grid.setColor(ui.sub); grid.setAlpha(90); grid.setStrokeWidth(2);
+                Paint tx = new Paint(Paint.ANTI_ALIAS_FLAG); tx.setColor(ui.sub); tx.setTextSize(ui.dp(10));
+                double step = gridStep(range);
+                tx.setTextAlign(Paint.Align.RIGHT);
+                for (double v = Math.ceil(fmn / step) * step; v <= fmx + 1e-9; v += step) {
+                    float y = base - (float) ((v - fmn) / range) * span;
+                    c.drawLine(left, y, right, y, grid);
+                    c.drawLine(left, y, left + ui.dp(5), y, ax);
+                    c.drawText(gridLbl(v, step), left - ui.dp(5), y + ui.dp(3.5f), tx);
+                }
+                int lines = (int) Math.floor(fend / 50.0);
+                int skip = Math.max(1, (int) Math.ceil((lines + 1) / 8.0));   // labels thin out on long paths; the 50 m lines stay
+                boolean showEnd = fend - lines * 50.0 > 5;
+                tx.setTextAlign(Paint.Align.CENTER);
+                for (int i = 0; i <= lines; i++) {
+                    float x = left + (float) (i * 50.0 / Math.max(0.01, fend)) * (right - left);
+                    c.drawLine(x, top, x, base, grid);
+                    c.drawLine(x, base, x, base + ui.dp(4), ax);
+                    if (i % skip == 0 && !(showEnd && fend - i * 50.0 < 40)) c.drawText(String.format(java.util.Locale.US, "%.0f", i * 50.0), x, base + ui.dp(15), tx);   // keep clear of the end label
+                }
+                if (showEnd) {
+                    tx.setTextAlign(Paint.Align.RIGHT);
+                    c.drawLine(right, base, right, base + ui.dp(4), ax);
+                    c.drawText(String.format(java.util.Locale.US, "%.1f", fend), right, base + ui.dp(15), tx);
+                }
+                c.drawLine(left, top, left, base, ax);
+                c.drawLine(left, base, right, base, ax);
                 Paint pl = new Paint(Paint.ANTI_ALIAS_FLAG); pl.setStyle(Paint.Style.STROKE); pl.setStrokeWidth(4); pl.setColor(ui.primary);
                 Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG); dot.setStyle(Paint.Style.FILL); dot.setColor(ui.primary);
-                double range = Math.max(0.5, fmx - fmn);
                 float lx = 0, ly = 0; boolean first = true;
                 for (double[] d : pr) {
-                    float x = pad + (float) (d[0] / Math.max(0.01, fend)) * (w - 2 * pad);
-                    float y = (h - pad) - (float) ((d[1] - fmn) / range) * (h - 3 * pad);
+                    float x = left + (float) (d[0] / Math.max(0.01, fend)) * (right - left);
+                    float y = base - (float) ((d[1] - fmn) / range) * span;
                     if (!first) c.drawLine(lx, ly, x, y, pl);
                     c.drawCircle(x, y, 5, dot);
                     lx = x; ly = y; first = false;
@@ -1108,6 +1192,112 @@ final class CadUi {
         };
         b.addView(chart, new LinearLayout.LayoutParams(-1, ui.dp(180)));
         a.sheet(ui.t("Elevation profile", "مقطع الارتفاع"), pr.size() + ui.t(" Z points", " نقطة منسوب"), b, null, null);
+    }
+
+    /** Terrain estimate (approved Dec 11): user-triggered from the empty state; samples the path every ~25 m and asks OpenTopoData (SRTM). Only path coordinates leave the device, only on tap. */
+    void terrainFlow(Store.SLine l) {
+        List<double[]> path = l.isArc() && l.pts.size() >= 3 ? tessellated(l) : l.isCloud() ? cloudPath(l) : lls(l);
+        if (path.size() < 2) return;
+        List<Double> cum = new ArrayList<>(); cum.add(0.0);
+        for (int k = 0; k < path.size() - 1; k++) cum.add(cum.get(k) + Geo.segment(path, k));
+        double total = cum.get(cum.size() - 1); if (total < 1) return;
+        int n = Math.max(2, Math.min(100, (int) Math.ceil(total / 25.0) + 1));
+        final List<double[]> smp = new ArrayList<>();   // {chainage, lat, lon} - path entries are already lat/lon (llsCached), no CRS conversion here
+        for (int i = 0; i < n; i++) {
+            double ch = total * i / (n - 1);
+            int k = 0; while (k < cum.size() - 2 && cum.get(k + 1) < ch) k++;
+            double seg = cum.get(k + 1) - cum.get(k), f = seg > 0 ? (ch - cum.get(k)) / seg : 0;
+            double[] p1 = path.get(k), p2 = path.get(Math.min(k + 1, path.size() - 1));
+            smp.add(new double[]{ch, p1[0] + f * (p2[0] - p1[0]), p1[1] + f * (p2[1] - p1[1])});
+        }
+        /* On-device SRTM (route approved Dec 11): download the 1-degree tiles this path touches,
+           cache them, sample locally. Only the coarse tile id ever reaches the host. */
+        if (Srtm.tilesNeeded(smp) > Srtm.MAX_TILES_PER_ESTIMATE) {   // distinct from network failure (Dec 11)
+            Toast.makeText(a, ui.t("Path too long for a terrain estimate", "هذا المسار أطول من حد تقدير التضاريس"), Toast.LENGTH_LONG).show(); return;
+        }
+        int missing = Srtm.uncachedTiles(a.getApplicationContext(), smp);
+        if (missing == 0) { a.dismissSheet(); runTerrainEstimate(smp, false); return; }   // fully cached: no prompt, works offline
+        a.dismissSheet();
+        LinearLayout b = ui.vbox();
+        /* Size honesty (Dec 11): the ceiling matches the enforced 40 MB/tile fetch cap; "typically" is the
+           measured ~10.5 MB per Saudi tile. No tile request happens before he taps Download. */
+        b.addView(ui.label(ui.t("This estimate needs to download ", "يحتاج هذا التقدير تنزيل ") + missing + (missing == 1
+                ? ui.t(" terrain tile (typically 10-15 MB, at most 40 MB, kept on the device for offline use).", " بلاطة تضاريس (عادةً ١٠ إلى ١٥ ميجا، بحد أقصى ٤٠ ميجا، تُحفظ على الجهاز للعمل دون اتصال).")
+                : ui.t(" terrain tiles (typically 10-15 MB each, at most 40 MB each, kept on the device for offline use).", " بلاطات تضاريس (عادةً ١٠ إلى ١٥ ميجا لكل بلاطة، بحد أقصى ٤٠ ميجا لكل بلاطة، تُحفظ على الجهاز للعمل دون اتصال).")), 13, ui.text, false), ui.lp(-1, -2, 0, 0, 0, 8));
+        Button dl = ui.button(ui.t("Download", "تنزيل"), true), cancel = ui.button(ui.t("Cancel", "إلغاء"), false);
+        dl.setOnClickListener(v -> { a.dismissSheet(); runTerrainEstimate(smp, true); });
+        cancel.setOnClickListener(v -> a.dismissSheet());
+        b.addView(dl, ui.lp(-1, -2, 0, 0, 0, 4)); b.addView(cancel);
+        a.sheet(ui.t("Terrain estimate", "تقدير التضاريس"), null, b, null, null);
+    }
+    private void runTerrainEstimate(final List<double[]> smp, boolean downloading) {
+        if (downloading) Toast.makeText(a, ui.t("Downloading terrain tiles...", "ينزّل بلاطات التضاريس..."), Toast.LENGTH_LONG).show();
+        new Thread(() -> {
+            final List<double[]> got = Srtm.estimate(a.getApplicationContext(), smp);
+            a.runOnUiThread(() -> {
+                if (got == null) Toast.makeText(a, ui.t("Terrain estimate unavailable right now", "تقدير التضاريس غير متاح الآن"), Toast.LENGTH_LONG).show();
+                else terrainSheet(got);
+            });
+        }).start();
+    }
+    /** Dashed terrain chart (approved Dec 11): same grid, unmistakably an estimate. */
+    void terrainSheet(final List<double[]> pr) {
+        double mn = Double.MAX_VALUE, mx = -Double.MAX_VALUE, end = 0;
+        for (double[] d : pr) { mn = Math.min(mn, d[1]); mx = Math.max(mx, d[1]); end = Math.max(end, d[0]); }
+        final double fmn = mn, fmx = mx, fend = end;
+        LinearLayout b = ui.vbox();
+        b.addView(ui.label(ui.t("Lowest ", "أدنى ") + Geo.fmt(mn) + ui.t(" m  ·  Highest ", " م  ·  أعلى ") + Geo.fmt(mx) + ui.t(" m  ·  Path ", " م  ·  المسار ") + a.fmtDist(end), 13, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 2));
+        /* Conservative label (Dec 11): grid size doesn't prove source/datum for Mapzen's delivered tiles;
+           no datum asserted in UI. Credits stay on the next line. */
+        b.addView(ui.label(ui.t("Source: terrain estimate (Mapzen Terrain Tiles) - not surveyed", "المصدر: تقدير تضاريس (Mapzen Terrain Tiles) - ليست مناسيب رفع"), 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 1));
+        b.addView(ui.label(ui.t("Terrain data: SRTM · USGS · Mapzen", "بيانات التضاريس: SRTM · USGS · Mapzen"), 11, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 4));  // required attribution
+        View chart = new View(a) {
+            @Override protected void onDraw(Canvas c) {
+                super.onDraw(c);
+                float w = getWidth(), h = getHeight();
+                float left = ui.dp(34), right = w - ui.dp(8), top = ui.dp(8), base = h - ui.dp(20);
+                double range = Math.max(0.5, fmx - fmn);
+                float span = base - top - ui.dp(6);
+                Paint ax = new Paint(Paint.ANTI_ALIAS_FLAG); ax.setColor(ui.sub); ax.setStrokeWidth(2);
+                Paint grid = new Paint(Paint.ANTI_ALIAS_FLAG); grid.setColor(ui.sub); grid.setAlpha(90); grid.setStrokeWidth(2);
+                Paint tx = new Paint(Paint.ANTI_ALIAS_FLAG); tx.setColor(ui.sub); tx.setTextSize(ui.dp(10));
+                double step = gridStep(range);
+                tx.setTextAlign(Paint.Align.RIGHT);
+                for (double v = Math.ceil(fmn / step) * step; v <= fmx + 1e-9; v += step) {
+                    float y = base - (float) ((v - fmn) / range) * span;
+                    c.drawLine(left, y, right, y, grid);
+                    c.drawLine(left, y, left + ui.dp(5), y, ax);
+                    c.drawText(gridLbl(v, step), left - ui.dp(5), y + ui.dp(3.5f), tx);
+                }
+                int lines = (int) Math.floor(fend / 50.0);
+                int skip = Math.max(1, (int) Math.ceil((lines + 1) / 8.0));                boolean showEnd = fend - lines * 50.0 > 5;
+                tx.setTextAlign(Paint.Align.CENTER);
+                for (int i = 0; i <= lines; i++) {
+                    float x = left + (float) (i * 50.0 / Math.max(0.01, fend)) * (right - left);
+                    c.drawLine(x, top, x, base, grid);
+                    c.drawLine(x, base, x, base + ui.dp(4), ax);
+                    if (i % skip == 0 && !(showEnd && fend - i * 50.0 < 40)) c.drawText(String.format(java.util.Locale.US, "%.0f", i * 50.0), x, base + ui.dp(15), tx);   // keep clear of the end label
+                }
+                if (showEnd) {
+                    tx.setTextAlign(Paint.Align.RIGHT);
+                    c.drawLine(right, base, right, base + ui.dp(4), ax);
+                    c.drawText(String.format(java.util.Locale.US, "%.1f", fend), right, base + ui.dp(15), tx);
+                }
+                c.drawLine(left, top, left, base, ax);
+                c.drawLine(left, base, right, base, ax);
+                Paint pl = new Paint(Paint.ANTI_ALIAS_FLAG); pl.setStyle(Paint.Style.STROKE); pl.setStrokeWidth(4); pl.setColor(ui.primary);
+                pl.setPathEffect(new DashPathEffect(new float[]{ui.dp(8), ui.dp(5)}, 0));   /* dashed = estimate, never confused with surveyed */
+                float lx = 0, ly = 0; boolean first = true;
+                for (double[] d : pr) {
+                    float x = left + (float) (d[0] / Math.max(0.01, fend)) * (right - left);
+                    float y = base - (float) ((d[1] - fmn) / range) * span;
+                    if (!first) c.drawLine(lx, ly, x, y, pl);
+                    lx = x; ly = y; first = false;
+                }
+            }
+        };
+        b.addView(chart, new LinearLayout.LayoutParams(-1, ui.dp(180)));
+        a.sheet(ui.t("Elevation profile", "مقطع الارتفاع"), ui.t("Terrain estimate", "تقدير التضاريس"), b, null, null);
     }
 
     /** Find text (approved Dec 9): search labels and point names, tap a match to jump the map to it. */
@@ -2448,7 +2638,7 @@ final class CadUi {
             .setView(ui.msg(ui.t("Create " + cnt + " points, one at each vertex? ", "إنشاء " + cnt + " نقطة، واحدة عند كل رأس؟ ") + zNote + ui.t(" You can undo it.", " يمكنك التراجع.")))
             .setPositiveButton(ui.t("Create", "إنشاء"), (d, w) -> {
                 store.pushUndo(); Set<String> names = new HashSet<>(); for (Store.SPoint q : store.points) names.add(q.name);
-                List<Store.SPoint> add = PointsImport.verticesToPoints(l, names); store.points.addAll(add);
+                List<Store.SPoint> add = PointsImport.verticesToPoints(l, names); for (Store.SPoint q : add) if (q.hasZ) q.zs = "vertices"; store.points.addAll(add);
                 store.edited(); Toast.makeText(a, add.size() + " " + ui.t("points added", "نقطة تمت إضافتها"), Toast.LENGTH_SHORT).show(); changed();
             }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
     }
