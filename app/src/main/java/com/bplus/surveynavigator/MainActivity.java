@@ -257,7 +257,12 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             w.setLayout(preserveSelection ? cad.primaryMenuWidth() : Math.min(sw - ui.dp(76), ui.dp(360)), -2);
             w.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         } else { w.setLayout(-1, -2); w.setGravity(Gravity.BOTTOM); }
-        w.setDimAmount(0.45f);
+        if (preserveSelection) {
+            // Layers and its options should leave the map at its normal brightness.
+            // Keep the same modal window, dismissal, and covered-control handling.
+            w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setDimAmount(0f);
+        } else w.setDimAmount(0.45f);
         android.view.WindowManager.LayoutParams lp = w.getAttributes(); lp.y = (cad.zoomBaseMargin > 0 ? cad.zoomBaseMargin : ui.dp(84)) + ui.dp(62); w.setAttributes(lp);   // first guess: nav bar + CAD bar; corrected after layout below
         dismissSheet();   // one panel at a time: a new sheet replaces the previous one and the open map card (Basem, Dec 10)
         if (!preserveSelection && cad.mode == CadUi.SELECT) cad.closeCard();   // selection cards close; an in-progress drawing (draft, cloud) survives behind the modal sheet and resumes on dismiss
