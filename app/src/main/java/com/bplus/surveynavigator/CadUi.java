@@ -122,7 +122,12 @@ final class CadUi {
         card = ui.vbox(); card.setBackground(ui.round(ui.card, 18)); card.setElevation(ui.dp(5)); card.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12)); card.setVisibility(View.GONE);
         CardWrap cw = new CardWrap(); cw.setClipChildren(false); cardWrap = cw;
         ScrollView scroll = new ScrollView(a);
-        scroll.setClipToPadding(false); scroll.addView(card, new ScrollView.LayoutParams(-1, -2));
+        cardScroll = scroll;
+        scroll.setVisibility(card.getVisibility());
+        scroll.setBackground(ui.round(ui.card, 18));
+        scroll.setClipToOutline(true);
+        scroll.setScrollbarFadingEnabled(false);
+        scroll.setClipToPadding(false); card.setBackground(null); scroll.addView(card, new ScrollView.LayoutParams(-1, -2));
         cw.addView(scroll, new FrameLayout.LayoutParams(-1, -2));
         cardX = new FrameLayout(a); cardX.setBackground(ui.round(ui.chip, 13)); cardX.setElevation(ui.dp(6));
         cardX.addView(a.icon("x", 14, ui.sub), new FrameLayout.LayoutParams(ui.dp(14), ui.dp(14), Gravity.CENTER));
@@ -145,6 +150,11 @@ final class CadUi {
     }
     View undoRedoBox;   // package-visible for tests
     CardWrap cardWrap;
+    private ScrollView cardScroll;
+    private void setCardVisibility(int visibility) {
+        card.setVisibility(visibility);
+        if (cardScroll != null) cardScroll.setVisibility(visibility);
+    }
     /** Bottom-panel wrap: reserves space under the card for a pointer triangle aimed at the Select cell (approved Dec 10: مثلث من الكارت لزراره). */
     final class CardWrap extends FrameLayout {
         float anchorX = Float.NaN;
@@ -152,9 +162,11 @@ final class CadUi {
         private final Path pointer = new Path();
         CardWrap() { super(a); paint.setColor(ui.card); setPadding(0, 0, 0, ui.dp(8)); setClipToPadding(false); setWillNotDraw(false); }
         @Override protected void onMeasure(int width, int height) {
-            int room = rootF.getMeasuredHeight() - ui.dp(78) - Math.max(ui.dp(108), a.mapHeaderBottom() + ui.dp(8));
-            if (room > 0 && View.MeasureSpec.getMode(height) != View.MeasureSpec.UNSPECIFIED)
-                height = View.MeasureSpec.makeMeasureSpec(Math.min(room, View.MeasureSpec.getSize(height)), View.MeasureSpec.AT_MOST);
+            int max = View.MeasureSpec.getSize(height);
+            if (max > 0 && View.MeasureSpec.getMode(height) != View.MeasureSpec.UNSPECIFIED) {
+                int room = Math.max(1, max - Math.max(ui.dp(108), a.mapHeaderBottom() + ui.dp(8)));
+                height = View.MeasureSpec.makeMeasureSpec(room, View.MeasureSpec.AT_MOST);
+            }
             super.onMeasure(width, height);
         }
         @Override protected void onDraw(Canvas c) {
@@ -173,7 +185,7 @@ final class CadUi {
         int vis = v ? View.VISIBLE : View.GONE;
         cadShown = v;
         bar.setVisibility(vis); updateUndoRedoVis();
-        if (!v) { card.setVisibility(View.GONE); cross.setVisibility(View.GONE); } else refreshCard();
+        if (!v) { setCardVisibility(View.GONE); cross.setVisibility(View.GONE); } else refreshCard();
     }
     /** Undo/redo step away while a selection card is open: the card may cover icons (accepted), icons never stack on each other or block the X (Basem, Dec 10). */
     void updateUndoRedoVis() {
@@ -556,19 +568,22 @@ final class CadUi {
             b.setMinWidth(0); b.setMinimumWidth(0);
             b.setTextSize(13);
             b.setPaddingRelative(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(8));
-            b.setCompoundDrawablePadding(ui.dp(2));
-            // Mirror the icon's occupied space so that the caption is truly centered.
-            android.graphics.drawable.Drawable glyph=b.getCompoundDrawablesRelative()[0];
-            android.graphics.drawable.Drawable spacer=new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT);
-            glyph.setBounds(0,0,ui.dp(12),ui.dp(12)); spacer.setBounds(glyph.getBounds());
-            b.setCompoundDrawablesRelative(glyph,null,spacer,null);
-            b.setGravity(Gravity.CENTER); b.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+            centerActionCaption(b, 12, 2);
             b.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1f);
             if (b == second) lp.setMarginStart(ui.dp(8));
             row.addView(b, lp);
         }
         card.addView(row, ui.lp(-1, -2, 0, 4, 0, 0));
+    }
+    /** Reserve equal space on either side so the caption stays centered beside its start icon. */
+    private void centerActionCaption(Button b, int iconSize, int gap) {
+        b.setCompoundDrawablePadding(ui.dp(gap));
+        android.graphics.drawable.Drawable glyph=b.getCompoundDrawablesRelative()[0];
+        android.graphics.drawable.Drawable spacer=new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT);
+        glyph.setBounds(0,0,ui.dp(iconSize),ui.dp(iconSize)); spacer.setBounds(glyph.getBounds());
+        b.setCompoundDrawablesRelative(glyph,null,spacer,null);
+        b.setGravity(Gravity.CENTER); b.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
     }
     /** Match the row to its measured width, including the dialog and split-screen cases. */
     private void actionRow(LinearLayout parent, int minH, int topMargin, Button... buttons) {
@@ -672,11 +687,11 @@ final class CadUi {
     private void refreshCardBody() {
         if (card == null) return;
         card.removeAllViews();
-        if (hasFloatRow() || a.layerSheetOpen()) { card.setVisibility(View.GONE); return; }
+        if (hasFloatRow() || a.layerSheetOpen()) { setCardVisibility(View.GONE); return; }
         boolean selMode = mode == SELECT;   // Select (box window merged in) shows selection panels, never a drawing panel
         if(selMode && joinPreview!=null) { joinCard(); return; }
         if (selMode && breakOp) {   // break-at-point (approved breakfix25, Dec 10): step 2 drops a draggable marker - nothing is cut until Cut here
-            card.setVisibility(View.VISIBLE);
+            setCardVisibility(View.VISIBLE);
             breakDistLabel = null;
             TextView step = t(breakStage == 0 ? ui.t("Step 1: tap the polyline to break", "الخطوة ١: المس البولي لاين المراد كسره")
                     : ui.t("Step 2: place the cut", "الخطوة ٢: حدد مكان الكسر"), 13, ui.sub, false);
@@ -694,14 +709,14 @@ final class CadUi {
             return;
         }
         if (selMode && cornerOp != 0) { cornerCard(); return; }
-        if (selMode && selKind == 0 && selTotal() == 0) { card.setVisibility(View.GONE); return; }
+        if (selMode && selKind == 0 && selTotal() == 0) { setCardVisibility(View.GONE); return; }
         if (selMode && selTotal() > 0) { multiCard(); return; }                                       // any box-selected set, even one point (device feedback Dec 9)
         if (selMode && selKind == 1) { if (copyActive()) copyCard(); else { shapeCard(); selActionRows(); } return; }   // single shape: card plus the action bar (device feedback Dec 9)
         if (selMode && selKind == 2) { textCard(); selActionRows(); return; }                          // single text: card plus the action bar
         if (mode == VERTEX) { vertexCard(); return; }
         if (mode == MEASURE) { measureCard(); return; }
         if (mode == CLOUD) {
-            card.setVisibility(View.VISIBLE);
+            setCardVisibility(View.VISIBLE);
             TextView prompt = t(ui.t("Tap a saved closed shape to outline it with a revision cloud, or draw a cloud with points.", "المس شكلًا محفوظًا لعمل سحابة حوله، أو ارسم سحابة بنقط."), 13, ui.sub, false);
             prompt.setPaddingRelative(0, 0, ui.dp(30), 0);
             prompt.setMinHeight(ui.dp(26));
@@ -710,7 +725,7 @@ final class CadUi {
             card.addView(dc, ui.lp(-1, -2, 0, 0, 0, 6));
             return;
         }
-        card.setVisibility(View.VISIBLE);
+        setCardVisibility(View.VISIBLE);
         List<double[]> pts = new ArrayList<>(draft);
         double[] tg = target();
         if (mode == POINT) {
@@ -777,11 +792,15 @@ final class CadUi {
             LinearLayout h = ui.hbox(); h.addView(t(cloudDraw ? ui.t("Cloud outline", "مخطط السحابة") : ui.t("Area", "المساحة"), 13, ui.sub, true), new LinearLayout.LayoutParams(0, -2, 1f));
             LinearLayout un = ui.hbox(); un.setBackground(ui.round(ui.chip, 11)); un.setPadding(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2));
             String[] us = {ui.t("m²", "م²"), ui.t("ha", "هكتار"), ui.t("km²", "كم²")};
-            for (int i = 0; i < 3; i++) { final int k = i; TextView u = t(us[i], 12, i == areaUnit ? Color.WHITE : ui.sub, true); u.setGravity(Gravity.CENTER); u.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4)); if (i == areaUnit) u.setBackground(ui.round(ui.primary, 9)); u.setOnClickListener(v -> { areaUnit = k; refreshCard(); }); un.addView(u, new LinearLayout.LayoutParams(0, -2, 1)); }
-            card.addView(h, ui.lp(-1, -2, 0, 22, 0, 4));
+            for (int i = 0; i < 3; i++) { final int k = i; TextView u = t(us[i], 12, i == areaUnit ? Color.WHITE : ui.sub, true); u.setGravity(Gravity.CENTER); if (!cloudDraw) u.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); u.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4)); if (i == areaUnit) u.setBackground(ui.round(ui.primary, 9)); u.setOnClickListener(v -> { areaUnit = k; refreshCard(); }); un.addView(u, new LinearLayout.LayoutParams(0, -2, 1)); }
+            if (!cloudDraw) {
+                h.setPaddingRelative(0, 0, ui.dp(30), 0);
+                h.setMinimumHeight(ui.dp(26));
+            }
+            card.addView(h, ui.lp(-1, -2, 0, cloudDraw ? 22 : 0, 0, 4));
             card.addView(un, ui.lp(-1, -2, 0, 0, 0, 4));
             TextView big = t(Geo.fmt(Geo.toUnit(ar, areaUnit)) + " " + us[areaUnit], 28, ui.primary, true); big.setTextDirection(View.TEXT_DIRECTION_LTR); card.addView(big);
-            LinearLayout r = ui.hbox(); r.addView(t(ui.t("Perimeter ", "المحيط ") + a.fmtDist(per) + "   ·   " + pts.size() + " " + (pts.size() == 1 ? ui.t("vertex", "رأس") : ui.t("vertices", "رؤوس")), 13, ui.text, false)); card.addView(r, ui.lp(-1, -2, 0, 2, 0, 8));
+            LinearLayout r = ui.hbox(); r.addView(t(ui.t("Perimeter ", "المحيط ") + a.fmtDist(per) + "   ·   " + pts.size() + "\u00a0" + (pts.size() == 1 ? ui.t("vertex", "رأس") : ui.t("vertices", "رؤوس")), 13, ui.text, false)); card.addView(r, ui.lp(-1, -2, 0, 2, 0, 8));
         } else {
             double tot = pts.size() >= 2 ? Geo.length(pts, false) : 0, last = pts.size() >= 2 ? Geo.segment(pts, pts.size() - 2) : 0;
             LinearLayout r = ui.hbox();
@@ -802,9 +821,23 @@ final class CadUi {
             return;
         }
         LinearLayout r = ui.hbox();
-        r.addView(sq("undo", false, v -> { if (!draft.isEmpty()) { draft.remove(draft.size() - 1); moved(); refreshCard(); map.invalidate(); } }), new LinearLayout.LayoutParams(ui.dp(50), ui.dp(48)));
-        FrameLayout mg2 = sq("magnet", snapOn, v -> { snapOn = !snapOn; store.prefs.edit().putBoolean("snap", snapOn).apply(); moved(); refreshCard(); }); mg2.setOnLongClickListener(v -> { snapSheet(); return true; }); LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(ui.dp(50), ui.dp(48)); ml.setMarginStart(ui.dp(8)); r.addView(mg2, ml);
-        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ui.dp(50), ui.dp(48)); dl.setMarginStart(ui.dp(8)); r.addView(sq("check", false, v -> done()), dl);
+        boolean areaCreate = mode == AREA && !cloudDraw;
+        int compact = areaCreate ? 48 : 50, gap = areaCreate ? 6 : 8;
+        r.addView(sq("undo", false, v -> { if (!draft.isEmpty()) { draft.remove(draft.size() - 1); moved(); refreshCard(); map.invalidate(); } }), new LinearLayout.LayoutParams(ui.dp(compact), ui.dp(48)));
+        FrameLayout mg2 = sq("magnet", snapOn, v -> { snapOn = !snapOn; store.prefs.edit().putBoolean("snap", snapOn).apply(); moved(); refreshCard(); }); mg2.setOnLongClickListener(v -> { snapSheet(); return true; }); LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(ui.dp(compact), ui.dp(48)); ml.setMarginStart(ui.dp(gap)); r.addView(mg2, ml);
+        if (areaCreate) {
+            Button create = circleAction("check", ui.t("Create", "إنشاء"), v -> done());
+            create.setTextSize(13);
+            create.setPaddingRelative(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(8));
+            centerActionCaption(create, 14, 3);
+            create.setMinimumHeight(ui.dp(48));
+            create.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
+            LinearLayout.LayoutParams action = new LinearLayout.LayoutParams(0, -2, 1f);
+            action.setMarginStart(ui.dp(gap));
+            r.addView(create, action);
+        } else {
+            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ui.dp(compact), ui.dp(48)); dl.setMarginStart(ui.dp(8)); r.addView(sq("check", false, v -> done()), dl);
+        }
         card.addView(r);
         Button add = btn(ui.t("Add point", "إضافة نقطة"), true, v -> addVertex()); add.setMinimumHeight(ui.dp(48));   // its own full-width row: it clipped inside the four-way row (Basem, Dec 12)
         card.addView(add, ui.lp(-1, -2, 0, 8, 0, 0));
@@ -1037,35 +1070,47 @@ final class CadUi {
     }
 
     android.widget.PopupWindow toolPopup;
+    final Rect menuBounds = new Rect();
 
-    /** Anchored dropdown above a bottom-bar button with a caret pointing at it. */
+    int primaryMenuWidth() {
+        int viewport = rootF.getWidth() > 0 ? rootF.getWidth() : a.getResources().getDisplayMetrics().widthPixels;
+        return Math.max(1, Math.min(viewport - ui.dp(24), ui.dp(380)));
+    }
+
+    /** Center horizontally; keep the popup bottom above the same CAD button as before. */
     void toolDropdown(LinearLayout anchorBtn, View content) {
-        int sw = rootF.getWidth() > 0 ? rootF.getWidth() : a.getResources().getDisplayMetrics().widthPixels;
-        int ww = content.getTag() instanceof Integer ? (Integer) content.getTag() : sw - ui.dp(24);
+        int ww = primaryMenuWidth();
         ToolPanel panel = new ToolPanel();
-        content.setBackground(ui.round(ui.card, 14));
-        panel.addView(content, new LinearLayout.LayoutParams(-1, -2));
-        panel.measure(View.MeasureSpec.makeMeasureSpec(ww, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        int[] loc = new int[2]; anchorBtn.getLocationInWindow(loc);
-        int cx = loc[0] + anchorBtn.getWidth() / 2;
-        float rl = a.railLeftPx();
-        int rightEdge = rl >= 0 && rl + ui.dp(23) >= sw / 2f ? (int) rl - ui.dp(8) : sw - ui.dp(12);
-        int leftEdge = rl >= 0 && rl + ui.dp(23) < sw / 2f ? (int) a.railRightPx() + ui.dp(8) : ui.dp(12);
-        int left = Math.max(leftEdge, Math.min(cx - ww / 2, rightEdge - ww));
-        panel.anchorX = cx - left;
-        if (card != null) card.setVisibility(View.GONE);  // hide the card, retain its selected entities
+        ScrollView scroll = new ScrollView(a);
+        scroll.setBackground(ui.round(ui.card, 16));
+        scroll.setClipToOutline(true);
+        scroll.addView(content, new ScrollView.LayoutParams(-1,-2));
+        panel.addView(scroll, new LinearLayout.LayoutParams(-1,-2));
+        int[] pos = new int[2], anchor = new int[2];
+        rootF.getLocationInWindow(pos);
+        anchorBtn.getLocationInWindow(anchor);
+        int left = pos[0] + (rootF.getWidth() - ww) / 2;
+        int bottom = anchor[1] - ui.dp(3);
+        int maxHeight = Math.max(ui.dp(48), bottom - pos[1] - a.mapHeaderBottom() - ui.dp(8));
+        panel.measure(View.MeasureSpec.makeMeasureSpec(ww, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(maxHeight, View.MeasureSpec.AT_MOST));
+        int top = Math.max(ui.dp(4), bottom - panel.getMeasuredHeight());
+        panel.anchorX = anchor[0] + anchorBtn.getWidth() / 2f - left;
+        android.graphics.Rect cover=new android.graphics.Rect(left,top,left+ww,top+panel.getMeasuredHeight());
+        if (card != null) setCardVisibility(View.GONE);  // hide the card, retain its selected entities
         if (cardX != null) cardX.setVisibility(View.GONE);
         a.updateSelCard(); updateZoomMargin();
-        PopupWindow popup = new PopupWindow(panel, ww, -2, true);
+        PopupWindow popup = new PopupWindow(panel, ww, panel.getMeasuredHeight(), true);
         toolPopup = popup;
+        menuBounds.set(cover);
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         popup.setElevation(ui.dp(8)); popup.setOutsideTouchable(true);
         popup.setOnDismissListener(() -> {
             if (toolPopup != popup) return;
-            toolPopup = null; drawRow = null; editRow = null; measRow = null;
+            toolPopup = null; menuBounds.setEmpty(); drawRow = null; editRow = null; measRow = null;
             refreshBar(); refreshCard(); a.updateSelCard();
         });
-        popup.showAtLocation(rootF, Gravity.TOP | Gravity.LEFT, left, Math.max(ui.dp(4), loc[1] - panel.getMeasuredHeight() - ui.dp(3)));
+        popup.showAtLocation(rootF, Gravity.TOP | Gravity.LEFT, left, top);
+        rootF.invalidate();
     }
 
     /** Draw tools dropdown anchored at the Draw button (approved mockup Dec 9, grid Dec 9): line, area, text, circle, arc, cloud, rectangle, leader, block. */
@@ -1100,34 +1145,35 @@ final class CadUi {
     LinearLayout toolGrid(String[][] it, ToolPick cb) {
         final int maxCols = 5;
         int div = ui.dark ? 0x59FFFFFF : ui.line;   // hairline that stays visible over satellite through the translucent panel (device feedback Dec 10: الشبكه مش ظاهره)
-        int sw = a.getResources().getDisplayMetrics().widthPixels;
-        float rl = a.railLeftPx();
-        int rightEdge = rl >= 0 && rl + ui.dp(23) >= sw / 2f ? (int) rl - ui.dp(8) : sw - ui.dp(66);   // stop before the rail's live edge (his red lines, Dec 10); 58dp rail + 8dp gap otherwise
-        int leftEdge = rl >= 0 && rl + ui.dp(23) < sw / 2f ? (int) a.railRightPx() + ui.dp(8) : ui.dp(12);
-        int cols = Math.min(Math.min(maxCols, it.length), Math.max(1, (rightEdge - leftEdge - ui.dp(4)) / ui.dp(49)));
-        int cellW = Math.min(ui.dp(56), (rightEdge - leftEdge - ui.dp(4) - (cols - 1) * ui.dp(1)) / cols);   // cells shrink so the panel floats between the margin and the rail
-        int gridW = cols * cellW + (cols - 1) * ui.dp(1) + ui.dp(4);   // the panel's exact content width: never full-bleed (device markup Dec 10)
+        int available=primaryMenuWidth(), gap=ui.dp(1), horizontalPadding=ui.dp(8);
+        Paint measure = new Paint();
+        measure.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 11, a.getResources().getDisplayMetrics()));
+        int widestWord=0;
+        for(String[] item:it) for(String word:item[1].split("\\s+"))
+            widestWord=Math.max(widestWord,(int)Math.ceil(measure.measureText(word)));
+        int minCell=Math.max(ui.dp(54),widestWord+ui.dp(6));
+        int cols=Math.min(Math.min(maxCols,it.length),Math.max(1,(available-horizontalPadding+gap)/(minCell+gap)));
+        int cellW=Math.max(1,(available-horizontalPadding-(cols-1)*gap)/cols);
         LinearLayout grid = ui.vbox();
         int rows = (it.length + cols - 1) / cols;
         for (int r = 0; r < rows; r++) {
-            if (r > 0) { View hd = new View(a); hd.setBackgroundColor(div); grid.addView(hd, new LinearLayout.LayoutParams(gridW, ui.dp(1))); }   // explicit width: MATCH_PARENT dividers stretched the panel edge-to-edge (root cause, Dec 10)
-            LinearLayout row = ui.hbox(); row.setGravity(Gravity.CENTER); row.setPadding(ui.dp(2), ui.dp(1), ui.dp(2), ui.dp(1));
+            if (r > 0) { View hd = new View(a); hd.setBackgroundColor(div); grid.addView(hd, new LinearLayout.LayoutParams(available, ui.dp(1))); }   // explicit width: MATCH_PARENT dividers stretched the panel edge-to-edge (root cause, Dec 10)
+            LinearLayout row = ui.hbox(); row.setGravity(Gravity.CENTER); row.setPadding(ui.dp(4), ui.dp(3), ui.dp(4), ui.dp(3));
             row.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
             int n = Math.min(cols, it.length - r * cols);
             for (int c = 0; c < n; c++) {   // no blank padding cells: the panel hugs its real tools (Basem, Dec 10: شيل الزيادات)
-                if (c > 0) { View vd = new View(a); vd.setBackgroundColor(div); row.addView(vd, new LinearLayout.LayoutParams(ui.dp(1), ui.dp(40))); }
+                if (c > 0) { View vd = new View(a); vd.setBackgroundColor(div); row.addView(vd, new LinearLayout.LayoutParams(ui.dp(1), ui.dp(48))); }
                 int i = r * cols + c;
                 final String op = it[i][0]; boolean red = op.equals("trash"); int col = red ? 0xFFD64545 : ui.primary;
-                LinearLayout cell = ui.vbox(); cell.setGravity(Gravity.CENTER); cell.setPadding(ui.dp(1), ui.dp(4), ui.dp(1), ui.dp(4)); cell.setContentDescription(it[i][1]);
-                cell.addView(a.icon(op, 26, col), new LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)));
-                TextView tv = capLabel(it[i][1], red ? col : ui.text); cell.addView(tv, new LinearLayout.LayoutParams(-1, -2));
+                LinearLayout cell = ui.vbox(); cell.setGravity(Gravity.CENTER); cell.setPadding(ui.dp(2), ui.dp(5), ui.dp(2), ui.dp(5)); cell.setContentDescription(it[i][1]);
+                cell.addView(a.icon(op, 28, col), new LinearLayout.LayoutParams(ui.dp(28), ui.dp(28)));
+                TextView tv = capLabel(it[i][1], red ? col : ui.text); tv.setPadding(0,ui.dp(2),0,0); cell.addView(tv, new LinearLayout.LayoutParams(-1, -2));
                 cell.setOnClickListener(v -> cb.on(op));
                 row.addView(cell, new LinearLayout.LayoutParams(cellW, -2));
             }
             grid.addView(row);
             uniformCaptions(row);
         }
-        grid.setTag(gridW);
         return grid;
     }
 
@@ -1702,7 +1748,7 @@ final class CadUi {
         store.edited(); clearSel(); a.deselectPoint(); changed();
     }
     private void joinCard() {
-        JoinPreview p=joinPreview; card.setVisibility(View.VISIBLE);
+        JoinPreview p=joinPreview; setCardVisibility(View.VISIBLE);
         card.addView(t(ui.t("Review join", "مراجعة الدمج"),16,ui.primary,true),ui.lp(-1,-2,0,23,0,6));
         int count=0, steps=0; double max=0;
         for(Weld.Joint j:p.plan.joints) { if(j.gap>Weld.SAME) { count++; max=Math.max(max,j.gap); } if(j.zStep()) steps++; }
@@ -1977,7 +2023,8 @@ final class CadUi {
         return c.geographic ? new double[]{en[0] * 111320 * Math.cos(Math.toRadians(en[1])), en[1] * 110540} : en;
     }
     void hideDrawRow() {
-        if (toolPopup != null) { toolPopup.dismiss(); toolPopup = null; }   // the dismiss listener clears the row markers
+        if (toolPopup != null) { toolPopup.dismiss(); toolPopup = null; }
+        menuBounds.setEmpty();   // the dismiss listener clears the row markers
         drawRow = null; editRow = null; measRow = null;
         refreshBar();
     }
@@ -1987,6 +2034,13 @@ final class CadUi {
         Crs c = Crs.fromKey(l.crs); double[] e0 = c.fromLatLon(draft.get(0)[0], draft.get(0)[1]); double[] e1 = c.fromLatLon(draft.get(1)[0], draft.get(1)[1]);
         l.pts.add(e0); l.param = Math.hypot(e1[0] - e0[0], e1[1] - e0[1]);
         if (l.param < 1e-6) { draft.clear(); Toast.makeText(a, ui.t("The radius is zero. Pick a point away from the centre.", "نصف القطر صفر. اختر نقطة بعيدة عن المركز."), Toast.LENGTH_SHORT).show(); changed(); return; }
+        View size = card.findViewWithTag("circle-size");
+        if (size != null && size.hasFocus()) {
+            android.view.inputmethod.InputMethodManager keyboard = a.getSystemService(android.view.inputmethod.InputMethodManager.class);
+            if (keyboard != null) keyboard.hideSoftInputFromWindow(size.getWindowToken(), 0);
+            size.clearFocus();
+        }
+        ((ScrollView)card.getParent()).scrollTo(0, 0);
         store.pushUndo();
         store.lines.add(l); store.edited(); draft.clear(); measured = false; mode = SELECT; refreshBar();
         selKind = 1; selIdx = store.lines.size() - 1; cross.setVisibility(View.GONE); a.deselectPoint();
@@ -2214,7 +2268,7 @@ final class CadUi {
 
     /** Selection action bar (approved mockup Dec 9; device feedback Dec 9: shown for ANY selection - a multi set, a single point, a single shape or a single text). */
     private void multiCard() {
-        card.setVisibility(View.VISIBLE);
+        setCardVisibility(View.VISIBLE);
         card.addView(t(selSummary() + ui.t(" selected", " محددة"), 13, ui.sub, true), ui.lp(-1, -2, 0, 2, 0, 4));
         selActionRows();
     }
@@ -2853,7 +2907,7 @@ final class CadUi {
         }
         if (bk == 0) {
             if (selKind != 0 || selTotal() > 0) {   // an empty tap dismisses the panel only - Clear or the X clears the selection (Basem, Dec 10)
-                if (card != null) card.setVisibility(View.GONE);
+                if (card != null) setCardVisibility(View.GONE);
                 if (cardX != null) cardX.setVisibility(View.GONE);
                 map.invalidate(); return true;
             }
@@ -2882,7 +2936,7 @@ final class CadUi {
 
     /** Measure card (approved mockup, Dec 9): one measuring mode with kinds length / area / angle / curve; it never edits the drawing. */
     private void measureCard() {
-        card.setVisibility(View.VISIBLE);
+        setCardVisibility(View.VISIBLE);
         List<double[]> pts = new ArrayList<>(draft);
         String[] kinds = {ui.t("Length", "طول"), ui.t("Area", "مساحة"), ui.t("Angle", "زاوية"), ui.t("Curve", "منحنى")};
         int direction = ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR;
@@ -2987,33 +3041,35 @@ final class CadUi {
     }
 
     private void shapeCard() {
-        if (selIdx < 0 || selIdx >= store.lines.size()) { selKind = 0; card.setVisibility(View.GONE); return; }
+        if (selIdx < 0 || selIdx >= store.lines.size()) { selKind = 0; setCardVisibility(View.GONE); return; }
         Store.SLine l = store.lines.get(selIdx); List<double[]> p = lls(l);
-        card.setVisibility(View.VISIBLE);
+        setCardVisibility(View.VISIBLE);
         LinearLayout h = ui.hbox(); View dot = new View(a); dot.setBackground(ui.round(layerColor(l.layer), 2)); h.addView(dot, new LinearLayout.LayoutParams(ui.dp(10), ui.dp(10)));
         TextView tt = t(l.isCircle() ? ui.t("Circle", "دائرة") : l.isArc() ? ui.t("Arc", "منحنى") : l.isCloud() ? ui.t("Revision cloud", "سحابة مراجعة") : l.isLeader() ? ui.t("Leader", "خط إشارة") : l.closed ? ui.t("Area shape", "شكل مغلق") : ui.t("Line", "خط"), 15, ui.text, true); tt.setPaddingRelative(ui.dp(8), 0, 0, 0); h.addView(tt, new LinearLayout.LayoutParams(0, -2, 1f));
         h.setPaddingRelative(0, 0, ui.dp(30), 0); card.addView(h);   // one corner X only: the shared wrapper button (approved Dec 10)
-        LinearLayout r = ui.hbox();
-        r.addView(col2(ui.t("Layer", "الطبقة"), l.layer == null || l.layer.isEmpty() ? "-" : l.layer, ui.text, 14), new LinearLayout.LayoutParams(0, -2, 1f));
+        String layer = l.layer == null || l.layer.isEmpty() ? "-" : l.layer;
+        TextView layerLine = t(ui.t("Layer: ", "الطبقة: ") + ui.iso(layer), 12, ui.sub, false);
+        card.addView(layerLine, ui.lp(-1, -2, 0, 3, 0, 2));
+        LinearLayout r = ui.hbox(); r.setGravity(Gravity.TOP);
         if (l.isCircle()) {   // native circle: 2*pi*r and pi*r^2 from the radius, not from its single anchor
-            r.addView(col2(ui.t("Perimeter", "المحيط"), a.fmtDist(2 * Math.PI * l.param), ui.text, 14), new LinearLayout.LayoutParams(0, -2, 1f));
-            r.addView(col2(ui.t("Area", "المساحة"), Geo.fmt(Math.PI * l.param * l.param) + ui.t(" m²", " م²"), ui.primary, 14), new LinearLayout.LayoutParams(0, -2, 1f));
+            r.addView(col2(ui.t("Perimeter", "المحيط"), a.fmtDist(2 * Math.PI * l.param).replace(' ', '\u00a0'), ui.text, 14), new LinearLayout.LayoutParams(0, -2, .85f));
+            r.addView(col2(ui.t("Area", "المساحة"), Geo.fmt(Math.PI * l.param * l.param) + ui.t(" m²", " م²"), ui.primary, 14), new LinearLayout.LayoutParams(0, -2, 1.15f));
         } else if (l.isArc() && l.pts.size() >= 3) {   // native arc: true arc length and radius, not the 3-point chord path
             double[] A = l.pts.get(0), M = l.pts.get(1), B = l.pts.get(2); double[] cg = DrawGeo.circle3(A[0], A[1], M[0], M[1], B[0], B[1]);
             r.addView(col2(ui.t("Length", "الطول"), a.fmtDist(DrawGeo.arcLength(A[0], A[1], M[0], M[1], B[0], B[1])), ui.text, 14), new LinearLayout.LayoutParams(0, -2, 1f));
             r.addView(col2(ui.t("Radius", "نصف القطر"), cg == null ? "-" : a.fmtDist(cg[2]), ui.text, 14), new LinearLayout.LayoutParams(0, -2, 1f));
         } else {
-        r.addView(col2(l.closed ? ui.t("Perimeter", "المحيط") : ui.t("Length", "الطول"), a.fmtDist(Geo.length(p, l.closed)), ui.text, 14), new LinearLayout.LayoutParams(0, -2, 1f));
-        if (l.closed) r.addView(col2(ui.t("Area", "المساحة"), Geo.fmt(Geo.area(p)) + ui.t(" m²", " م²"), ui.primary, 14), new LinearLayout.LayoutParams(0, -2, 1f));
-        else r.addView(col2(ui.t("Vertices", "الرؤوس"), String.valueOf(p.size()), ui.text, 14), new LinearLayout.LayoutParams(0, -2, 1f));
+            r.addView(col2(l.closed ? ui.t("Perimeter", "المحيط") : ui.t("Length", "الطول"), a.fmtDist(Geo.length(p, l.closed)), ui.text, 14), new LinearLayout.LayoutParams(0, -2, .85f));
+            if (l.closed) r.addView(col2(ui.t("Area", "المساحة"), Geo.fmt(Geo.area(p)) + ui.t(" m²", " م²"), ui.primary, 14), new LinearLayout.LayoutParams(0, -2, 1.15f));
+            else r.addView(col2(ui.t("Vertices", "الرؤوس"), String.valueOf(p.size()), ui.text, 14), new LinearLayout.LayoutParams(0, -2, 1.15f));
         }
-        card.addView(r, ui.lp(-1, -2, 0, 8, 0, 8));
+        card.addView(r, ui.lp(-1, -2, 0, 4, 0, 6));
         shapePropRow(l); shapeExpandSection(l);   // Profile / Vertices as points / Edit live in the merged action row below (approved propsgrid25b, Dec 10 - no big text buttons in property panels)
     }
 
     /** Two-object edit card: stage prompt, then Confirm + Cancel on the preview (AutoCAD pick flow, approved Dec 9). */
     private void cornerCard() {
-        card.setVisibility(View.VISIBLE);
+        setCardVisibility(View.VISIBLE);
         String msg;
         if (cornerStage == 0) msg = cornerOp == 2 ? ui.t("Fillet: tap the side to keep on the first line", "تقويس: المس الجزء المراد إبقاؤه من الخط الأول") : cornerOp == 1 ? ui.t("Chamfer: tap the side to keep on the first line", "شطبة: المس الجزء المراد إبقاؤه من الخط الأول") : cornerOp == 3 ? ui.t("Trim: tap the part to remove", "قص: المس الجزء المراد إزالته") : ui.t("Extend: tap near the end to extend", "تمديد: المس بالقرب من الطرف المراد تمديده");
         else if (cornerStage == 1) msg = cornerOp <= 2 ? ui.t("Tap the side to keep on the second line", "المس الجزء المراد إبقاؤه من الخط الثاني") : cornerOp == 3 ? ui.t("Tap the cutting edge", "المس حد القص") : ui.t("Tap the boundary to extend to", "المس حد التمديد");
@@ -3026,8 +3082,8 @@ final class CadUi {
     }
 
     private void textCard() {
-        if (selIdx < 0 || selIdx >= store.texts.size()) { selKind = 0; card.setVisibility(View.GONE); return; }
-        Store.SText x = store.texts.get(selIdx); card.setVisibility(View.VISIBLE);
+        if (selIdx < 0 || selIdx >= store.texts.size()) { selKind = 0; setCardVisibility(View.GONE); return; }
+        Store.SText x = store.texts.get(selIdx); setCardVisibility(View.VISIBLE);
         LinearLayout h = ui.hbox(); TextView tt = t(x.text, 16, ui.text, true); h.addView(tt, new LinearLayout.LayoutParams(0, -2, 1f));
         h.setPaddingRelative(0, 0, ui.dp(30), 0); card.addView(h);
         textPropRow(x);
@@ -3149,7 +3205,7 @@ final class CadUi {
     }
 
     private void copyCard() {
-        card.setVisibility(View.VISIBLE);
+        setCardVisibility(View.VISIBLE);
         card.addView(t(ui.t("Drag the copy to its place by the arrows handle.", "اسحب النسخة إلى مكانها من مقبض الأسهم."), 13, ui.sub, false), ui.lp(-1, -2, 0, 23, 0, 8));
         Button done = btn(ui.t("Done", "تم"), true, v -> confirmCopy()); done.setTextSize(13);
         actionRow(card, 46, 0, done);
@@ -3324,8 +3380,8 @@ final class CadUi {
 
     /** Vertex edit card: tap a numbered handle to select, drag it to move (approved mockup, Dec 8). */
     private void vertexCard() {
-        if (selKind != 1 || selIdx < 0 || selIdx >= store.lines.size()) { mode = SELECT; refreshBar(); card.setVisibility(View.GONE); return; }
-        final Store.SLine l = store.lines.get(selIdx); card.setVisibility(View.VISIBLE); final int n = l.pts.size(); if (vIdx >= n) vIdx = n - 1; if (vIdx < 0) vIdx = 0;
+        if (selKind != 1 || selIdx < 0 || selIdx >= store.lines.size()) { mode = SELECT; refreshBar(); setCardVisibility(View.GONE); return; }
+        final Store.SLine l = store.lines.get(selIdx); setCardVisibility(View.VISIBLE); final int n = l.pts.size(); if (vIdx >= n) vIdx = n - 1; if (vIdx < 0) vIdx = 0;
         card.addView(t((l.closed ? ui.t("Edit area", "تعديل المضلع") : ui.t("Edit line", "تعديل الخط")) + ui.t(" · Vertex ", " · رأس ") + (vIdx + 1) + ui.t(" of ", " من ") + n, 15, ui.text, true));
         double[] q = ll(l, vIdx); Crs vc = Crs.fromKey(store.crsKey()); double[] en = vc.fromLatLon(q[0], q[1]);
         String coords = vc.geographic ? String.format(java.util.Locale.US, "%.6f, %.6f", en[1], en[0]) : String.format(java.util.Locale.US, "E:%.3f · N:%.3f", en[0], en[1]);

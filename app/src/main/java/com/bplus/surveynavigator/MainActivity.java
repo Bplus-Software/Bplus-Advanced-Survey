@@ -208,16 +208,21 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private Dialog sheet(String titleText, String subText, View body, String okText, Runnable ok, boolean floating, boolean preserveSelection) { return sheet(titleText, subText, body, okText, ok, floating, preserveSelection, null); }
     /** Floating sheet wrap: reserves bottom space and draws a pointer triangle at the button that opened the sheet (approved Dec 10: كل قائمة يطلع منها مثلث على زرارها). */
     private final class PointerWrap extends FrameLayout {
-        float anchorX = -1;
+        View anchor;
+        boolean pointUp;
+        private final int[] buttonOrigin = new int[2], wrapOrigin = new int[2];
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.Path path = new android.graphics.Path();
         PointerWrap() { super(MainActivity.this); paint.setColor(ui.card); }
         @Override protected void dispatchDraw(Canvas c) {
             super.dispatchDraw(c);
-            if (anchorX < 0) return;
-            float half = ui.dp(11), base = getHeight() - getPaddingBottom(), tip = getHeight() - ui.dp(1);
-            float cx = Math.max(half, Math.min(getWidth() - half, anchorX));
-            path.reset(); path.moveTo(cx - half, base); path.lineTo(cx + half, base); path.lineTo(cx, tip); path.close(); c.drawPath(path, paint);
+            if (anchor == null || !anchor.isShown()) return;
+            anchor.getLocationOnScreen(buttonOrigin); getLocationOnScreen(wrapOrigin);
+            float half = ui.dp(11), base = pointUp ? getPaddingTop() : getHeight() - getPaddingBottom();
+            float tipY = pointUp ? ui.dp(1) : getHeight() - ui.dp(1);
+            float tipX = Math.max(0, Math.min(getWidth(), buttonOrigin[0] + anchor.getWidth() / 2f - wrapOrigin[0]));
+            float center = Math.max(half, Math.min(getWidth() - half, tipX));
+            path.reset(); path.moveTo(center - half, base); path.lineTo(center + half, base); path.lineTo(tipX, tipY); path.close(); c.drawPath(path, paint);
         }
     }
     private Dialog sheet(String titleText, String subText, View body, String okText, Runnable ok, boolean floating, boolean preserveSelection, View anchor) {
@@ -237,13 +242,20 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             Button b = ui.button(okText, true); b.setOnClickListener(v -> { d.dismiss(); if (ok != null) ok.run(); });
             box.addView(b, ui.lp(-1, -2, 0, 10, 0, 0));
         }
-        final PointerWrap[] pwp = new PointerWrap[1];
-        if (floating) { PointerWrap wrap = new PointerWrap(); wrap.setPadding(ui.dp(12), 0, ui.dp(12), ui.dp(anchor != null ? 8 : 10)); wrap.addView(box); d.setContentView(wrap); pwp[0] = wrap; }
+        if (floating) {
+            PointerWrap wrap = new PointerWrap();
+            wrap.anchor = anchor;
+            wrap.pointUp = preserveSelection && anchor != null && anchor != cad.layersBtn;
+            int side = preserveSelection ? 0 : ui.dp(12), pointer = ui.dp(anchor != null ? 8 : 10);
+            wrap.setPadding(side, wrap.pointUp ? pointer : 0, side, wrap.pointUp ? 0 : pointer);
+            wrap.addView(box); d.setContentView(wrap);
+        }
         else d.setContentView(box);
         Window w = d.getWindow(); w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         if (floating) {   // centered card of the same width as the selection cards (approved Dec 10)
             int sw = getResources().getDisplayMetrics().widthPixels;
-            w.setLayout(Math.min(sw - ui.dp(76), ui.dp(360)), -2); w.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            w.setLayout(preserveSelection ? cad.primaryMenuWidth() : Math.min(sw - ui.dp(76), ui.dp(360)), -2);
+            w.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         } else { w.setLayout(-1, -2); w.setGravity(Gravity.BOTTOM); }
         w.setDimAmount(0.45f);
         android.view.WindowManager.LayoutParams lp = w.getAttributes(); lp.y = (cad.zoomBaseMargin > 0 ? cad.zoomBaseMargin : ui.dp(84)) + ui.dp(62); w.setAttributes(lp);   // first guess: nav bar + CAD bar; corrected after layout below
@@ -251,7 +263,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (!preserveSelection && cad.mode == CadUi.SELECT) cad.closeCard();   // selection cards close; an in-progress drawing (draft, cloud) survives behind the modal sheet and resumes on dismiss
         d.show();
         if (floating) {   // the nav bar is measured only after layout: re-position above nav + CAD bar and aim the pointer (device feedback Dec 10: sheets were clipped into the bar)
-            final Window ww = w; final View anch = anchor; final PointerWrap pw = pwp[0];
+            final Window ww = w;
             ww.getDecorView().post(() -> {
                 if (!d.isShowing()) return;
                 int below = 0;
@@ -259,19 +271,34 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 android.view.WindowManager.LayoutParams lp2 = ww.getAttributes();
                 lp2.y = below + (cad.zoomBaseMargin > 0 ? cad.zoomBaseMargin : ui.dp(84));
                 ww.setAttributes(lp2);
-                if (anch != null && pw != null && anch.isShown()) {
-                    int[] al = new int[2], pl = new int[2]; anch.getLocationOnScreen(al); pw.getLocationOnScreen(pl);
-                    pw.anchorX = al[0] + anch.getWidth() / 2f - pl[0];
-                    pw.invalidate();
-                }
             });
         }
         openSheet = d;
-        if (preserveSelection) { selectionOwningSheet = d; cad.refreshBar(); cad.refreshCard(); updateSelCard(); }
+        if (preserveSelection) {
+            selectionOwningSheet = d;
+            layerSheetCover = box;
+            // Dialog and map are separate windows. Recheck after its real content is placed.
+            box.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                private final Rect last = new Rect();
+                private final int[] origin = new int[2];
+                @Override public boolean onPreDraw() {
+                    box.getLocationOnScreen(origin);
+                    int l = origin[0], t = origin[1], r = l + box.getWidth(), b = t + box.getHeight();
+                    if (last.left != l || last.top != t || last.right != r || last.bottom != b) {
+                        last.set(l, t, r, b);
+                        map.postInvalidateOnAnimation();
+                    }
+                    return true;
+                }
+            });
+            cad.refreshBar(); cad.refreshCard(); updateSelCard();
+        }
         d.setOnDismissListener(x -> {
             if (openSheet == d) { if (d.getWindow().getDecorView().findViewWithTag("placesPanel") != null) stopPlaceSearch(); openSheet = null; }
             if (selectionOwningSheet == d) {
                 selectionOwningSheet = null;
+                layerSheetCover = null;
+                map.postInvalidateOnAnimation();
                 map.post(() -> { if (openSheet == null) { cad.refreshBar(); cad.refreshCard(); updateSelCard(); } });
             }
         });
@@ -565,10 +592,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     /** Hide each covered button without taking it out of the row or changing its touch bounds.
      * Checking after layout also handles a dragged rail, a resized card, and a card that just closed. */
     private void installMapControlOcclusion(FrameLayout mapFrame, LinearLayout headerRow) {
-        Rect control = new Rect();
+        Rect control = new Rect(), menuCover = new Rect(), layerCover = new Rect();
+        int[] mapOrigin = new int[2], layerOrigin = new int[2];
         Rect[] cover = {new Rect(), new Rect(), new Rect(), new Rect(), new Rect(), new Rect()};
         View[] cards = {selCard, emptyCard, mapGuideTop, mapGuideBottom, cad.cardWrap, styleSeg};
-        ViewGroup[] controls = {headerRow, (ViewGroup)mapNormalFabs, mapZoomCol, (ViewGroup)mapGuideFabs};
+        ViewGroup[] controls = {headerRow, (ViewGroup)mapNormalFabs, mapZoomCol, (ViewGroup)mapGuideFabs, (ViewGroup)cad.undoRedoBox};
         android.view.ViewTreeObserver.OnPreDrawListener listener = () -> {
             if (!mapFrame.isShown()) return true;
             for (int i = 0; i < cards.length; i++) {
@@ -578,7 +606,22 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     mapFrame.offsetDescendantRectToMyCoords(v, r);
                 }
             }
+            menuCover.setEmpty();
+            if (!cad.menuBounds.isEmpty()) {
+                mapFrame.getLocationInWindow(mapOrigin);
+                menuCover.set(cad.menuBounds);
+                menuCover.offset(-mapOrigin[0], -mapOrigin[1]);
+            }
+            layerCover.setEmpty();
+            View layer = layerSheetCover;
+            if (layerSheetOpen() && layer != null && layer.isShown() && layer.getWidth() > 0 && layer.getHeight() > 0) {
+                mapFrame.getLocationOnScreen(mapOrigin);
+                layer.getLocationOnScreen(layerOrigin);
+                int left = layerOrigin[0] - mapOrigin[0], top = layerOrigin[1] - mapOrigin[1];
+                layerCover.set(left, top, left + layer.getWidth(), top + layer.getHeight());
+            }
             for (ViewGroup group : controls) {
+                if (!group.isShown()) continue;
                 for (int j = group == headerRow ? 1 : 0; j < group.getChildCount(); j++) {
                     View v = group.getChildAt(j);
                     if (v.getVisibility() == View.GONE) continue;
@@ -586,6 +629,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     mapFrame.offsetDescendantRectToMyCoords(v, control);
                     boolean covered = false;
                     for (Rect r : cover) if (!r.isEmpty() && Rect.intersects(r, control)) { covered = true; break; }
+                    if (!covered) covered = Rect.intersects(menuCover, control) || Rect.intersects(layerCover, control);
                     int visibility = covered ? View.INVISIBLE : View.VISIBLE;
                     if (v.getVisibility() != visibility) v.setVisibility(visibility);
                 }
@@ -640,6 +684,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     /** Rail edges in map-container pixels, for keeping the loupe clear. -1 when unknown. */
     LinearLayout mapZoomCol;   // the app-styled zoom in/out column (Dec 10)
     private Dialog selectionOwningSheet;
+    private View layerSheetCover;
     boolean layerSheetOpen() { return selectionOwningSheet != null && selectionOwningSheet.isShowing(); }
     Dialog openSheet;   // the one open sheet, for the one-panel-at-a-time rule (Basem, Dec 10)
     void dismissSheet() { Dialog d = openSheet; openSheet = null; if (d != null && d.isShowing()) { if (d.getWindow().getDecorView().findViewWithTag("placesPanel") != null) stopPlaceSearch(); d.dismiss(); } }

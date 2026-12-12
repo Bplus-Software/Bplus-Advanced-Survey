@@ -21,7 +21,7 @@ public class Visual41Test {
     private View root;
     private boolean baseline;
     private String prefix;
-    private int viewportWidth=1080;
+    private int viewportWidth=1080, viewportHeight=2280;
     private final double[] pt = {24.7136,46.6753};
     private void setup(String lang, float font, boolean left) {
         baseline = !hasField("circleTyped"); prefix=baseline?"before-":lang+"-";
@@ -32,11 +32,12 @@ public class Visual41Test {
     }
     private boolean hasField(String name) { try { CadUi.class.getDeclaredField(name); return true; } catch(NoSuchFieldException e){ return false; } }
     @After public void close(){ if(controller!=null) controller.pause().stop().destroy(); }
-    private void settle(){ for(int i=0;i<4;i++){root.forceLayout(); root.measure(View.MeasureSpec.makeMeasureSpec(viewportWidth,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(2280,View.MeasureSpec.EXACTLY));root.layout(0,0,viewportWidth,2280); root.getViewTreeObserver().dispatchOnPreDraw(); Shadows.shadowOf(Looper.getMainLooper()).idle();} }
+    private void settle(){ for(int i=0;i<4;i++){root.forceLayout(); root.measure(View.MeasureSpec.makeMeasureSpec(viewportWidth,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(viewportHeight,View.MeasureSpec.EXACTLY));root.layout(0,0,viewportWidth,viewportHeight); root.getViewTreeObserver().dispatchOnPreDraw(); Shadows.shadowOf(Looper.getMainLooper()).idle();} }
     private void shot(String key) throws Exception {
-        settle(); Bitmap b=Bitmap.createBitmap(viewportWidth,2280,Bitmap.Config.ARGB_8888); root.draw(new Canvas(b));
+        settle(); Bitmap b=Bitmap.createBitmap(viewportWidth,viewportHeight,Bitmap.Config.ARGB_8888); root.draw(new Canvas(b));
         File dir=new File("/tmp/survey42-renders"); dir.mkdirs(); try(FileOutputStream out=new FileOutputStream(new File(dir,prefix+key+".png"))){b.compress(Bitmap.CompressFormat.PNG,100,out);} b.recycle();
     }
+    private Rect screenBounds(View v){ int[] loc=new int[2];v.getLocationOnScreen(loc);return new Rect(loc[0],loc[1],loc[0]+v.getWidth(),loc[1]+v.getHeight()); }
     private Rect bounds(View v){ int[] loc=new int[2];v.getLocationInWindow(loc);return new Rect(loc[0],loc[1],loc[0]+v.getWidth(),loc[1]+v.getHeight()); }
     private void geometry(){
         settle(); Rect card=bounds(a.cad.cardWrap); if (baseline) return;
@@ -164,6 +165,129 @@ public class Visual41Test {
     @Test public void circleEnglishNarrowViewport() throws Exception { circle(false,true); }
     @Config(qualifiers="w320dp-h760dp-xxhdpi")
     @Test public void circleArabicLargeTextNarrowViewport() throws Exception { circle(true,true); }
+    @Config(qualifiers="w320dp-h760dp-xxhdpi")
+    @Test public void areaCreateEnglishLargeNarrow() throws Exception { areaCreate(false); }
+    @Config(qualifiers="w320dp-h760dp-xxhdpi")
+    @Test public void areaCreateArabicLargeNarrow() throws Exception { areaCreate(true); }
+    private void areaCreate(boolean ar) throws Exception {
+        viewportWidth=960;setup(ar?"ar":"en",1.3f,ar);a.cad.setMode(CadUi.AREA);geometry();
+        shot("area-create-empty");
+        String label=ar?"إنشاء":"Create";
+        TextView create=(TextView)find(a.cad.card,label);assertNotNull(create);
+        assertNotNull(create.getCompoundDrawablesRelative()[0]);
+        assertEquals(create.getCompoundPaddingLeft(),create.getCompoundPaddingRight());
+        assertEquals(View.TEXT_ALIGNMENT_CENTER,create.getTextAlignment());assertEquals(1,create.getLineCount());
+        assertEquals(label.length(),create.getLayout().getLineEnd(0));
+        assertTrue(create.getLayout().getLineWidth(0)<=create.getLayout().getWidth()+1);
+        assertTrue(bounds(create).bottom<bounds(find(a.cad.card,ar?"إضافة نقطة":"Add point")).top);
+        assertTrue(create.performClick());assertTrue(a.store.lines.isEmpty());
+        assertEquals(ar?"أضف ٣ نقاط أولًا":"Add 3 points first",org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+        for(int i=0;i<3;i++) a.cad.tapFree(pt[0]+i*.0001,pt[1]+(i%2)*.00015);
+        geometry();shot("area-create-ready");
+        assertTrue(find(a.cad.card,label).performClick());assertEquals(1,a.store.lines.size());assertTrue(a.store.lines.get(0).closed);
+        a.cad.startCloudDraw();settle();assertNull(find(a.cad.card,label));
+        a.cad.setMode(CadUi.LINE);settle();assertNull(find(a.cad.card,label));
+    }
+    @Config(qualifiers="w320dp-h760dp-xxhdpi")
+    @Test public void centerMenusEnglish() throws Exception { centeredMenus(false); }
+    @Config(qualifiers="w320dp-h760dp-xxhdpi")
+    @Test public void centerMenusArabic() throws Exception { centeredMenus(true); }
+    private void centeredMenus(boolean ar) throws Exception {
+        viewportWidth=960;setup(ar?"ar":"en",1.3f,ar);line(0,0,10,0);a.afterEdit();settle();
+        a.cad.editRowToggle();shotMenu("center-edit",14);a.cad.hideDrawRow();
+        a.cad.drawSheet();shotMenu("center-draw",9);a.cad.hideDrawRow();
+        a.cad.measureRowToggle();shotMenu("center-measure",5);a.cad.hideDrawRow();
+        a.cad.layersSheet();settle();
+        android.app.Dialog layers=latestDialog("center-layers");
+        View sheet=layers.getWindow().getDecorView();android.view.WindowManager.LayoutParams lp=layers.getWindow().getAttributes();
+        assertEquals(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL,lp.gravity);assertTrue(lp.y>=a.cad.zoomBaseMargin);
+        assertEquals(viewportWidth-2*a.ui.dp(12),lp.width);
+        // Force the rail to overlap the centered dialog, then confirm the same controls return.
+        View rail=a.mapRail();android.widget.FrameLayout.LayoutParams rp=(android.widget.FrameLayout.LayoutParams)rail.getLayoutParams();
+        rp.gravity=Gravity.TOP|Gravity.LEFT;rp.leftMargin=(viewportWidth-rail.getWidth())/2;rp.topMargin=viewportHeight-lp.y-a.ui.dp(130);
+        rail.setLayoutParams(rp);settle();
+        overlayPreview(sheet,lp.width,0,"center-layers",true);
+        View covered=((ViewGroup)rail).getChildAt(0);Rect hidden=bounds(covered);
+        assertEquals("the centered layer window hides a covered rail icon",View.INVISIBLE,covered.getVisibility());
+        View layerName=find(sheet,"SURVEY");assertNotNull(layerName);
+        assertTrue(((View)layerName.getParent()).performClick());settle();
+        android.app.Dialog options=latestDialog("layer-options");
+        assertEquals(lp.width,options.getWindow().getAttributes().width);
+        overlayPreview(options.getWindow().getDecorView(),lp.width,0,"layer-options",true);
+        options.dismiss();settle();
+        assertEquals(View.VISIBLE,covered.getVisibility());assertEquals(hidden,bounds(covered));
+    }
+    private void shotMenu(String key,int count) throws Exception {
+        settle();View panel=a.cad.toolPopup.getContentView();Rect r=new Rect(a.cad.menuBounds);
+        assertEquals("menu horizontal center",viewportWidth/2,r.centerX(),1);
+        assertEquals("menu bottom remains above the same tool anchor",bounds(key.endsWith("edit")?a.cad.editBtn:key.endsWith("draw")?a.cad.drawBtn:a.cad.measBtn).top-a.ui.dp(3),r.bottom,1);
+        assertEquals("all primary menus have the same width and margins",viewportWidth-2*a.ui.dp(12),r.width());
+        overlayPreview(panel,r.width(),r.height(),key,false);
+        ViewGroup content=(ViewGroup)((ViewGroup)((ViewGroup)panel).getChildAt(0)).getChildAt(0);int cells=0;
+        for(int i=0;i<content.getChildCount();i++) if(content.getChildAt(i) instanceof ViewGroup) {
+            ViewGroup row=(ViewGroup)content.getChildAt(i);
+            for(int k=0;k<row.getChildCount();k++) if(row.getChildAt(k) instanceof ViewGroup) {
+                cells++;ViewGroup cell=(ViewGroup)row.getChildAt(k);TextView label=(TextView)cell.getChildAt(1);
+                assertTrue(cell.getHeight()>=a.ui.dp(48));
+                assertEquals(label.getText().length(),label.getLayout().getLineEnd(label.getLineCount()-1));
+                if (!label.getText().toString().contains(" ")) assertEquals(label.getText().toString(),1,label.getLineCount());
+            }
+        }
+        assertEquals(count,cells);
+    }
+    private void overlayPreview(View panel,int width,int height,String key,boolean dialog) throws Exception {
+        int hSpec=View.MeasureSpec.makeMeasureSpec(height>0?height:a.ui.dp(530),height>0?View.MeasureSpec.EXACTLY:View.MeasureSpec.AT_MOST);
+        for(int i=0;i<3;i++){panel.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),hSpec);panel.layout(0,0,width,panel.getMeasuredHeight());Shadows.shadowOf(Looper.getMainLooper()).idle();}
+        int x=dialog?(viewportWidth-width)/2:a.cad.menuBounds.left,y=dialog?viewportHeight-panel.getHeight()-a.openSheet.getWindow().getAttributes().y:a.cad.menuBounds.top;
+        if(dialog) {
+            // Robolectric does not place this separate window using platform gravity. Position its decor
+            // as Android's bottom and center-horizontal gravity do before checking control collisions.
+            Rect windowOrigin=screenBounds(panel);
+            int offsetX=windowOrigin.left-panel.getLeft(),offsetY=windowOrigin.top-panel.getTop();
+            panel.layout(x-offsetX,y-offsetY,x+width-offsetX,y+panel.getMeasuredHeight()-offsetY);
+            root.getViewTreeObserver().dispatchOnPreDraw();
+            ViewGroup content=(ViewGroup)panel.findViewById(android.R.id.content);
+            View box=((ViewGroup)content.getChildAt(0)).getChildAt(0);
+            for(int i=0;i<a.mapZoomCol.getChildCount();i++) {
+                View zoom=a.mapZoomCol.getChildAt(i);
+                Rect expected=new Rect(x,y,x+box.getWidth(),y+box.getHeight());
+                if(Rect.intersects(expected,bounds(zoom)))
+                    assertEquals("Covered zoom icon is hidden: window="+bounds(box)+" screen="+screenBounds(box)+" expected="+expected+" buttonScreen="+screenBounds(zoom)+" root="+screenBounds(root),View.INVISIBLE,zoom.getVisibility());
+            }
+        }
+        Bitmap b=Bitmap.createBitmap(viewportWidth,viewportHeight,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);root.draw(c);
+        if(dialog)c.drawColor(0x73000000);
+        c.translate(x,y);panel.draw(c);
+        File dir=new File("/tmp/survey42-renders");dir.mkdirs();try(FileOutputStream f=new FileOutputStream(new File(dir,prefix+key+".png"))){b.compress(Bitmap.CompressFormat.PNG,100,f);}b.recycle();
+    }
+    @Config(qualifiers="w320dp-h760dp-xxhdpi")
+    @Test public void circleToPropertiesResizedArabic() throws Exception {circleToProperties(true);}
+    @Config(qualifiers="w320dp-h760dp-xxhdpi")
+    @Test public void circleToPropertiesResizedEnglish() throws Exception {circleToProperties(false);}
+    private void circleToProperties(boolean ar) throws Exception {
+        viewportWidth=960;setup(ar?"ar":"en",1.3f,ar);
+        a.cad.setMode(CadUi.CIRCLE);a.cad.tapFree(pt[0],pt[1]);find(a.cad.card,ar?"اكتب المقاس":"Type a size").performClick();
+        android.widget.EditText field=a.cad.card.findViewWithTag("circle-size");field.requestFocus();field.setText("540");
+        View mapFrame=(View)a.cad.cardWrap.getParent();
+        assertTrue(find(a.cad.card,ar?"إنشاء":"Create").performClick());settle();
+        assertEquals(1,a.store.lines.size());assertTrue(a.store.lines.get(0).isCircle());assertEquals(1,a.cad.selKind);
+        android.widget.ScrollView sv=(android.widget.ScrollView)a.cad.card.getParent();
+        assertEquals(0,sv.getScrollY());assertTrue(sv.isVerticalScrollBarEnabled());
+        assertTrue(bounds(sv).bottom<bounds(a.cad.bar).top);assertTrue(bounds(a.cad.cardX).top>=bounds(sv).top);
+        geometry();assertEquals(0,range(sv));shot("circle-selection-full");
+        // Re-measure the actual map frame as Android does when the IME or a short window reduces its height.
+        int shortMap=a.ui.dp(455);
+        mapFrame.forceLayout();mapFrame.measure(View.MeasureSpec.makeMeasureSpec(viewportWidth,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(shortMap,View.MeasureSpec.EXACTLY));
+        mapFrame.layout(mapFrame.getLeft(),mapFrame.getTop(),mapFrame.getLeft()+viewportWidth,mapFrame.getTop()+shortMap);
+        assertTrue("short viewport exercises scrolling: card "+a.cad.card.getHeight()+" viewport "+sv.getHeight(),range(sv)>0);
+        assertTrue(bounds(sv).bottom<bounds(a.cad.bar).top);
+        paintView(mapFrame,"circle-selection-short-top");
+        sv.scrollTo(0,range(sv));paintView(mapFrame,"circle-selection-short-bottom");assertTrue(sv.getScrollY()>0);
+        for(View v=mapFrame;v!=null;v=v.getParent() instanceof View?(View)v.getParent():null)v.forceLayout();settle();
+        assertEquals(0,range(sv));
+        a.cad.setMode(CadUi.AREA);for(int i=0;i<3;i++)a.cad.tapFree(pt[0]+i*.0001,pt[1]+(i%2)*.00015);
+        assertTrue(find(a.cad.card,ar?"إنشاء":"Create").performClick());geometry();assertEquals(0,range(sv));shot("area-selection-full");
+    }
     @Test public void drawCards() throws Exception {
         setup("en",1f,false);
         drawState(CadUi.POINT,0,"draw-point");drawState(CadUi.LINE,2,"draw-line");drawState(CadUi.AREA,2,"draw-area");
