@@ -150,7 +150,7 @@ public class R26Test {
 
     @Test public void coordReadoutsUseColon() throws Exception {
         setup();
-        Store.SPoint p = point(s, "P5", "PTS"); p.z = 72.03;
+        Store.SPoint p = point(s, "P5", "PTS"); p.z = 72.03; p.hasZ = true;
         java.lang.reflect.Method fc = MainActivity.class.getDeclaredMethod("fmtCoord", Store.SPoint.class); fc.setAccessible(true);
         String got = (String) fc.invoke(a, p);
         assertTrue("E: " + got, got.startsWith("E:"));

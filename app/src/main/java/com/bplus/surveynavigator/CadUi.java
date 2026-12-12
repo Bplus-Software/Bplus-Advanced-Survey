@@ -130,8 +130,8 @@ final class CadUi {
         cw.addView(cardX, xp);
         // undo / redo - added BEFORE the card wrap: the card may cover them (accepted), its X never hides behind them (Dec 10)
         LinearLayout ur = ui.vbox();
-        undoB = a.fab("undo", false, 40, v -> { if (store.undo()) { clearSel(); a.deselectPoint(); changed(); } });
-        redoB = a.fab("redo", false, 40, v -> { if (store.redo()) { clearSel(); a.deselectPoint(); changed(); } });
+        undoB = a.fab("undo", false, 40, v -> { if (cancelPendingEdit()) return; if (store.undo()) { clearSel(); a.deselectPoint(); changed(); } });
+        redoB = a.fab("redo", false, 40, v -> { if (ownsMapTaps()) return; if (store.redo()) { clearSel(); a.deselectPoint(); changed(); } });
         ur.addView(undoB, ui.lp(ui.dp(40), ui.dp(40), 0, 0, 0, 8)); ur.addView(redoB, new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)));
         FrameLayout.LayoutParams up = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT); up.setMargins(ui.dp(15), ui.dp(268), ui.dp(15), 0);
         f.addView(ur, up); undoRedoBox = ur;
@@ -241,7 +241,8 @@ final class CadUi {
     boolean cloudDraw, dimDiam; String dimA = "", dimB = ""; int dimDir = -1;
     void resetDims() { dimDiam = false; dimA = ""; dimB = ""; dimDir = -1; }
     void setMode(int m) {
-        hideDrawRow(); cloudDraw = false; resetDims(); cornerReset(); curveInfo = null;
+        cancelCopy();
+        hideDrawRow(); joinPreview=null; cloudDraw = false; resetDims(); cornerReset(); curveInfo = null;
         if (m == mode && m != SELECT) m = SELECT;
         if (m != SELECT) { cancelBoxPending(); boxArm = false; boxActive = false; }   // the window gesture only lives in Select (Box merged, approved Dec 10)
         mode = m; breakOp = false; draft.clear(); measured = false; snapTo = null; snapZ = Double.NaN;
@@ -256,7 +257,7 @@ final class CadUi {
         clearSel(); refreshBar(); moved(); refreshCard(); map.invalidate();
     }
 
-    void clearSel() { cornerReset(); breakOp = false; breakReset(); cardExpand = 0; selKind = 0; selIdx = -1; selSet.clear(); selPts.clear(); selTxts.clear(); selIns.clear(); cancelBoxPending(); boxArm = false; boxActive = false; if (mode == VERTEX) mode = SELECT; refreshBar(); refreshCard(); map.invalidate(); }
+    void clearSel() { joinPreview=null; dropCopy(); cornerReset(); breakOp = false; breakReset(); cardExpand = 0; selKind = 0; selIdx = -1; selSet.clear(); selPts.clear(); selTxts.clear(); selIns.clear(); cancelBoxPending(); boxArm = false; boxActive = false; if (mode == VERTEX) mode = SELECT; refreshBar(); refreshCard(); map.invalidate(); }
 
     /** Box-select multi-selection (approved Dec 9): indices of the shapes caught by the rubber band. */
     final List<Integer> selSet = new ArrayList<>();
@@ -547,8 +548,14 @@ final class CadUi {
     }
 
     /** The panel X (Basem Dec 10): back to plain Select - a pending break is cancelled, a drawing/measure mode exits, a selection clears. */
+    boolean cancelPendingEdit() {
+        if(cancelJoin() || cancelCopy()) return true;
+        if(cornerOp==0 && !breakOp) return false;
+        cornerReset(); breakOp=false; breakReset(); refreshCard(); map.invalidate(); return true;
+    }
+
     void closeCard() {
-        if (breakOp) { breakOp = false; breakReset(); }
+        if(cancelPendingEdit()) return;
         if (mode == SELECT) { clearSel(); a.deselectPoint(); refreshBar(); refreshCard(); }
         else setMode(SELECT);
     }
@@ -606,6 +613,7 @@ final class CadUi {
         card.removeAllViews();
         if (hasFloatRow() || a.layerSheetOpen()) { card.setVisibility(View.GONE); return; }
         boolean selMode = mode == SELECT;   // Select (box window merged in) shows selection panels, never a drawing panel
+        if(selMode && joinPreview!=null) { joinCard(); return; }
         if (selMode && breakOp) {   // break-at-point (approved breakfix25, Dec 10): step 2 drops a draggable marker - nothing is cut until Cut here
             card.setVisibility(View.VISIBLE);
             breakDistLabel = null;
@@ -627,7 +635,7 @@ final class CadUi {
         if (selMode && cornerOp != 0) { cornerCard(); return; }
         if (selMode && selKind == 0 && selTotal() == 0) { card.setVisibility(View.GONE); return; }
         if (selMode && selTotal() > 0) { multiCard(); return; }                                       // any box-selected set, even one point (device feedback Dec 9)
-        if (selMode && selKind == 1) { if (copyActive()) copyCard(); else shapeCard(); selActionRows(); return; }   // single shape: card plus the action bar (device feedback Dec 9)
+        if (selMode && selKind == 1) { if (copyActive()) copyCard(); else { shapeCard(); selActionRows(); } return; }   // single shape: card plus the action bar (device feedback Dec 9)
         if (selMode && selKind == 2) { textCard(); selActionRows(); return; }                          // single text: card plus the action bar
         if (mode == VERTEX) { vertexCard(); return; }
         if (mode == MEASURE) { measureCard(); return; }
@@ -948,6 +956,7 @@ final class CadUi {
 
     /** Draw tools dropdown anchored at the Draw button (approved mockup Dec 9, grid Dec 9): line, area, text, circle, arc, cloud, rectangle, leader, block. */
     void drawSheet() {
+        if(ownsMapTaps()) return;
         if (drawRow != null) { hideDrawRow(); return; }
         if (mode != SELECT) setMode(SELECT);
         else hideDrawRow();
@@ -1036,6 +1045,7 @@ final class CadUi {
 
     /** Unified Edit dropdown (approved mockup Dec 9): every edit op as a compact icon grid, 5 per row like the other menus. Offset/Copy/Array/Move/Rotate/Scale act on the selected shape, same as the shape card's Edit sheet. */
     void editRowToggle() {
+        if(ownsMapTaps()) return;
         if (editRow != null) { hideDrawRow(); return; }
         if (mode != SELECT) setMode(SELECT);   // a tool panel never stacks over another tool's card (device feedback Dec 9)
         hideDrawRow();
@@ -1048,6 +1058,7 @@ final class CadUi {
 
     /** Measure row (approved mockup, Dec 9): length, area, angle, curve - one measuring mode, never edits the drawing. */
     void measureRowToggle() {
+        if(ownsMapTaps()) return;
         if (measRow != null) { hideDrawRow(); return; }
         if (mode == MEASURE) { setMode(SELECT); return; }   // tapping Measure while measuring exits: the card already carries the kind tabs, never a second selector (device feedback Dec 9)
         if (mode != SELECT) setMode(SELECT);   // a tool panel never stacks over another tool's card
@@ -1227,7 +1238,7 @@ final class CadUi {
         a.sheet(ui.t("Elevation profile", "مقطع الارتفاع"), pr.size() + ui.t(" Z points", " نقطة منسوب"), b, null, null);
     }
 
-    /** Terrain estimate (approved Dec 11): user-triggered from the empty state; samples the path every ~25 m and asks OpenTopoData (SRTM). Only path coordinates leave the device, only on tap. */
+    /** Terrain estimate (approved Dec 11): user-triggered from the empty state; samples the path locally from SRTM tiles. Only coarse tile ids can leave the device, after Download. */
     void terrainFlow(Store.SLine l) {
         List<double[]> path = l.isArc() && l.pts.size() >= 3 ? tessellated(l) : l.isCloud() ? cloudPath(l) : lls(l);
         if (path.size() < 2) return;
@@ -1266,8 +1277,9 @@ final class CadUi {
     private void runTerrainEstimate(final List<double[]> smp, boolean downloading) {
         if (downloading) Toast.makeText(a, ui.t("Downloading terrain tiles...", "ينزّل بلاطات التضاريس..."), Toast.LENGTH_LONG).show();
         new Thread(() -> {
-            final List<double[]> got = Srtm.estimate(a.getApplicationContext(), smp);
+            final List<double[]> got = Srtm.estimate(a.getApplicationContext(), smp, downloading);
             a.runOnUiThread(() -> {
+                if (a.isFinishing() || a.isDestroyed()) return;
                 if (got == null) Toast.makeText(a, ui.t("Terrain estimate unavailable right now", "تقدير التضاريس غير متاح الآن"), Toast.LENGTH_LONG).show();
                 else terrainSheet(got);
             });
@@ -1469,7 +1481,7 @@ final class CadUi {
             else { second.pts.add(en); for (int q = bk + 1; q < n; q++) second.pts.add(l.pts.get(q).clone()); while (l.pts.size() > bk + 1) l.pts.remove(l.pts.size() - 1); l.pts.add(en); }
             store.lines.add(bi + 1, second);
         }
-        breakOp = false; breakReset(); store.edited(); changed();
+        store.edited(); clearSel(); a.deselectPoint(); changed();
     }
 
     private void editOp(String op) {
@@ -1491,33 +1503,89 @@ final class CadUi {
     }
 
     private boolean noSel() {
-        if (selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) return false;
-        Toast.makeText(a, ui.t("Select a shape on the map first", "حدد شكلًا على الخريطة أولًا"), Toast.LENGTH_SHORT).show(); return true;
+        if (selTotal()==0 && selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) return false;
+        Toast.makeText(a, ui.t("Select one shape on the map first", "حدد شكلًا واحدًا على الخريطة أولًا"), Toast.LENGTH_SHORT).show(); return true;
     }
 
-    /** Join the selected open line with every open line touching its ends (within 0.25 m), chaining repeatedly. One undo. */
+    private static final class JoinPreview {
+        final String project;
+        final List<Store.SLine> parts;
+        final Weld.Plan plan;
+        final Crs crs;
+        JoinPreview(String project,List<Store.SLine> parts,Weld.Plan plan,Crs crs) {
+            this.project=project; this.parts=parts; this.plan=plan; this.crs=crs;
+        }
+    }
+    private JoinPreview joinPreview;
+    private static boolean weldable(Store.SLine l) {
+        return !l.closed && (l.isPlain() && l.pts.size()>=2 || l.isArc() && l.pts.size()==3);
+    }
+    private boolean joinVisible(Store.SLine l) {
+        return !store.hidden.contains(l.layer==null?"":l.layer);
+    }
+    private static List<double[]> weldPath(Store.SLine l) { return l.isArc()?Weld.arc(l.pts):l.pts; }
+    boolean cancelJoin() {
+        if(joinPreview==null) return false;
+        joinPreview=null; refreshCard(); map.invalidate(); return true;
+    }
+    private void joinMessage(String en,String ar) { Toast.makeText(a,ui.t(en,ar),Toast.LENGTH_LONG).show(); }
+    /** Explicit multi-select joins only its own members. Single select retains nearby-chain discovery, with review. */
     void joinSelected() {
-        if (noSel()) return;
-        Store.SLine sel = store.lines.get(selIdx);
-        if (!sel.isPlain() || sel.closed) { Toast.makeText(a, ui.t("Join works on an open plain line", "الدمج يعمل على خط مفتوح عادي"), Toast.LENGTH_SHORT).show(); return; }
-        double tol = Crs.fromKey(sel.crs).geographic ? 0.25 / 111320.0 : 0.25;
-        List<double[]> chain = new ArrayList<>(sel.pts);
-        List<Store.SLine> merged = new ArrayList<>();
-        boolean go = true;
-        while (go) {
-            go = false;
-            for (Store.SLine o : store.lines) {
-                if (o == sel || merged.contains(o) || !o.isPlain() || o.closed || o.pts.size() < 2) continue;
-                if (!java.util.Objects.equals(o.crs, sel.crs)) continue;   // different CRS: end coordinates are not comparable
-                int how = EditGeo.joinHow(chain, o.pts, tol); if (how == 0) continue;
-                EditGeo.applyJoin(chain, o.pts, how); merged.add(o); go = true;
+        List<Integer> selected=new ArrayList<>(new LinkedHashSet<>(effLines()));
+        if(selected.isEmpty() || !selPts.isEmpty() || !selTxts.isEmpty() || !selIns.isEmpty()) {
+            joinMessage("Select open lines or arcs to join", "حدد خطوطًا مفتوحة أو أقواسًا للدمج"); return;
+        }
+        List<Store.SLine> parts=new ArrayList<>(); List<List<double[]>> paths=new ArrayList<>();
+        if(selected.get(0)<0 || selected.get(0)>=store.lines.size()) return;
+        String key=store.lines.get(selected.get(0)).crs; Crs crs=Crs.fromKey(key);
+        for(int i:selected) {
+            if(i<0 || i>=store.lines.size()) return;
+            Store.SLine l=store.lines.get(i);
+            if(!weldable(l) || !joinVisible(l) || !Objects.equals(key,l.crs)) {
+                joinMessage("Use visible open lines or arcs in the same coordinate system", "استخدم خطوطًا مفتوحة أو أقواسًا ظاهرة في نظام إحداثيات واحد"); return;
+            }
+            parts.add(l); paths.add(weldPath(l));
+        }
+        if(selSet.isEmpty()) {
+            // Index candidates once; discover only the endpoint-connected component of the tapped object.
+            List<Store.SLine> candidates=new ArrayList<>();
+            for(Store.SLine l:store.lines) if(l!=parts.get(0) && weldable(l) && joinVisible(l) && Objects.equals(key,l.crs)) candidates.add(l);
+            for(int k=0;k<parts.size() && parts.size()<=Weld.MAX_PARTS;k++) {
+                List<double[]> path=paths.get(k); double[] first=path.get(0), last=path.get(path.size()-1);
+                for(Iterator<Store.SLine> it=candidates.iterator();it.hasNext();) {
+                    Store.SLine l=it.next(); double[] x=l.pts.get(0), y=l.pts.get(l.pts.size()-1);
+                    if(Math.min(Math.min(Weld.gap(crs,first,x),Weld.gap(crs,first,y)),Math.min(Weld.gap(crs,last,x),Weld.gap(crs,last,y)))>Weld.LIMIT) continue;
+                    parts.add(l); paths.add(weldPath(l)); it.remove();
+                    if(parts.size()>Weld.MAX_PARTS) break;
+                }
             }
         }
-        if (merged.isEmpty()) { Toast.makeText(a, ui.t("No touching lines to join with", "لا توجد خطوط ملاصقة للدمج معها"), Toast.LENGTH_SHORT).show(); return; }
+        Weld.Plan plan=Weld.plan(paths,crs);
+        if(plan==null) { joinMessage("Select one continuous path without branches (gaps up to 0.25 m)", "حدد مسارًا متصلًا واحدًا بلا تفرعات (الفجوات حتى ٠٫٢٥ م)"); return; }
+        cornerReset(); breakOp=false; breakReset(); cancelBoxPending(); boxArm=boxActive=false;
+        joinPreview=new JoinPreview(store.currentId(),parts,plan,crs); refreshCard(); map.invalidate();
+    }
+    void confirmJoin() {
+        JoinPreview preview=joinPreview;
+        if(preview==null) return;
+        if(!Objects.equals(preview.project,store.currentId()) || !store.lines.containsAll(preview.parts)
+                || preview.parts.stream().anyMatch(l -> !joinVisible(l))) { cancelJoin(); return; }
         store.pushUndo();
-        sel.pts.clear(); sel.pts.addAll(chain); store.lines.removeAll(merged);
-        selIdx = store.lines.indexOf(sel); store.edited();
-        Toast.makeText(a, merged.size() + ui.t(" line(s) joined", " خط تم دمجه"), Toast.LENGTH_SHORT).show(); changed();
+        Store.SLine line=preview.parts.get(0); line.kind=""; line.param=0; line.closed=preview.plan.closed;
+        line.pts=preview.plan.points;
+        for(int i=1;i<preview.parts.size();i++) store.lines.remove(preview.parts.get(i));
+        store.edited(); clearSel(); a.deselectPoint(); changed();
+    }
+    private void joinCard() {
+        JoinPreview p=joinPreview; card.setVisibility(View.VISIBLE);
+        card.addView(t(ui.t("Review join", "مراجعة الدمج"),16,ui.primary,true),ui.lp(-1,-2,0,23,0,6));
+        int count=0, steps=0; double max=0;
+        for(Weld.Joint j:p.plan.joints) { if(j.gap>Weld.SAME) { count++; max=Math.max(max,j.gap); } if(j.zStep()) steps++; }
+        card.addView(t(ui.t("Parts: ","الأجزاء: ")+p.parts.size()+ui.t(" · Result: one shape"," · النتيجة: شكل واحد"),14,ui.text,true));
+        if(count>0) card.addView(t(ui.t("Gaps: ", "الفجوات: ")+count+ui.t(" · largest ", " · أكبرها ")+String.format(Locale.US,"%.3f",max)+ui.t(" m", " م"),13,ui.text,false),ui.lp(-1,-2,0,4,0,0));
+        if(steps>0) card.addView(t(ui.t("Different elevations kept as recorded", "المناسيب المختلفة تبقى كما هي"),13,ui.text,false),ui.lp(-1,-2,0,4,0,0));
+        if(p.parts.stream().anyMatch(Store.SLine::isArc)) card.addView(t(ui.t("Arcs become short segments in the joined shape", "تتحول الأقواس إلى مقاطع قصيرة في الشكل المدمج"),12,ui.sub,false),ui.lp(-1,-2,0,4,0,0));
+        actionRow(card,46,8,btn(ui.t("Join", "دمج"),true,v->confirmJoin()),btn(ui.t("Cancel", "إلغاء"),false,v->cancelJoin()));
     }
 
     /** Explode the selected shape into plain 2-point open line segments on the same layer and color. One undo. */
@@ -1531,22 +1599,21 @@ final class CadUi {
             for (int i = 0; i < 36; i++) { double an = 2 * Math.PI * i / 36; path.add(new double[]{c0[0] + sel.param * Math.cos(an), c0[1] + sel.param * Math.sin(an)}); }
             closedPath = true;
         } else if (sel.isArc() && sel.pts.size() >= 3) {
-            double[] A = sel.pts.get(0), M = sel.pts.get(1), B = sel.pts.get(2);
-            path = DrawGeo.arcTessellate(A[0], A[1], M[0], M[1], B[0], B[1]); closedPath = false;
+            path = Weld.arc(sel.pts); closedPath = false;
         } else if (sel.isCloud()) {
             path = DrawGeo.cloudTessellate(sel.pts, sel.param != 0 ? sel.param : DrawGeo.CLOUD_BULGE); closedPath = true;
         } else if (sel.isPlain()) {
             path = sel.pts; closedPath = sel.closed;
         } else { Toast.makeText(a, ui.t("This shape cannot be exploded", "لا يمكن فك هذا الشكل"), Toast.LENGTH_SHORT).show(); return; }
         int n = path.size();
-        if (n >= 2 && EditGeo.len(EditGeo.sub(path.get(0), path.get(n - 1))) < 1e-9) { path = new ArrayList<>(path); path.remove(n - 1); n--; }   // drop a duplicated closing point
+        if (n >= 2 && Arrays.equals(path.get(0), path.get(n - 1))) { path = new ArrayList<>(path); path.remove(n - 1); n--; }   // drop a duplicated closing point
         int segs = closedPath ? n : n - 1;
         if (segs < 1) { Toast.makeText(a, ui.t("Nothing to explode", "لا شيء للفك"), Toast.LENGTH_SHORT).show(); return; }
         store.pushUndo();
         for (int k = 0; k < segs; k++) {
             double[] p1 = path.get(k), p2 = path.get((k + 1) % n);
-            Store.SLine seg = new Store.SLine(); seg.crs = sel.crs; seg.layer = sel.layer; seg.color = sel.color; seg.colorRgb = sel.colorRgb; seg.closed = false;
-            seg.pts.add(new double[]{p1[0], p1[1]}); seg.pts.add(new double[]{p2[0], p2[1]});
+            Store.SLine seg = new Store.SLine(); seg.crs = sel.crs; seg.layer = sel.layer; seg.color = sel.color; seg.colorRgb = sel.colorRgb; seg.ltype=sel.ltype; seg.weight=sel.weight; seg.closed = false;
+            seg.pts.add(p1.clone()); seg.pts.add(p2.clone());
             store.lines.add(seg);
         }
         store.lines.remove(sel); clearSel(); store.edited();
@@ -1555,8 +1622,10 @@ final class CadUi {
 
     void deleteSelected() {
         if (noSel()) return;
+        Store.SLine target=store.lines.get(selIdx); String project=store.currentId();
         ui.confirmDelete(ui.t("Delete shape", "حذف الشكل"), ui.t("Delete this shape? You can undo until the project is closed.", "حذف الشكل؟ يمكن التراجع حتى إغلاق المشروع."), () -> {
-            store.pushUndo(); store.lines.remove(selIdx); store.edited(); clearSel(); changed();
+            if(!Objects.equals(project,store.currentId()) || !store.lines.contains(target)) return;
+            store.pushUndo(); store.lines.remove(target); store.edited(); clearSel(); changed();
         });
     }
 
@@ -1728,7 +1797,7 @@ final class CadUi {
             } else { nl.pts.add(c1); nl.pts.add(c2); }   // chamfer: the connector line, as AutoCAD adds
             store.lines.add(nl);
         } else setEnd(l1, cornerFirstEnd, c1);   // trim / extend: the worked end moves to the crossing
-        cornerReset(); store.edited(); changed(); refreshCard(); map.invalidate();
+        store.edited(); clearSel(); a.deselectPoint(); changed();
     }
 
     private static void setEnd(Store.SLine l, boolean end, double[] pt) { l.pts.set(end ? l.pts.size() - 1 : 0, pt); }
@@ -2333,6 +2402,7 @@ final class CadUi {
         box.addView(de); box.addView(dn);
         android.app.AlertDialog.Builder mb = ui.dlg(a).setTitle(copy ? ui.t("Copy selection", "نسخ التحديد") : ui.t("Move selection", "تحريك التحديد")).setView(box).setPositiveButton(ui.t("OK", "حسنًا"), (d, w) -> {
             try { double e = Double.parseDouble(de.getText().toString()), n = Double.parseDouble(dn.getText().toString());
+                if (!Double.isFinite(e) || !Double.isFinite(n)) throw new NumberFormatException();
                 store.pushUndo();
                 List<Integer> eff = effLines();
                 if (copy) {
@@ -2554,7 +2624,10 @@ final class CadUi {
         return new float[]{l, t, r, b};
     }
 
+    boolean ownsMapTaps() { return joinPreview!=null || copyActive() || breakOp || cornerOp!=0; }
+
     boolean pick(MotionEvent e) {
+        if(joinPreview!=null || copyActive()) return true;
         if (mode == MEASURE && mKind == 3) { measureCurveAt(e.getX(), e.getY()); return true; }
         if (mode == SELECT && cornerOp != 0) { cornerTap(e.getX(), e.getY()); return true; }
         if (mode == SELECT && breakOp) { overlay.breakTap(e.getX(), e.getY()); return true; }
@@ -2897,7 +2970,9 @@ final class CadUi {
 
     /** The copies an array would make (no store change; the dialog applies them in one undo step). Empty when the values make no array. */
     List<Store.SLine> arrayCopies(Store.SLine l, boolean polar, int n1, double v2, double dE, double dN) {
-        List<double[]> base = lls(l); List<Store.SLine> made = new ArrayList<>();
+        List<Store.SLine> made = new ArrayList<>();
+        if (!Double.isFinite(v2) || !Double.isFinite(dE) || !Double.isFinite(dN) || (!polar && v2 != Math.rint(v2))) return made;
+        List<double[]> base = lls(l);
         if (!polar) {
             int cols = (int) v2; if (n1 < 1 || cols < 1 || (long) n1 * cols > 400) return made;
             for (int r = 0; r < n1; r++) for (int c = 0; c < cols; c++) {
@@ -2921,17 +2996,33 @@ final class CadUi {
         return c;
     }
 
-    /** Copy: duplicates the shape (same layer and colour) and lets the user drag the copy by its handle. Cancel undoes it. */
+    /** Copy: duplicates the shape (same layer and colour) and lets the user drag a provisional copy by its handle. Only Done records the edit. */
     void startCopy(Store.SLine l) {
-        store.pushUndo(); Store.SLine c = cloneLine(l); store.lines.add(c); copyShape = c; selKind = 1; selIdx = store.lines.size() - 1; mode = SELECT;
-        store.edited(); changed();
+        Store.SLine c = cloneLine(l); store.lines.add(c); selSet.clear(); selPts.clear(); selTxts.clear(); selIns.clear(); copyShape = c; store.transientLine = c; selKind = 1; selIdx = store.lines.size() - 1; mode = SELECT;
+        changed();
+    }
+
+    private void dropCopy() {
+        if(copyShape!=null) { store.lines.remove(copyShape); if(store.transientLine==copyShape) store.transientLine=null; }
+        copyShape=null;
+    }
+
+    boolean cancelCopy() {
+        if(!copyActive()) return false;
+        clearSel(); changed(); return true;
+    }
+
+    void confirmCopy() {
+        if(!copyActive()) return;
+        Store.SLine committed=copyShape; dropCopy(); store.pushUndo(); store.lines.add(committed);
+        store.edited(); clearSel(); changed();
     }
 
     private void copyCard() {
         card.setVisibility(View.VISIBLE);
-        card.addView(t(ui.t("Drag the copy to its place by the arrows handle.", "اسحب النسخة إلى مكانها من مقبض الأسهم."), 13, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 8));
-        Button cancel = btn(ui.t("Cancel", "إلغاء"), false, v -> { copyShape = null; store.undo(); clearSel(); a.afterEdit(); updateUndo(); map.invalidate(); }); cancel.setTextSize(13);
-        Button done = btn(ui.t("Done", "تم"), true, v -> { copyShape = null; store.edited(); changed(); }); done.setTextSize(13);
+        card.addView(t(ui.t("Drag the copy to its place by the arrows handle.", "اسحب النسخة إلى مكانها من مقبض الأسهم."), 13, ui.sub, false), ui.lp(-1, -2, 0, 23, 0, 8));
+        Button cancel = btn(ui.t("Cancel", "إلغاء"), false, v -> cancelCopy()); cancel.setTextSize(13);
+        Button done = btn(ui.t("Done", "تم"), true, v -> confirmCopy()); done.setTextSize(13);
         actionRow(card, 46, 0, done, cancel);
     }
 
@@ -3039,6 +3130,7 @@ final class CadUi {
                 box.addView(de); box.addView(dn);
                 ui.dlg(a).setTitle(act.equals("move") ? ui.t("Move", "تحريك") : ui.t("Copy", "نسخ")).setView(box).setPositiveButton(ui.t("OK", "حسنًا"), (d, w) -> {
                     try { double e = Double.parseDouble(de.getText().toString()), n = Double.parseDouble(dn.getText().toString());
+                if (!Double.isFinite(e) || !Double.isFinite(n)) throw new NumberFormatException();
                         store.pushUndo(); List<double[]> m = Geo.move(lls(l), e, n);
                         if (act.equals("move")) writeBack(l, m); else { Store.SLine c = new Store.SLine(); c.crs = l.crs; c.layer = l.layer; c.closed = l.closed; c.pts = new ArrayList<>(l.pts); c.kind = l.kind; c.param = l.param; c.color = l.color; c.colorRgb = l.colorRgb; writeBack(c, m); store.lines.add(c); selIdx = store.lines.size() - 1; }
                         store.edited(); changed();
@@ -3049,7 +3141,7 @@ final class CadUi {
                 EditText v = a.edit(rot ? ui.t("Angle in degrees (clockwise)", "الزاوية بالدرجات (مع عقارب الساعة)") : ui.t("Factor (e.g. 2 doubles it)", "المعامل (مثلًا 2 يضاعفه)"), true); v.setText(rot ? "90" : "2"); box.addView(v);
                 box.addView(ui.label(ui.t("Around the center of the shape.", "حول مركز الشكل."), 12, ui.sub, false));
                 ui.dlg(a).setTitle(rot ? ui.t("Rotate", "تدوير") : ui.t("Scale", "تكبير / تصغير")).setView(box).setPositiveButton(ui.t("OK", "حسنًا"), (d, w) -> {
-                    try { double x = Double.parseDouble(v.getText().toString()); if (!rot && x <= 0) throw new NumberFormatException();
+                    try { double x = Double.parseDouble(v.getText().toString()); if (!Double.isFinite(x) || (!rot && x <= 0)) throw new NumberFormatException();
                         store.pushUndo(); writeBack(l, rot ? Geo.rotate(lls(l), x) : Geo.scale(lls(l), x)); if (!rot && l.isCircle()) l.param *= x; store.edited(); changed();
                     } catch (Exception ex) { Toast.makeText(a, ui.t("Invalid values", "قيم غير صحيحة"), Toast.LENGTH_SHORT).show(); }
                 }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show(); break; }
@@ -3174,6 +3266,7 @@ final class CadUi {
 
     void layersSheet() { layersSheet(layersBtn); }
     void layersSheet(View anchor) {
+        if(ownsMapTaps()) return;
         hideDrawRow();
         Map<String, int[]> L = new TreeMap<>();
         for (Store.SPoint p : store.points) L.computeIfAbsent(layerOf(p), k -> new int[3])[0]++;
@@ -3572,6 +3665,7 @@ final class CadUi {
         /** Drag a vertex handle to move it (snap + loupe while dragging). One undo step covers insert-plus-drag or the whole drag. */
         @Override public boolean onTouchEvent(MotionEvent e, MapView mv) {
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) hideDrawRow();
+            if(joinPreview!=null || cornerOp!=0) return false; // no edit handles or selection changes during preview/picks
             if (mode == SELECT && breakOp && breakStage == 1 && breakSeg >= 0 && breakDrag(e, mv)) return true;   // drag the cut marker (breakfix25)
             if (mode == SELECT && selKind == 1 && selIdx >= 0 && selIdx < store.lines.size() && selSet.isEmpty() && cornerOp == 0 && !copyActive()) {   // pinch to scale the selected shape (approved Dec 9)
                 Store.SLine sl = store.lines.get(selIdx);
@@ -3694,7 +3788,7 @@ final class CadUi {
                     textSelectionCorners(c, x, pr);
                 }
             }
-            if (!selSet.isEmpty()) {   // box-select members all highlighted (approved Dec 9)
+            if (joinPreview==null && !selSet.isEmpty()) {   // box-select members all highlighted (approved Dec 9)
                 for (int mi : selSet) {
                     if (mi < 0 || mi >= store.lines.size()) continue; Store.SLine ml = store.lines.get(mi);
                     if (ml.isArc() && ml.pts.size() >= 3) draw(c, pr, tessellated(ml), false, ORANGE, false, true);
@@ -3717,7 +3811,7 @@ final class CadUi {
                 bp.setStyle(Paint.Style.FILL); bp.setColor(win ? 0x334C88C8 : 0x332FA84F); c.drawRect(rx0, ry0, rx1, ry1, bp);
                 bp.setStyle(Paint.Style.STROKE); bp.setStrokeWidth(3); bp.setColor(win ? 0xFF4C88C8 : 0xFF2FA84F); c.drawRect(rx0, ry0, rx1, ry1, bp);
             }
-            if (selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) { Store.SLine l = store.lines.get(selIdx);
+            if (joinPreview==null && selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) { Store.SLine l = store.lines.get(selIdx);
                 if (l.isCircle() && !l.pts.isEmpty()) {
                     double[] q = ll(l, 0); pr.toPixels(new GeoPoint(q[0], q[1]), t0);
                     ln.setColor(ORANGE); ln.setStrokeWidth(6); c.drawCircle(t0.x, t0.y, pr.metersToPixels((float) l.param), ln);
@@ -3751,6 +3845,19 @@ final class CadUi {
                 } else {
                     List<double[]> p = new ArrayList<>(draft); boolean live = !measured; if (live) p.add(target());
                     draw(c, pr, p, mode == AREA, ORANGE, false, true);
+                }
+            }
+            if(joinPreview!=null) {
+                JoinPreview p=joinPreview; List<double[]> path=new ArrayList<>();
+                for(double[] q:p.plan.points) path.add(p.crs.toLatLon(q[0],q[1]));
+                Path outline=new Path();
+                for(int i=0;i<path.size();i++) { double[] q=path.get(i); pr.toPixels(new GeoPoint(q[0],q[1]),t0); if(i==0) outline.moveTo(t0.x,t0.y); else outline.lineTo(t0.x,t0.y); }
+                if(p.plan.closed) outline.close();
+                ln.setColor(0xFF178747); ln.setStrokeWidth(ui.dp(2)); c.drawPath(outline,ln);
+                Paint mark=new Paint(Paint.ANTI_ALIAS_FLAG); mark.setStyle(Paint.Style.STROKE); mark.setStrokeWidth(ui.dp(2)); mark.setColor(0xFFCF5E12);
+                for(Weld.Joint j:p.plan.joints) if(j.gap>Weld.SAME || j.zStep()) {
+                    double[] q=p.crs.toLatLon((j.a[0]+j.b[0])/2,(j.a[1]+j.b[1])/2);
+                    pr.toPixels(new GeoPoint(q[0],q[1]),t0); c.drawCircle(t0.x,t0.y,ui.dp(9),mark);
                 }
             }
             if (cornerOp != 0 && cornerFirst >= 0 && cornerFirst < store.lines.size()) {   // two-object edit: first object highlighted, live preview until confirmed (Dec 9)

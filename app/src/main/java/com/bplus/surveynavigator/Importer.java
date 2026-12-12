@@ -71,7 +71,7 @@ public final class Importer {
     }
 
     private static boolean isNum(String s) {
-        try { Double.parseDouble(s.trim()); return true; } catch (Exception e) { return false; }
+        try { return Double.isFinite(Double.parseDouble(s.trim())); } catch (Exception e) { return false; }
     }
 
     public static Result parseCsv(String text) {
@@ -245,7 +245,7 @@ public final class Importer {
                             }
                             break;
                         case "VERTEX":
-                            if (poly != null && g.containsKey("10")) poly.pts.add(g.containsKey("30") ? new double[]{g.get("10"), g.get("20"), g.get("30")} : new double[]{g.get("10"), g.get("20")});
+                            if (poly != null && g.containsKey("10") && g.containsKey("20")) poly.pts.add(g.containsKey("30") ? new double[]{g.get("10"), g.get("20"), g.get("30")} : new double[]{g.get("10"), g.get("20")});
                             break;
                         case "SEQEND":
                             if (poly != null) {
@@ -367,6 +367,7 @@ public final class Importer {
                 case "10": case "11": case "20": case "21": case "30": case "31": case "38": case "40": case "41": case "50": case "51":
                     try {
                         double d = Double.parseDouble(val);
+                        if (!Double.isFinite(d)) { r.skipped++; break; }
                         if ("LWPOLYLINE".equals(type)) {
                             if (code.equals("40") || code.equals("50") || code.equals("51")) { }
                             else if (code.equals("38")) lwElev = d == 0 ? Double.NaN : d;   // 0 is the "no elevation" default, not a surveyed Z

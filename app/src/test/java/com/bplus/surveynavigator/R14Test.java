@@ -74,6 +74,7 @@ public class R14Test {
         MainActivity a = app("ar"); Store s = a.store; Store.SLine l = leader(s);
         a.cad.selKind = 1; a.cad.selIdx = 0; a.cad.startCopy(l);
         assertEquals(2, s.lines.size()); assertEquals("Pole 7", s.lines.get(1).text); assertTrue(s.lines.get(1).isLeader());
+        a.cad.confirmCopy();
         assertTrue(s.undo()); assertEquals(1, s.lines.size()); assertEquals("Pole 7", s.lines.get(0).text); assertTrue(s.lines.get(0).isLeader());   // text and kind come back from the saved JSON
         assertNotNull(a.cad.doOffset(s.lines.get(0), 2, true, true));   // no offset for a leader
         a.cad.leaderText(s.lines.get(0));   // dialog opens; the edit path itself is plain field assignment

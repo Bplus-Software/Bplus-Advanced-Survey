@@ -163,7 +163,7 @@ final class TraverseUi {
         ui.dlg(a).setTitle(which == 0 ? t("Start azimuth", "اتجاه البداية") : t("Closing azimuth", "اتجاه القفل")).setView(box)
                 .setPositiveButton(t("OK", "حسنًا"), (dd, w) -> {
                     try {
-                        double v = Traverse.dmsToSec(Integer.parseInt(d.getText().toString()), Integer.parseInt(mm.getText().toString()), Double.parseDouble(ss.getText().toString())) / 3600.0;
+                        double v = Traverse.dmsToSec(Integer.parseInt(d.getText().toString()), Integer.parseInt(mm.getText().toString()), SurveyInput.finite(ss.getText().toString())) / 3600.0;
                         if (v < 0 || v >= 360) throw new NumberFormatException();
                         if (which == 0) startAz = v; else endAz = v;
                     } catch (Exception ex) { Toast.makeText(a, t("Invalid values", "قيم غير صحيحة"), Toast.LENGTH_SHORT).show(); }
@@ -185,9 +185,12 @@ final class TraverseUi {
         ui.dlg(a).setTitle(t("Edit station", "تعديل المحطة")).setView(box)
                 .setPositiveButton(t("OK", "حسنًا"), (dd, w) -> {
                     try {
-                        String nm2 = nm.getText().toString().trim(); if (!nm2.isEmpty()) o.name = nm2;
-                        if (!isStart) o.angleSec = Traverse.dmsToSec(Integer.parseInt(d.getText().toString()), Integer.parseInt(mm.getText().toString()), Double.parseDouble(ss.getText().toString()));
-                        if (!isEnd) { double v = Double.parseDouble(di.getText().toString()); if (v <= 0) throw new NumberFormatException(); o.dist = v; }
+                        String nm2 = nm.getText().toString().trim();
+                        double angle = isStart ? o.angleSec : Traverse.dmsToSec(Integer.parseInt(d.getText().toString()), Integer.parseInt(mm.getText().toString()), SurveyInput.finite(ss.getText().toString()));
+                        double distance = isEnd ? o.dist : SurveyInput.finite(di.getText().toString());
+                        if (!isEnd && distance <= 0) throw new NumberFormatException();
+                        if (!nm2.isEmpty()) o.name = nm2;
+                        o.angleSec = angle; o.dist = distance;
                     } catch (Exception ex) { Toast.makeText(a, t("Invalid values", "قيم غير صحيحة"), Toast.LENGTH_SHORT).show(); }
                     redraw.run();
                 })

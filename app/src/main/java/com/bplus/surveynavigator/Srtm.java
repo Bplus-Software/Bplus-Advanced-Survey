@@ -29,15 +29,14 @@ public final class Srtm {
     interface Fetcher { byte[] get(String url); }
     static Fetcher fetcher = new Fetcher() {
         @Override public byte[] get(String url) {
+            java.net.HttpURLConnection c = null;
             try {
-                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
                 c.setRequestProperty("User-Agent", "BplusAdvancedSurvey/1.0 (Android)");
                 c.setConnectTimeout(15000); c.setReadTimeout(60000);
-                java.io.InputStream in = c.getInputStream();
-                java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
-                byte[] buf = new byte[65536]; int r; while ((r = in.read(buf)) != -1) b.write(buf, 0, r); in.close();
-                return b.toByteArray();
+                return readAll(c.getInputStream(), MAX_GZ_BYTES);
             } catch (Exception ex) { return null; }
+            finally { if (c != null) c.disconnect(); }
         }
     };
 
@@ -69,13 +68,15 @@ public final class Srtm {
 
     /** Estimate (chainage, Z) for sampled path points {chainage, lat, lon}; null when tiles are missing and cannot be fetched.
         One tile in memory at a time: points are grouped per tile, so a multi-tile path never holds more than ~26 MB. */
-    public static List<double[]> estimate(Context c, List<double[]> smp) {
+    public static List<double[]> estimate(Context c, List<double[]> smp) { return estimate(c, smp, true); }
+
+    static List<double[]> estimate(Context c, List<double[]> smp, boolean allowDownload) {
         Set<String> names = new LinkedHashSet<>();
         for (double[] p : smp) names.add(tileName(p[1], p[2]));
         if (names.size() > MAX_TILES_PER_ESTIMATE) return null;
         java.util.Map<String, List<double[]>> byTile = new java.util.LinkedHashMap<>();
         for (String n : names) {
-            if (!tileFile(c, n).exists() && !download(c, n)) return null;   // any missing tile: whole estimate fails, no partial charts
+            if (!tileFile(c, n).exists() && (!allowDownload || !download(c, n))) return null;   // any missing tile: whole estimate fails, no partial charts
             byTile.put(n, new ArrayList<double[]>());
         }
         for (double[] p : smp) byTile.get(tileName(p[1], p[2])).add(p);
@@ -88,6 +89,7 @@ public final class Srtm {
                 if (!Double.isNaN(z)) out.add(new double[]{p[0], z});
             }
         }
+        out.sort(java.util.Comparator.comparingDouble(p -> p[0]));
         return out.size() >= 2 ? out : null;
     }
 
@@ -99,7 +101,7 @@ public final class Srtm {
 
     private static short[] load(Context c, String name) {
         File f = tileFile(c, name);
-        if (!f.exists() && !download(c, name)) return null;
+        if (!f.exists()) return null;
         try {
             byte[] raw = readAll(new FileInputStream(f), MAX_RAW_BYTES);
             int n = raw.length / 2;
@@ -152,10 +154,14 @@ public final class Srtm {
     }
 
     private static byte[] readAll(java.io.InputStream in, long max) throws java.io.IOException {
-        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
-        byte[] buf = new byte[65536]; int r;
-        while ((r = in.read(buf)) != -1) { b.write(buf, 0, r); if (b.size() > max) throw new java.io.IOException("oversize stream"); }
-        in.close();
-        return b.toByteArray();
+        try (java.io.InputStream src = in) {
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[65536]; int r;
+            while ((r = src.read(buf)) != -1) {
+                if (r > max - b.size()) throw new java.io.IOException("oversize stream");
+                b.write(buf, 0, r);
+            }
+            return b.toByteArray();
+        }
     }
 }

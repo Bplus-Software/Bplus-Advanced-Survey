@@ -80,6 +80,7 @@ public class R13Test {
         assertEquals(2, s.lines.size()); assertTrue(a.cad.copyActive());
         Store.SLine c = s.lines.get(1); assertEquals("BOUNDARY", c.layer); assertEquals(3, c.color); assertNotSame(l.pts.get(0), c.pts.get(0));
         c.pts.get(0)[0] += 5; assertEquals(553000, l.pts.get(0)[0], 0);   // dragging the copy never moves the original
+        a.cad.confirmCopy();
         assertTrue(s.undo()); assertEquals(1, s.lines.size()); assertEquals(553000, s.lines.get(0).pts.get(0)[0], 0);
     }
 

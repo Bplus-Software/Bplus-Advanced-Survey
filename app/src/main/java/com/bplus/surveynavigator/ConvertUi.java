@@ -90,7 +90,7 @@ final class ConvertUi {
         addRow(body, pickRowH(nameOf(fromKey), true, v -> pickSystem(true)));
         LinearLayout sw = ui.hbox(); sw.setGravity(android.view.Gravity.CENTER);
         TextView s = ui.label("⇅", 22, ui.primary, true); s.setPadding(0, ui.dp(2), 0, ui.dp(2));
-        s.setOnClickListener(v -> { String k = fromKey; fromKey = toKey; toKey = k; hasRes = false; redraw(); });
+        s.setOnClickListener(v -> { String k = fromKey; fromKey = toKey; toKey = k; hasRes = false; listRows.clear(); listTotal = listSkipped = 0; redraw(); });
         sw.addView(s); addRow(body, sw);
         addRow(body, ui.label(t("To (output system)", "إلى: نظام الإخراج"), 11, ui.sub, false));
         addRow(body, pickRowH(nameOf(toKey), false, v -> pickSystem(false)));
@@ -164,8 +164,25 @@ final class ConvertUi {
         String[] nm = new String[items.size()];
         for (int i = 0; i < nm.length; i++) nm[i] = items.get(i).name(ui.ar);
         ui.dlg(a).setTitle(isFrom ? t("From (input system)", "من: نظام الإدخال") : t("To (output system)", "إلى: نظام الإخراج"))
-                .setItems(nm, (d, w) -> { if (isFrom) fromKey = items.get(w).key; else toKey = items.get(w).key; hasRes = false; redraw(); })
+                .setItems(nm, (d, w) -> { setSystem(isFrom, items.get(w).key); })
                 .setNegativeButton(t("Cancel", "إلغاء"), null).show();
+    }
+
+    void setSystem(boolean isFrom, String key) {
+        if (key.equals(isFrom ? fromKey : toKey)) return;
+        if (isFrom) fromKey = key; else toKey = key;
+        hasRes = false;
+        listRows.clear(); listTotal = listSkipped = 0;
+        redraw();
+    }
+
+    private static double[] convertXY(Crs from, Crs to, double c1, double c2, double[] ll) {
+        double[] source = from.geographic ? new double[]{c1, c2} : from.toLatLon(c1, c2);
+        if (!Double.isFinite(source[0]) || !Double.isFinite(source[1]) || Math.abs(source[0]) > 90 || Math.abs(source[1]) > 180) throw new NumberFormatException();
+        double[] en = to.fromLatLon(source[0], source[1]);
+        if (!Double.isFinite(en[0]) || !Double.isFinite(en[1])) throw new NumberFormatException();
+        ll[0] = source[0]; ll[1] = source[1];
+        return en;
     }
 
     private void pickPoint() {
@@ -182,24 +199,27 @@ final class ConvertUi {
     }
 
     private void convert() {
-        double v1, v2;
-        try { v1 = Double.parseDouble(f1.getText().toString().trim()); v2 = Double.parseDouble(f2.getText().toString().trim()); }
-        catch (Exception ex) { Toast.makeText(a, t("Enter both coordinates", "أدخل الإحداثيين"), Toast.LENGTH_SHORT).show(); return; }
-        Crs from = Crs.fromKey(fromKey);
-        double lat, lon;
-        if (from.geographic) { lat = v1; lon = v2; if (Math.abs(lat) > 90 || Math.abs(lon) > 180) { Toast.makeText(a, t("Latitude/longitude out of range", "خط العرض/الطول خارج النطاق"), Toast.LENGTH_SHORT).show(); return; } }
-        else { double[] ll = from.toLatLon(v1, v2); lat = ll[0]; lon = ll[1]; }
-        Crs to = Crs.fromKey(toKey);
-        double[] en = to.fromLatLon(lat, lon);
-        resE = en[0]; resN = en[1]; hasRes = true; hasZ = false;
-        String zs = f3.getText().toString().trim();
-        if (!zs.isEmpty()) {
-            try {
-                double h = Double.parseDouble(zs);   // input height is ellipsoidal (GPS); output is above sea level via the active geoid
-                resZ = h - Geoid.active(a).undulation(lat, lon); hasZ = true;
-            } catch (Exception ex) { Toast.makeText(a, t("Elevation is not a number", "المنسوب ليس رقمًا"), Toast.LENGTH_SHORT).show(); }
+        String x = f1.getText().toString(), y = f2.getText().toString(), height = f3.getText().toString();
+        try {
+            double[] ll = new double[2];
+            double[] en = convertXY(Crs.fromKey(fromKey), Crs.fromKey(toKey),
+                    SurveyInput.finite(x), SurveyInput.finite(y), ll);
+            String zs = height.trim();
+            double z = zs.isEmpty() ? 0 : geoidHeight(zs, ll);
+            resE = en[0]; resN = en[1]; resZ = z; hasRes = true; hasZ = !zs.isEmpty();
+        } catch (NumberFormatException ex) {
+            Toast.makeText(a, t("Check the coordinates and elevation", "راجع الإحداثيات والمنسوب"), Toast.LENGTH_SHORT).show();
+            if (!hasRes) return;
+            hasRes = false;
         }
         redraw();
+        f1.setText(x); f2.setText(y); f3.setText(height);
+    }
+
+    private double geoidHeight(String height, double[] ll) {
+        double z = SurveyInput.finite(height) - Geoid.active(a).undulation(ll[0], ll[1]);
+        if (!Double.isFinite(z)) throw new NumberFormatException();
+        return z;
     }
 
     private void savePoint() {
@@ -284,13 +304,9 @@ final class ConvertUi {
             if (parts.length < 3) { listSkipped++; continue; }
             try {
                 String name = parts[0];
-                double c1 = Double.parseDouble(parts[1]), c2 = Double.parseDouble(parts[2]);
-                double lat, lon;
-                if (from.geographic) { lat = c1; lon = c2; if (Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new NumberFormatException(); }
-                else { double[] ll = from.toLatLon(c1, c2); lat = ll[0]; lon = ll[1]; }
-                double[] en = to.fromLatLon(lat, lon);
-                String z = "";
-                if (parts.length >= 4) z = Geoid.fmt2(Double.parseDouble(parts[3]) - Geoid.active(a).undulation(lat, lon));
+                double[] ll = new double[2];
+                double[] en = convertXY(from, to, SurveyInput.finite(parts[1]), SurveyInput.finite(parts[2]), ll);
+                String z = parts.length >= 4 ? Geoid.fmt2(geoidHeight(parts[3], ll)) : "";
                 if (to.geographic) listRows.add(new String[]{name, f6(en[1]), f6(en[0]), z});
                 else listRows.add(new String[]{name, f3(en[0]), f3(en[1]), z});
             } catch (Exception ex) { listSkipped++; }
