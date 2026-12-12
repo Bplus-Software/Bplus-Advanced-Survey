@@ -30,3 +30,6 @@ dependencies {
 }
 tasks.withType(JavaCompile) { options.encoding = 'UTF-8' }
 tasks.withType(Test) { maxHeapSize = '800m'; maxParallelForks = 1; forkEvery = 1 }
+
+// CI branch only: drop the arm64-only DWG native lib so debug APKs install on x86_64 emulators (DwgNative degrades gracefully, ok=false).
+android { packagingOptions { jniLibs.excludes += ["**/libdwgjni.so"] } }
