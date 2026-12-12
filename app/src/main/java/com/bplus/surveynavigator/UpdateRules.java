@@ -8,6 +8,7 @@ import java.util.regex.Pattern;
 /** Decides which GitHub release the app may offer. Only plain version tags with the exact APK name are eligible. */
 public final class UpdateRules {
     public static final String TAG_PREFIX = "advanced-v";
+    private static final String RELEASE_BASE = "https://github.com/Bplus-Software/Bplus-Advanced-Survey/releases/download/";
     public static final String APK_PREFIX = "bplus-advanced-survey-";
     private static final Pattern TAG = Pattern.compile("^advanced-v\\d+(\\.\\d+){1,3}$");
 
@@ -23,8 +24,10 @@ public final class UpdateRules {
     public static int compare(String a, String b) {
         String[] x = a.split("\\."), y = b.split("\\.");
         for (int i = 0; i < Math.max(x.length, y.length); i++) {
-            int p = i < x.length ? Integer.parseInt(x[i]) : 0, q = i < y.length ? Integer.parseInt(y[i]) : 0;
-            if (p != q) return p < q ? -1 : 1;
+            String p = i < x.length ? x[i].replaceFirst("^0+(?!$)", "") : "0";
+            String q = i < y.length ? y[i].replaceFirst("^0+(?!$)", "") : "0";
+            if (p.length() != q.length()) return Integer.compare(p.length(), q.length());
+            int order = p.compareTo(q); if (order != 0) return Integer.signum(order);
         }
         return 0;
     }
@@ -35,8 +38,8 @@ public final class UpdateRules {
             JSONArray arr = new JSONArray(releasesJson);
             Offer best = null;
             for (int i = 0; i < Math.min(arr.length(), 20); i++) {
-                JSONObject r = arr.getJSONObject(i);
-                if (r.optBoolean("draft")) continue;
+                JSONObject r = arr.optJSONObject(i);
+                if (r == null || r.optBoolean("draft")) continue;
                 String tag = r.optString("tag_name", "");
                 if (!plainTag(tag)) continue;
                 String ver = strip(tag);
@@ -45,12 +48,14 @@ public final class UpdateRules {
                 JSONArray assets = r.optJSONArray("assets");
                 if (assets == null) continue;
                 for (int j = 0; j < assets.length(); j++) {
-                    JSONObject a = assets.getJSONObject(j);
+                    JSONObject a = assets.optJSONObject(j);
+                    if (a == null) continue;
                     String n = a.optString("name", "");
                     if (n.equals(want)) apk = a.optString("browser_download_url", null);
                     if (n.equals(wantSums)) sums = a.optString("browser_download_url", null);
                 }
-                if (apk == null || sums == null || !apk.startsWith("https://")) continue;
+                String base = RELEASE_BASE + tag + "/";
+                if (!(base + want).equals(apk) || !(base + wantSums).equals(sums)) continue;
                 if (compare(ver, current) <= 0) continue;
                 if (best == null || compare(ver, best.version) > 0) best = new Offer(ver, apk, sums, r.optString("body", ""));
             }

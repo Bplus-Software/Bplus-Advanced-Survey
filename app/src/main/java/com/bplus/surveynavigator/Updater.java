@@ -15,7 +15,8 @@ import java.security.MessageDigest;
 /** In-app update from GitHub releases, filtered by UpdateRules. One download at a time. */
 public final class Updater {
     public static final String REPO = "Bplus-Software/Bplus-Advanced-Survey";
-    private static volatile boolean busy = false;
+    private static final java.util.concurrent.atomic.AtomicBoolean busy = new java.util.concurrent.atomic.AtomicBoolean();
+    private static final long MAX_APK_BYTES = 128L * 1024 * 1024;
 
     public interface Callback { void done(boolean ok, String message, UpdateRules.Offer offer); }
 
@@ -25,13 +26,15 @@ public final class Updater {
         c.setRequestProperty("User-Agent", "BplusAdvancedSurvey/" + BuildConfig.VERSION_NAME);
         c.setRequestProperty("Accept", "application/vnd.github+json");
         c.setInstanceFollowRedirects(true);
-        int code = c.getResponseCode();
-        if (code != 200) throw new IOException("HTTP " + code);
-        try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] b = new byte[16384]; int k, total = 0;
-            while ((k = in.read(b)) > 0) { total += k; if (total > max) throw new IOException("too large"); out.write(b, 0, k); }
-            return out.toByteArray();
-        }
+        try {
+            int code = c.getResponseCode();
+            if (code != 200) throw new IOException("HTTP " + code);
+            try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                byte[] b = new byte[16384]; int k, total = 0;
+                while ((k = in.read(b)) > 0) { total += k; if (total > max) throw new IOException("too large"); out.write(b, 0, k); }
+                return out.toByteArray();
+            }
+        } finally { c.disconnect(); }
     }
 
     public static void check(Activity a, Callback cb) {
@@ -75,7 +78,7 @@ public final class Updater {
         return m;
     }
 
-    public static boolean busy() { return busy; }
+    public static boolean busy() { return busy.get(); }
 
     /** Progress states: "downloading" with a percent, then "verifying". */
     public interface Progress { void on(String state, int pct); }
@@ -83,30 +86,40 @@ public final class Updater {
     public static void download(Activity a, UpdateRules.Offer o, Callback cb) { download(a, o, null, cb); }
 
     public static void download(Activity a, UpdateRules.Offer o, Progress pr, Callback cb) {
-        if (busy) { cb.done(false, "busy", null); return; }
-        busy = true;
+        if (!busy.compareAndSet(false, true)) { cb.done(false, "busy", null); return; }
         new Thread(() -> {
             File dir = new File(a.getCacheDir(), "updates");
+            File part = null;
+            HttpURLConnection c = null;
             try {
-                if (dir.isDirectory()) for (File f : dir.listFiles()) f.delete();
-                dir.mkdirs();
+                if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Could not open update cache");
+                File[] cached = dir.listFiles();
+                if (cached != null) for (File f : cached) {
+                    long age = System.currentTimeMillis() - f.lastModified();
+                    if (f.getName().endsWith(".part") || (f.getName().endsWith(".apk") && age > 86_400_000L)) f.delete();
+                }
                 String name = UpdateRules.APK_PREFIX + o.version + ".apk";
                 String sums = new String(get(o.sumsUrl, 100_000), "UTF-8");
                 String want = UpdateRules.hashFor(sums, name);
                 if (want == null) throw new IOException("checksum list has no entry for " + name);
-                File apk = new File(dir, name), part = new File(dir, name + ".part");
-                HttpURLConnection c = (HttpURLConnection) new URL(o.apkUrl).openConnection();
+                // A unique path prevents a later download from deleting the file Android is still installing.
+                part = File.createTempFile("update-", ".part", dir);
+                File apk = new File(dir, part.getName().replace(".part", ".apk"));
+                c = (HttpURLConnection) new URL(o.apkUrl).openConnection();
                 c.setConnectTimeout(15000); c.setReadTimeout(60000);
                 c.setRequestProperty("User-Agent", "BplusAdvancedSurvey/" + BuildConfig.VERSION_NAME);
                 int code = c.getResponseCode();
                 if (code != 200) throw new IOException("HTTP " + code);
                 MessageDigest md = MessageDigest.getInstance("SHA-256");
                 final long total = c.getContentLength(); final Progress pr2 = pr;
+                if (total > MAX_APK_BYTES) throw new IOException("Update is too large");
                 try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(part)) {
                     byte[] b = new byte[32768]; int k; long got = 0; int lastPct = -1;
                     while ((k = in.read(b)) > 0) {
-                        md.update(b, 0, k); out.write(b, 0, k); got += k;
-                        if (pr2 != null && total > 0) { final int p = (int) (got * 100 / total); if (p != lastPct) { lastPct = p; a.runOnUiThread(() -> pr2.on("downloading", p)); } }
+                        got += k;
+                        if (got > MAX_APK_BYTES) throw new IOException("Update is too large");
+                        md.update(b, 0, k); out.write(b, 0, k);
+                        if (pr2 != null && total > 0) { final int p = (int) Math.min(100, got * 100 / total); if (p != lastPct) { lastPct = p; a.runOnUiThread(() -> pr2.on("downloading", p)); } }
                     }
                 }
                 if (pr2 != null) a.runOnUiThread(() -> pr2.on("verifying", 100));
@@ -114,11 +127,24 @@ public final class Updater {
                 for (byte x : md.digest()) hex.append(String.format("%02x", x));
                 if (!hex.toString().equals(want)) { part.delete(); throw new IOException("checksum mismatch"); }
                 if (!part.renameTo(apk)) throw new IOException("could not save the file");
-                a.runOnUiThread(() -> { busy = false; install(a, apk); cb.done(true, "downloaded", o); });
+                a.runOnUiThread(() -> finishDownload(a, () -> install(a, apk), o, cb));
             } catch (Exception e) {
-                a.runOnUiThread(() -> { busy = false; cb.done(false, reason(e), null); });
+                a.runOnUiThread(() -> { busy.set(false); cb.done(false, reason(e), null); });
+            } finally {
+                if (part != null) part.delete();
+                if (c != null) c.disconnect();
             }
         }).start();
+    }
+
+    static void finishDownload(Activity a, Runnable launch, UpdateRules.Offer offer, Callback cb) {
+        String error = null;
+        try {
+            if (a.isFinishing() || a.isDestroyed()) error = "Open the app again to install the update";
+            else launch.run();
+        } catch (RuntimeException ex) { error = reason(ex); }
+        finally { busy.set(false); }
+        cb.done(error == null, error == null ? "downloaded" : error, error == null ? offer : null);
     }
 
     /** Returns false (and opens the settings switch) when installs from this app are not allowed yet. */

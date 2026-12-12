@@ -96,7 +96,7 @@ public class CoreTest {
 
     private static String rel(String tag, boolean pre, String... assets) {
         StringBuilder a = new StringBuilder("[");
-        for (int i = 0; i < assets.length; i++) { if (i > 0) a.append(","); a.append("{\"name\":\"").append(assets[i]).append("\",\"browser_download_url\":\"https://github.com/x/").append(tag).append("/").append(assets[i]).append("\"}"); }
+        for (int i = 0; i < assets.length; i++) { if (i > 0) a.append(","); a.append("{\"name\":\"").append(assets[i]).append("\",\"browser_download_url\":\"https://github.com/Bplus-Software/Bplus-Advanced-Survey/releases/download/").append(tag).append("/").append(assets[i]).append("\"}"); }
         a.append("]");
         return "{\"tag_name\":\"" + tag + "\",\"prerelease\":" + pre + ",\"draft\":false,\"body\":\"n\",\"assets\":" + a + "}";
     }
@@ -181,5 +181,12 @@ public class CoreTest {
         // geographic DXF also parses
         Importer.Result g = Importer.parseDxf(Exporter.dxf(pts, ls, Crs.geo()));
         assertEquals(2, g.points.size()); assertEquals(b[1], g.points.get(1).e, 1e-8);
+    }
+    @Test public void updaterSkipsWrongAssetSourceAndKeepsValidOffer() {
+        String valid = rel("advanced-v1.0.2", true, "bplus-advanced-survey-1.0.2.apk", "SHA256SUMS-1.0.2.txt");
+        String wrong = rel("advanced-v1.0.9", true, "bplus-advanced-survey-1.0.9.apk", "SHA256SUMS-1.0.9.txt")
+            .replace("Bplus-Advanced-Survey/", "Different-Repository/");
+        assertEquals("1.0.2", UpdateRules.pick("[null," + wrong + "," + valid + "]", "1.0.0").version);
+        assertTrue(UpdateRules.compare("01.0000000000000000000000002", "1.1") > 0);
     }
 }

@@ -151,6 +151,12 @@ public final class Store {
             List<Proj> all = projects();
             if (all.isEmpty()) curId = createFile(defaultName(1), prefs.getString("crs", "UTM:38"));
             else curId = all.get(0).id;
+            if (curId == null) { // Filesystem unavailable at startup: keep a usable in-memory project and permit Save to retry.
+                curId = "p" + System.currentTimeMillis();
+                cur = new Proj(); cur.id = curId; cur.name = defaultName(1); cur.crs = prefs.getString("crs", "UTM:38");
+                dirty = true;
+                return;
+            }
             prefs.edit().putString("cur", curId).apply();
         }
         load();
@@ -181,15 +187,22 @@ public final class Store {
         return new String(b, StandardCharsets.UTF_8);
     }
     private static void write(File f, String text) throws IOException {
-        File tmp = new File(f.getPath() + ".tmp");
-        try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(text.getBytes(StandardCharsets.UTF_8)); }
-        if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f); }
+        File tmp = File.createTempFile(f.getName() + ".", ".tmp", f.getParentFile());
+        try {
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                out.write(text.getBytes(StandardCharsets.UTF_8));
+                out.getFD().sync();
+            }
+            // Same-directory rename replaces atomically on Android. Never delete the last saved copy.
+            if (!tmp.renameTo(f)) throw new IOException("Could not replace " + f.getName());
+        } finally { tmp.delete(); }
     }
 
     private String createFile(String name, String crs) {
         String id = "p" + System.currentTimeMillis();
         while (file(id).exists()) id += "x";
-        try { write(file(id), new JSONObject().put("name", name).put("crs", crs).put("modified", System.currentTimeMillis()).put("points", new JSONArray()).put("lines", new JSONArray()).toString()); } catch (Exception ignored) { }
+        try { write(file(id), new JSONObject().put("name", name).put("crs", crs).put("modified", System.currentTimeMillis()).put("points", new JSONArray()).put("lines", new JSONArray()).toString()); }
+        catch (Exception ex) { problem("save"); return null; }
         return id;
     }
 
@@ -215,16 +228,25 @@ public final class Store {
     /** Called with "bad" (a project file could not be read; a copy was kept) or "save" (writing failed). May be called from any thread. */
     public volatile java.util.function.Consumer<String> onProblem;
     public volatile boolean badProject;
+    private boolean unreadableOriginal;
+    private void backUpUnreadableOriginal() throws IOException {
+        File original = file(curId);
+        if (!original.exists()) return;
+        File recovery = File.createTempFile(original.getName() + ".bad-", ".bak", dir);
+        try { java.nio.file.Files.copy(original.toPath(), recovery.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING); }
+        catch (IOException ex) { recovery.delete(); throw ex; }
+    }
     private void problem(String kind) { java.util.function.Consumer<String> c = onProblem; if (c != null) try { c.accept(kind); } catch (RuntimeException ignored) { } }
 
     private void load() {
         cur = new Proj(); cur.id = curId; cur.name = curId; cur.crs = prefs.getString("crs", "UTM:38");
-        undo.clear(); redo.clear(); dirty = false;
+        undo.clear(); redo.clear(); dirty = false; unreadableOriginal = false;
         try { JSONObject o = new JSONObject(read(file(curId))); cur.name = o.optString("name", curId); cur.crs = o.optString("crs", cur.crs); cur.modified = o.optLong("modified"); apply(o); }
         catch (Exception ex) {
             File bad = file(curId);
             if (bad.exists()) {   // unreadable file: keep a copy so the next save cannot destroy it
-                try { File keep = new File(bad.getPath() + ".bad-" + System.currentTimeMillis()); java.nio.file.Files.copy(bad.toPath(), keep.toPath()); } catch (Exception ignored) { }
+                unreadableOriginal = true;
+                try { backUpUnreadableOriginal(); unreadableOriginal = false; } catch (IOException ignored) { }
                 badProject = true; problem("bad");
             }
             apply(new JSONObject());
@@ -373,8 +395,17 @@ public final class Store {
     }
 
     /** Writes the project for good and clears the unsaved-edits draft. */
-    public synchronized void save() {
-        try { cur.modified = System.currentTimeMillis(); write(file(curId), toJson().toString()); draft(curId).delete(); dirty = false; } catch (Exception ex) { problem("save"); }
+    public synchronized boolean save() {
+        try {
+            if (unreadableOriginal) { backUpUnreadableOriginal(); unreadableOriginal = false; }
+            cur.modified = System.currentTimeMillis();
+            write(file(curId), toJson().toString());
+            File pending = draft(curId);
+            if (pending.exists() && !pending.delete()) throw new IOException("Could not remove saved draft");
+            prefs.edit().putString("cur", curId).apply();
+            dirty = false;
+            return true;
+        } catch (Exception ex) { problem("save"); return false; }
     }
 
     /** Records an edit: it is kept in a draft file (survives a crash) until save() or discard(). */
@@ -387,7 +418,11 @@ public final class Store {
     public void saveView() { if (dirty) edited(); else save(); }
 
     /** Drops the unsaved edits and reloads the last saved state. */
-    public synchronized void discard() { draft(curId).delete(); load(); }
+    public synchronized boolean discard() {
+        File pending = draft(curId);
+        if (pending.exists() && !pending.delete()) { problem("save"); return false; }
+        load(); return true;
+    }
 
     // undo / redo of edits
     public synchronized void pushUndo() {
@@ -408,12 +443,14 @@ public final class Store {
     }
 
     // projects
-    public void switchTo(String id) {
-        if (!file(id).exists()) return;
-        save(); curId = id; prefs.edit().putString("cur", id).apply(); load();
+    public boolean switchTo(String id) {
+        if (!file(id).isFile() || (dirty && !save())) return false;
+        curId = id; prefs.edit().putString("cur", id).apply(); load(); return true;
     }
     public String create(String name, String crs) {
-        save(); String id = createFile(name.trim().isEmpty() ? defaultName(projects().size() + 1) : name.trim(), crs);
+        if (dirty && !save()) return null;
+        String id = createFile(name.trim().isEmpty() ? defaultName(projects().size() + 1) : name.trim(), crs);
+        if (id == null) return null;
         curId = id; prefs.edit().putString("cur", id).apply(); load(); return id;
     }
     public void rename(String id, String name) {
@@ -422,17 +459,27 @@ public final class Store {
         try { JSONObject o = new JSONObject(read(file(id))); o.put("name", name.trim()); write(file(id), o.toString()); } catch (Exception ex) { problem("save"); }
     }
     public String duplicate(String id, String name) {
-        if (id.equals(curId)) save();
+        if (id.equals(curId) && dirty && !save()) return null;
         String nid = "p" + System.currentTimeMillis(); while (file(nid).exists()) nid += "x";
-        try { JSONObject o = new JSONObject(read(file(id))); o.put("name", name).put("modified", System.currentTimeMillis()); write(file(nid), o.toString()); return nid; } catch (Exception e) { return null; }
+        try { JSONObject o = new JSONObject(read(file(id))); o.put("name", name).put("modified", System.currentTimeMillis()); write(file(nid), o.toString()); return nid; } catch (Exception e) { problem("save"); return null; }
     }
     /** Deletes a project. If it was the open one, opens another, or a fresh empty one when none is left. */
-    public void delete(String id) {
-        file(id).delete(); draft(id).delete();
-        if (!id.equals(curId)) return;
-        List<Proj> all = projects();
-        curId = all.isEmpty() ? createFile(defaultName(1), prefs.getString("crs", "UTM:38")) : all.get(0).id;
-        prefs.edit().putString("cur", curId).apply(); load();
+    public boolean delete(String id) {
+        File saved = file(id);
+        if (!saved.isFile()) return false;
+        String next = null;
+        if (id.equals(curId)) {
+            for (Proj p : projects()) if (!p.id.equals(id)) { next = p.id; break; }
+            // Do not remove the only project unless we can open a replacement.
+            if (next == null) {
+                next = createFile(defaultName(1), prefs.getString("crs", "UTM:38"));
+                if (next == null) return false;
+            }
+        }
+        if (!saved.delete()) { problem("save"); return false; }
+        draft(id).delete();
+        if (next != null) { curId = next; prefs.edit().putString("cur", curId).apply(); load(); }
+        return true;
     }
     public void setCrs(String key) { cur.crs = key; prefs.edit().putString("crs", key).apply(); save(); }
 

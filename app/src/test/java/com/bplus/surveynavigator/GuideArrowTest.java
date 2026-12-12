@@ -117,7 +117,9 @@ public class GuideArrowTest {
         int cx = Math.round(pu.x + ux * off), cy = Math.round(pu.y + uy * off);
         assertTrue("ring on screen: " + cx + "," + cy, cx > 0 && cx < 1080 && cy > 0 && cy < 2280);
 
-        FileOutputStream o = new FileOutputStream("/home/sandbox/sn/render-guide-map.png");
+        java.io.File dir = new java.io.File(System.getProperty("shots", System.getProperty("java.io.tmpdir")));
+        dir.mkdirs();
+        FileOutputStream o = new FileOutputStream(new java.io.File(dir, "render-guide-map.png"));
         shot.compress(Bitmap.CompressFormat.PNG, 90, o); o.close();
         // blue pixels on the ring circumference and along the arrow shaft
         int ringHits = 0;

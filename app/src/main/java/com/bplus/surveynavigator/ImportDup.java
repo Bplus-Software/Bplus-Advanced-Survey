@@ -9,7 +9,15 @@ import java.util.Set;
 public final class ImportDup {
     private ImportDup() {}
 
-    public static boolean isNum(String s) { return s != null && s.matches("\\d+"); }
+    public static boolean isNum(String s) {
+        if (s == null || !s.matches("\\d+")) return false;
+        try { Integer.parseInt(s); return true; }
+        catch (NumberFormatException ex) { return false; } // preserve long survey IDs as names
+    }
+
+    public static boolean validRange(int start, int count) {
+        return start > 0 && count >= 0 && (long)start + count - 1 <= Integer.MAX_VALUE;
+    }
 
     public static Set<Integer> numSet(Iterable<String> names) {
         Set<Integer> out = new HashSet<>();
@@ -38,13 +46,17 @@ public final class ImportDup {
     }
     /** Would renumbering [start, start+count) hit any existing number? */
     public static boolean rangeCollides(int start, int count, Set<Integer> existing) {
-        for (int i = start; i < start + count; i++) if (existing.contains(i)) return true;
+        if (!validRange(start, count)) return true;
+        for (int offset = 0; offset < count; offset++) if (existing.contains(start + offset)) return true;
         return false;
     }
     /** Renumbers every imported numeric point in file order, start, start+1... Returns how many. Non-numeric names untouched. */
     public static int renumber(List<Importer.Pt> pts, int start) {
+        int count = 0;
+        for (Importer.Pt p : pts) if (isNum(p.name)) count++;
+        if (!validRange(start, count)) throw new IllegalArgumentException("Invalid renumbering range");
         int n = 0;
-        for (Importer.Pt p : pts) if (isNum(p.name)) { p.name = String.valueOf(start++); n++; }
+        for (Importer.Pt p : pts) if (isNum(p.name)) { p.name = String.valueOf(start + n); n++; }
         return n;
     }
 }

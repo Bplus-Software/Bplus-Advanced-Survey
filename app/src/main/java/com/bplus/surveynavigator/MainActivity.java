@@ -48,7 +48,7 @@ import java.util.*;
 public class MainActivity extends Activity implements LocationListener, SensorEventListener {
     private static final int REQ_LOC = 11, REQ_IMPORT = 12, REQ_SAVE = 13, REQ_CONV_FILE = 14, REQ_GEOID_FILE = 15;
     private byte[] pendingBytes;
-    private String pendingExport, pendingMime, pendingSrcUri, pendingSrcName;
+    private String pendingExport, pendingMime;
     Store store; Ui ui;
     private FrameLayout content; private final View[] panels = new View[4]; private View guidePanel; private int tab = 0;
     private LinearLayout nav;
@@ -84,6 +84,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         setTaskDescription(new android.app.ActivityManager.TaskDescription("B+ Advanced Survey"));
         store = new Store(this); ui = new Ui(this, store);
         store.onProblem = k -> runOnUiThread(() -> problemNotice(k));
+        if (store.dirty && store.projects().isEmpty()) new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> problemNotice("save"), 900);
         if (store.badProject) { store.badProject = false; new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> problemNotice("bad"), 900); }
         Configuration.getInstance().setUserAgentValue(getPackageName() + "/" + BuildConfig.VERSION_NAME);
         File base = new File(getFilesDir(), "osm"); base.mkdirs();
@@ -131,7 +132,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         cad.choice(ui.t("Save changes?", "حفظ التعديلات؟"),
                 ui.t("You have changes in the project \u201c", "عندك تعديلات في المشروع \u00ab") + store.projectName() + ui.t("\u201d. If you save, they stay in the project every time you open it.", "\u00bb. لو حفظت تبقى في المشروع كل ما تفتحه."),
                 new String[]{ui.t("Save", "حفظ"), ui.t("Don't save", "عدم الحفظ"), ui.t("Back to map", "رجوع للخريطة")}, new int[]{0, 1, 2},
-                new Runnable[]{() -> { store.save(); updateChips(); next.run(); }, () -> { store.discard(); cad.clearSel(); afterEdit(); next.run(); }, null}, false);
+                new Runnable[]{() -> { if (store.save()) { updateChips(); next.run(); } }, () -> { if (store.discard()) { cad.clearSel(); afterEdit(); next.run(); } }, null}, false);
     }
 
     void afterEdit() { refreshAll(); updateChips(); if (cad != null) cad.updateUndo(); }
@@ -715,7 +716,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             TextView label = (TextView) seg.getChildAt(i);
             label.setPadding(ui.dp(4), ui.dp(7), ui.dp(4), ui.dp(7));
             label.setMaxLines(2); label.setHorizontallyScrolling(false);
-            seg.getChildAt(i).setLayoutParams(new LinearLayout.LayoutParams(0, -2, i == 0 ? 1.3f : 1f));
+            float weight = ui.ar ? (i == 0 ? 1.3f : 1f) : (i == 0 ? 1.28f : i == 2 ? 1.22f : 1f);
+            label.setLayoutParams(new LinearLayout.LayoutParams(0, -2, weight));
         }
         seg.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout ib = new FrameLayout(this); ib.setTag("attrSeg");   // (i) merged INTO the map-types strip: last segment, credit card only, never a style (Basem, Dec 10: ادمجها مع الاختيارات)
@@ -1750,7 +1752,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             FrameLayout more = new FrameLayout(this); more.addView(icon("more", 22, ui.sub), new FrameLayout.LayoutParams(ui.dp(22), ui.dp(22), Gravity.CENTER));
             more.setOnClickListener(v -> { h[0].dismiss(); projectMenu(p); });
             r.addView(more, new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)));
-            r.setOnClickListener(v -> { h[0].dismiss(); if (!on) leaveGuard(() -> { store.switchTo(p.id); afterProjectChange(); }); });
+            r.setOnClickListener(v -> { h[0].dismiss(); if (!on) leaveGuard(() -> { if (store.switchTo(p.id)) afterProjectChange(); }); });
             b.addView(r); b.addView(ui.divider());
         }
         Button nb = ui.button(ui.t("New project", "مشروع جديد"), true); nb.setOnClickListener(v -> { h[0].dismiss(); newProjectSheet("", store.crsKey()); });
@@ -1772,14 +1774,14 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     private void projectAction(String a, Store.Proj p) {
-        if (a.equals("o")) { if (!p.id.equals(store.currentId())) leaveGuard(() -> { store.switchTo(p.id); afterProjectChange(); }); }
+        if (a.equals("o")) { if (!p.id.equals(store.currentId())) leaveGuard(() -> { if (store.switchTo(p.id)) afterProjectChange(); }); }
         else if (a.equals("r")) {
             EditText n = edit(ui.t("Project name", "اسم المشروع"), false); n.setText(p.name); LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0); box.addView(n);
             ui.dlg(this).setTitle(ui.t("Rename", "إعادة تسمية")).setView(box).setPositiveButton(ui.t("OK", "حسنًا"), (d, w) -> { store.rename(p.id, n.getText().toString()); updateChips(); }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
-        } else if (a.equals("d")) { Runnable dup = () -> { store.duplicate(p.id, p.name + (ui.ar ? " (نسخة)" : " (copy)")); Toast.makeText(this, ui.t("Duplicated", "تم النسخ"), Toast.LENGTH_SHORT).show(); }; if (p.id.equals(store.currentId())) leaveGuard(dup); else dup.run(); }
-        else if (a.equals("e")) { if (!p.id.equals(store.currentId())) leaveGuard(() -> { store.switchTo(p.id); afterProjectChange(); exportFlow(); }); else exportFlow(); }
+        } else if (a.equals("d")) { Runnable dup = () -> { if (store.duplicate(p.id, p.name + (ui.ar ? " (نسخة)" : " (copy)")) != null) Toast.makeText(this, ui.t("Duplicated", "تم النسخ"), Toast.LENGTH_SHORT).show(); }; if (p.id.equals(store.currentId())) leaveGuard(dup); else dup.run(); }
+        else if (a.equals("e")) { if (!p.id.equals(store.currentId())) leaveGuard(() -> { if (store.switchTo(p.id)) { afterProjectChange(); exportFlow(); } }); else exportFlow(); }
         else if (a.equals("x")) ui.dlg(this).setTitle(p.name).setView(ui.msg(ui.t("Delete this project and all its points? This cannot be undone.", "حذف هذا المشروع وكل نقاطه؟ لا يمكن التراجع.")))
-                .setPositiveButton(ui.t("Delete", "حذف"), (d, w) -> { boolean was = p.id.equals(store.currentId()); store.delete(p.id); if (was) afterProjectChange(); })
+                .setPositiveButton(ui.t("Delete", "حذف"), (d, w) -> { boolean was = p.id.equals(store.currentId()); if (store.delete(p.id) && was) afterProjectChange(); })
                 .setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
     }
 
@@ -1795,8 +1797,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         b.addView(row, ui.lp(-1, -2, 0, 4, 0, 0));
         LinearLayout btns = ui.hbox();
         Button c1 = ui.button(ui.t("Create and import file", "إنشاء واستيراد ملف"), false), c2 = ui.button(ui.t("Create", "إنشاء"), true);
-        c1.setOnClickListener(v -> { h[0].dismiss(); leaveGuard(() -> { store.create(n.getText().toString(), crs[0]); afterProjectChange(); pickFile(); }); });
-        c2.setOnClickListener(v -> { h[0].dismiss(); leaveGuard(() -> { store.create(n.getText().toString(), crs[0]); afterProjectChange(); }); });
+        c1.setOnClickListener(v -> { h[0].dismiss(); leaveGuard(() -> { if (store.create(n.getText().toString(), crs[0]) != null) { afterProjectChange(); pickFile(); } }); });
+        c2.setOnClickListener(v -> { h[0].dismiss(); leaveGuard(() -> { if (store.create(n.getText().toString(), crs[0]) != null) afterProjectChange(); }); });
         btns.addView(c1, ui.lp(0, -2, 5, 0, 5, 0)); btns.addView(c2, ui.lp(0, -2, 5, 0, 5, 0));
         ((LinearLayout.LayoutParams) c1.getLayoutParams()).weight = 1; ((LinearLayout.LayoutParams) c2.getLayoutParams()).weight = 1;
         b.addView(btns, ui.lp(-1, -2, 0, 16, 0, 0));
@@ -2421,17 +2423,25 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     private void doReplace() {
-        try (OutputStream o = getContentResolver().openOutputStream(Uri.parse(store.srcUri), "wt")) {
-            o.write(pendingExport.getBytes("UTF-8")); Toast.makeText(this, ui.t("Original file replaced", "تم استبدال الملف الأصلي"), Toast.LENGTH_LONG).show(); pendingExport = null;
+        try {
+            writeExport(Uri.parse(store.srcUri), pendingExport.getBytes("UTF-8"));
+            Toast.makeText(this, ui.t("Original file replaced", "تم استبدال الملف الأصلي"), Toast.LENGTH_LONG).show(); pendingExport = null;
         } catch (Exception ex) {
-            cad.choice(ui.t("Could not replace", "تعذر الاستبدال"), ui.t("The system did not allow writing to the original file. Save a new file instead?", "النظام لم يسمح بالكتابة على الملف الأصلي. تحفظ ملف جديد بدلًا منه؟"),
+            cad.choice(ui.t("Could not replace", "تعذر الاستبدال"), ui.t("Writing the original did not finish. The file provider may have made a partial change. Save a new copy instead?", "الكتابة على الملف الأصلي ما اكتملتش، وممكن يكون اتغير جزئيًا. تحفظ نسخة جديدة بدلًا منه؟"),
                     new String[]{ui.t("Cancel", "إلغاء"), ui.t("Save as new", "حفظ كجديد")}, new int[]{1, 0}, new Runnable[]{null, this::newFileDialog}, true);
         }
     }
 
-    private void finishSave(Uri u) {
+    private void writeExport(Uri u, byte[] bytes) throws IOException {
         try (OutputStream o = getContentResolver().openOutputStream(u, "wt")) {
-            o.write(pendingBytes != null ? pendingBytes : pendingExport.getBytes("UTF-8"));
+            if (o == null) throw new IOException(ui.t("Could not open the destination", "تعذر فتح مكان الحفظ"));
+            o.write(bytes);
+        }
+    }
+
+    private void finishSave(Uri u) {
+        try {
+            writeExport(u, pendingBytes != null ? pendingBytes : pendingExport.getBytes("UTF-8"));
             Toast.makeText(this, ui.t("Saved", "تم الحفظ"), Toast.LENGTH_LONG).show();
         } catch (Exception ex) {
             Toast.makeText(this, ui.t("Could not save: ", "تعذر الحفظ: ") + ex.getMessage(), Toast.LENGTH_LONG).show();
@@ -2453,13 +2463,14 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (req == REQ_GEOID_FILE && res == RESULT_OK && data != null && data.getData() != null) { importGeoid(data.getData()); return; }
         if (req != REQ_IMPORT || res != RESULT_OK || data == null || data.getData() == null) return;
         final Uri u = data.getData();
-        pendingSrcUri = null;
-        try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION); pendingSrcUri = u.toString(); }
-        catch (Exception e1) { try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); pendingSrcUri = u.toString(); } catch (Exception e2) { } }
+        String sourceUri = "";
+        try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION); sourceUri = u.toString(); }
+        catch (Exception e1) { try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); sourceUri = u.toString(); } catch (Exception e2) { } }
+        final String originalUri = sourceUri;
         new Thread(() -> {
             try {
                 String name = "file";
-                try (Cursor c = getContentResolver().query(u, null, null, null, null)) { if (c != null && c.moveToFirst()) { int ix = c.getColumnIndex(OpenableColumns.DISPLAY_NAME); if (ix >= 0) name = c.getString(ix); } }
+                try (Cursor c = getContentResolver().query(u, null, null, null, null)) { if (c != null && c.moveToFirst()) { int ix = c.getColumnIndex(OpenableColumns.DISPLAY_NAME); if (ix >= 0 && c.getString(ix) != null) name = c.getString(ix); } }
                 ByteArrayOutputStream bo = new ByteArrayOutputStream();
                 try (InputStream in = getContentResolver().openInputStream(u)) {
                     byte[] b = new byte[32768]; int k, tot = 0;
@@ -2483,7 +2494,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 else if (lower.endsWith(".sdr") || Importer.looksLikeSdr(text)) r = Importer.parseSdr(text);
                 else { final String tt = text; final String nn = name; runOnUiThread(() -> pointsDialog(tt, nn)); return; }
                 if (PointsImport.nothingToImport(r)) throw new IOException(ui.t("Nothing to import in this file", "لا يوجد ما يُستورد في الملف"));
-                final Importer.Result rr = r; final String nm = name; pendingSrcName = lower.endsWith(".dxf") ? name : null;
+                final Importer.Result rr = r; final String nm = name;
+                if (lower.endsWith(".dxf")) rr.originalUri = originalUri;
                 final String kbb = (bytes.length / 1024 + 1) + ui.t(" KB", " ك.ب"); final boolean isDxf = lower.endsWith(".dxf");
                 runOnUiThread(() -> { if (isDxf) cadSheet(rr, nm, kbb, false); else chooseLayers(rr, nm); });
             } catch (Exception ex) {
@@ -2584,7 +2596,6 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private void openedFromOutside(byte[] bytes, String name) {
         if (bytes.length > 15_000_000) toast(ui.t("Large file (" + bytes.length / 1_000_000 + " MB). Reading may be slow, and on a small phone it may fail. Keep the app open.", "ملف كبير (" + bytes.length / 1_000_000 + " ميجا). القراءة قد تكون بطيئة وقد تفشل على الهواتف الصغيرة. ابقَ في التطبيق."));
         String lower = name.toLowerCase(Locale.ROOT);
-        pendingSrcUri = null; pendingSrcName = null;   // never "replace original" for files opened from outside
         String kb = (bytes.length / 1024 + 1) + ui.t(" KB", " ك.ب");
         if (Importer.looksLikeDwg(bytes) || lower.endsWith(".dwg")) { dwgChooser(bytes, name, kb); return; }
         if (Importer.looksBinaryDxf(bytes)) { ui.dlg(this).setView(ui.msg(ui.t("Binary DXF is not supported. Save as ASCII DXF.", "DXF الثنائي غير مدعوم. احفظه بصيغة ASCII."))).setPositiveButton(ui.t("OK", "حسنًا"), null).show(); return; }
@@ -2631,7 +2642,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private long lastSaveWarn;
     private void problemNotice(String k) {
         if (isFinishing()) return;
-        if ("bad".equals(k)) ui.dlg(this).setTitle(ui.t("A project file could not be read", "تعذرت قراءة ملف مشروع")).setView(ui.msg(ui.t("The project shows empty. A copy of the damaged file was kept in the app folder (name ends with .bad-) so nothing is lost by saving.", "المشروع يظهر فارغًا. تم الاحتفاظ بنسخة من الملف التالف في مجلد التطبيق (ينتهي اسمها بـ .bad-) فلن يضيع شيء عند الحفظ."))).setPositiveButton(ui.t("OK", "حسنًا"), null).show();
+        if ("bad".equals(k)) ui.dlg(this).setTitle(ui.t("A project file could not be read", "تعذرت قراءة ملف مشروع")).setView(ui.msg(ui.t("The file's saved contents could not be read. The app keeps the original until it can make a recovery copy. If a draft is available, it can still open.", "تعذرت قراءة محتوى الملف المحفوظ. يحتفظ التطبيق بالأصل لحد ما يقدر يعمل نسخة استرداد. لو فيه مسودة، ممكن تفتح."))).setPositiveButton(ui.t("OK", "حسنًا"), null).show();
         else if (System.currentTimeMillis() - lastSaveWarn > 20000) { lastSaveWarn = System.currentTimeMillis(); toast(ui.t("Could not save your changes. Check the free storage space on the phone.", "تعذر حفظ تعديلاتك. تحقق من المساحة الفارغة في الهاتف.")); }
     }
 
@@ -2728,7 +2739,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         }
         Button next = ui.button(ui.t("Next", "التالي"), true);
         upd[0] = () -> { int n = 0; for (boolean x : on) if (x) n++; next.setEnabled(n > 0); next.setAlpha(n > 0 ? 1f : 0.4f); };
-        next.setOnClickListener(v -> { h[0].dismiss(); Set<String> sel = new HashSet<>(); for (int i = 0; i < keys.length; i++) if (on[i]) sel.add(keys[i]); chooseCrsFor(r, name, sel); });
+        next.setOnClickListener(v -> { h[0].dismiss(); Set<String> sel = new HashSet<>(); for (int i = 0; i < keys.length; i++) if (on[i]) sel.add(keys[i]); chooseCrsFor(r, name, sel.size() == keys.length ? null : sel); });
         LinearLayout wrap = ui.vbox(); wrap.addView(body); wrap.addView(next, ui.lp(-1, -2, 0, 6, 0, 0));
         TextView cancel = textButton(ui.t("Cancel", "إلغاء"), v -> h[0].dismiss()); wrap.addView(cancel);
         h[0] = sheet(ui.t("Layers to import", "الطبقات المراد استيرادها"), name, wrap, null, null);
@@ -2780,20 +2791,25 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     private void finishImportChecked(Importer.Result r, String name, Set<String> layers, Crs crs) {
         Set<Integer> ex = ImportDup.existingNums(store.points);
-        int coll = ImportDup.collisionCount(r, ex);
+        Importer.Result selectedPoints = new Importer.Result();
+        for (Importer.Pt p : r.points) if (layers == null || layers.contains(p.layer)) selectedPoints.points.add(p);
+        int coll = ImportDup.collisionCount(selectedPoints, ex);
         if (coll == 0) { finishImport(r, name, layers, crs, false, 0, 0, 0); return; }
-        int total = ImportDup.numericCount(r);
-        int next = ImportDup.maxNum(store.points) + 1;
-        final int[] choice = {0};
+        int total = ImportDup.numericCount(selectedPoints);
+        int max = ImportDup.maxNum(store.points);
+        int next = max == Integer.MAX_VALUE ? -1 : max + 1;
+        boolean canContinue = ImportDup.validRange(next, total);
+        final int[] choice = {canContinue ? 0 : 1};
         LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(ui.dp(24), ui.dp(8), ui.dp(24), 0);
         box.addView(ui.label(String.format(Locale.US, ui.t("The file has %d points whose numbers already exist in this project.", "الملف يحتوي على %d نقطة بأرقام موجودة مسبقًا في هذا المشروع."), coll), 14, ui.sub, false), ui.lp(-1, -2, 0, 4, 0, 12));
         android.widget.RadioGroup rg = new android.widget.RadioGroup(this); rg.setOrientation(android.widget.RadioGroup.VERTICAL);
         android.widget.RadioButton r1 = dupRadio(ui.t("Continue numbering from " + next, "متابعة الترقيم من " + next), ui.t("Imported points get new numbers after the last used number.", "النقاط المستوردة تأخذ أرقامًا جديدة بعد آخر رقم مستخدم."), ui.text, ui.sub);
         android.widget.RadioButton r2 = dupRadio(ui.t("Start from a number I choose", "البدء من رقم أحدده"), ui.t("Type the number the imported points start from.", "اكتب الرقم الذي يبدأ عنده ترقيم النقاط المستوردة."), ui.text, ui.sub);
         android.widget.RadioButton r3 = dupRadio(ui.t("Replace the existing points", "استبدال النقاط الموجودة"), ui.t("Existing points with the same number are deleted and replaced by the imported ones. This cannot be undone after the project is closed.", "تحذف النقاط الحالية التي تحمل الرقم نفسه وتحل محلها المستوردة. لا يمكن التراجع بعد إغلاق المشروع."), 0xFFC83C3C, 0xFFC83C3C);
-        rg.addView(r1); rg.addView(r2); rg.addView(r3); r1.setChecked(true);
+        rg.addView(r1); rg.addView(r2); rg.addView(r3);
+        if (canContinue) r1.setChecked(true); else { r1.setVisibility(View.GONE); r2.setChecked(true); }
         android.widget.EditText from = new android.widget.EditText(this);
-        from.setInputType(android.text.InputType.TYPE_CLASS_NUMBER); from.setHint("200"); from.setVisibility(View.GONE);
+        from.setInputType(android.text.InputType.TYPE_CLASS_NUMBER); from.setHint("200"); from.setVisibility(canContinue ? View.GONE : View.VISIBLE);
         from.setBackground(ui.round(ui.card, 12)); from.setPadding(ui.dp(14), ui.dp(8), ui.dp(14), ui.dp(8)); from.setTextColor(ui.text); from.setHintTextColor(ui.sub);
         TextView err = ui.label("", 13, 0xFFC83C3C, false); err.setVisibility(View.GONE);
         rg.setOnCheckedChangeListener((g, id) -> { choice[0] = id == r2.getId() ? 1 : id == r3.getId() ? 2 : 0; from.setVisibility(choice[0] == 1 ? View.VISIBLE : View.GONE); err.setVisibility(View.GONE); });
@@ -2813,7 +2829,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 if (start < 1) { err.setText(ui.t("Enter a whole number above zero.", "أدخل رقمًا صحيحًا أكبر من صفر.")); err.setVisibility(View.VISIBLE); return; }
                 if (ImportDup.rangeCollides(start, total, ex)) { err.setText(ui.t("This range still overlaps existing numbers; choose another start.", "ما زال هذا النطاق يتداخل مع أرقام موجودة؛ اختر رقمًا آخر.")); err.setVisibility(View.VISIBLE); return; }
             }
-            int n = ImportDup.renumber(r.points, start);
+            int n = ImportDup.renumber(selectedPoints.points, start);
             finishImport(r, name, layers, crs, false, start, n, 0); dlg.dismiss();
         });
     }
@@ -2865,23 +2881,29 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private void finishImport(Importer.Result r, String name, Set<String> layers, Crs crs, boolean replace, int renumStart, int renumCount, int replaced0) {
         int np = 0, nl = 0, bad = 0, nt = 0, replaced = 0;
         store.pushUndo();
-        if (replace) { Set<Integer> nums = new HashSet<>(); for (Importer.Pt p : r.points) if (ImportDup.isNum(p.name)) nums.add(Integer.parseInt(p.name));
-            for (int i = store.points.size() - 1; i >= 0; i--) if (ImportDup.isNum(store.points.get(i).name) && nums.contains(Integer.parseInt(store.points.get(i).name))) { store.points.remove(i); replaced++; }
-            if (replaced > 0) selected = -1; }
-        if (pendingSrcName != null && pendingSrcUri != null) { store.srcUri = pendingSrcUri; store.srcName = pendingSrcName; }
         for (Importer.Txt x : r.texts) {
             if (layers != null && !layers.contains(x.layer)) continue;
             Store.SText t = new Store.SText(); t.crs = crs.key; t.e = x.e; t.n = x.n; t.h = x.h; t.text = x.text; t.layer = x.layer == null || x.layer.isEmpty() ? "TEXT" : x.layer; t.color = x.color; t.colorRgb = x.colorRgb;
             double[] ll = t.latLon(); if (Double.isNaN(ll[0]) || Math.abs(ll[0]) > 90) { bad++; continue; }
             store.texts.add(t); nt++;
         }
+        List<Store.SPoint> validPoints = new ArrayList<>();
         for (Importer.Pt p : r.points) {
             if (layers != null && !layers.contains(p.layer)) continue;
             Store.SPoint s = new Store.SPoint(); s.name = p.name; s.e = p.e; s.n = p.n; s.z = p.z; s.hasZ = p.hz; s.crs = crs.key; s.layer = p.layer == null || p.layer.equals("0") ? "" : p.layer; s.code = p.code == null ? "" : p.code; s.zs = "file";
             double[] ll = s.latLon();
-            if (Double.isNaN(ll[0]) || Double.isNaN(ll[1]) || Math.abs(ll[0]) > 90) { bad++; continue; }
-            store.points.add(s); np++;
+            if (!Double.isFinite(ll[0]) || !Double.isFinite(ll[1]) || Math.abs(ll[0]) > 90 || Math.abs(ll[1]) > 180) { bad++; continue; }
+            validPoints.add(s);
         }
+        if (replace) {
+            Set<Integer> nums = ImportDup.existingNums(validPoints);
+            for (int i = store.points.size() - 1; i >= 0; i--) {
+                String pointName = store.points.get(i).name;
+                if (ImportDup.isNum(pointName) && nums.contains(Integer.parseInt(pointName))) { store.points.remove(i); replaced++; }
+            }
+            if (replaced > 0) selected = -1;
+        }
+        store.points.addAll(validPoints); np = validPoints.size();
         if (!r.layouts.isEmpty()) {
             store.layouts.clear();
             for (Importer.Layout lo : r.layouts) { Store.SLayout sl = new Store.SLayout(); sl.name = lo.name; sl.paperW = lo.paperW; sl.paperH = lo.paperH; sl.paperName = lo.paperName == null ? "" : lo.paperName; store.layouts.add(sl); }
@@ -2915,11 +2937,16 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         }
         for (Importer.Line l : r.lines) {
             if (layers != null && !layers.contains(l.layer)) continue;
+            if (l.pts.isEmpty()) { bad++; continue; }
             Store.SLine s = new Store.SLine(); s.crs = crs.key; s.layer = l.layer; s.closed = l.closed; s.pts = l.pts; s.color = l.color; s.colorRgb = l.colorRgb; s.kind = l.kind == null ? "" : l.kind; s.param = l.param; s.ltype = l.ltype == null ? "" : l.ltype; s.weight = l.weight;
             copyHatch(l, s, 0, 0);
             double[] ll = crs.toLatLon(l.pts.get(0)[0], l.pts.get(0)[1]);
             if (Double.isNaN(ll[0]) || Math.abs(ll[0]) > 90) { bad++; continue; }
             store.lines.add(s); nl++;
+        }
+        if (layers == null && !r.originalUri.isEmpty() && np + nl + nt + r.inserts.size() > 0) {
+            store.srcUri = r.originalUri;
+            store.srcName = name;
         }
         store.edited(); fitted = false; afterEdit();
         ui.dlg(this).setTitle(ui.t("Import complete", "تم الاستيراد"))

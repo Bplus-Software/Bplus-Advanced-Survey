@@ -98,4 +98,28 @@ public class StoreTest {
         r.create("A", "UTM:38"); Store.SPoint q = new Store.SPoint(); q.name = "Q"; q.crs = "UTM:38"; r.points.add(q); r.save();
         String a = r.currentId(); r.create("B", "UTM:38"); assertEquals(0, r.points.size()); r.switchTo(a); assertEquals(1, r.points.size());
     }
+    @Test public void failedReplacementKeepsDraftAndBlocksLeavingProject() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        Store s = new Store(c);
+        String first = s.currentId(), second = s.create("Second", "UTM:38");
+        assertTrue(s.switchTo(first));
+        Store.SPoint p = new Store.SPoint(); p.name = "Unsaved"; p.crs = "UTM:38";
+        s.points.add(p); s.edited();
+        File dir = new File(c.getFilesDir(), "projects");
+        File saved = new File(dir, first + ".json"), backup = new File(dir, first + ".held");
+        assertTrue(saved.renameTo(backup));
+        assertTrue(saved.mkdir()); // local fault: the OS cannot replace a directory with a file
+        byte[] original = java.nio.file.Files.readAllBytes(backup.toPath());
+        java.util.List<String> notices = new java.util.ArrayList<>(); s.onProblem = notices::add;
+        assertFalse(s.save()); assertTrue(s.dirty);
+        assertTrue(saved.isDirectory());
+        assertArrayEquals(original, java.nio.file.Files.readAllBytes(backup.toPath()));
+        assertTrue(new File(dir, first + ".draft").isFile());
+        assertFalse(s.switchTo(second)); assertNull(s.create("Third", "UTM:38")); assertNull(s.duplicate(first, "Copy"));
+        assertEquals(first, s.currentId()); assertEquals("Unsaved", s.points.get(0).name);
+        assertEquals(4, notices.size());
+        assertTrue(saved.delete()); assertTrue(backup.renameTo(saved));
+        assertTrue(s.save()); assertFalse(s.dirty);
+        assertEquals("Unsaved", new Store(c).points.get(0).name);
+    }
 }

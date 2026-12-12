@@ -59,7 +59,9 @@ public class GuideNoFixTest {
         View v = a.getWindow().getDecorView();
         int w = v.getWidth(), h = v.getHeight(); assertTrue(w > 0 && h > 0);
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); v.draw(new Canvas(b));
-        FileOutputStream o = new FileOutputStream(path); b.compress(Bitmap.CompressFormat.PNG, 90, o); o.close();
+        File dst = new File(System.getProperty("shots", System.getProperty("java.io.tmpdir")), path);
+        dst.getParentFile().mkdirs();
+        try (FileOutputStream out = new FileOutputStream(dst)) { b.compress(Bitmap.CompressFormat.PNG, 90, out); }
     }
 
     @Test public void compassWithoutFixShowsRingOnlyThenArrowOnFirstFix() throws Exception {
@@ -71,7 +73,7 @@ public class GuideNoFixTest {
         assertTrue(tv(a, "stakeNE").getText().toString().contains("E:"));
         assertEquals("GPS: waiting for a fix", tv(a, "stakeAcc").getText().toString());
         assertFalse("no target arrow without a fix", stakeHasTarget(a));
-        render(a, "/home/sandbox/sn/guide-nofix.png");
+        render(a, "guide-nofix.png");
 
         // first GPS fix arrives: arrow appears, real distance replaces "--"
         double[] ll = Crs.fromKey(s.crsKey()).toLatLon(553200, 2734200);
@@ -82,6 +84,6 @@ public class GuideNoFixTest {
         assertTrue("target arrow once the fix arrives", stakeHasTarget(a));
         assertNotEquals("--", tv(a, "stakeDist").getText().toString());
         assertTrue(tv(a, "stakeAcc").getText().toString().contains("GPS accuracy"));
-        render(a, "/home/sandbox/sn/guide-withfix.png");
+        render(a, "guide-withfix.png");
     }
 }
