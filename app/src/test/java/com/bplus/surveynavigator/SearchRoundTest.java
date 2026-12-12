@@ -32,9 +32,10 @@ import org.robolectric.shadows.ShadowDialog;
 @Config(sdk=33,qualifiers="w360dp-h760dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class SearchRoundTest {
-    private MainActivity app(boolean legacy) {
+    private MainActivity app(boolean legacy) { return app(legacy,"dark"); }
+    private MainActivity app(boolean legacy,String theme) {
         Context c=RuntimeEnvironment.getApplication();
-        android.content.SharedPreferences.Editor p=c.getSharedPreferences("sn",0).edit().clear().putString("lang","ar").putString("theme","dark").putString("map","nomap");
+        android.content.SharedPreferences.Editor p=c.getSharedPreferences("sn",0).edit().clear().putString("lang","ar").putString("theme",theme).putString("map","nomap");
         if(legacy)p.putString("crs","UTM:37").putInt("prec",1);
         p.commit();
         return Robolectric.buildActivity(MainActivity.class).setup().get();
@@ -138,38 +139,60 @@ public class SearchRoundTest {
         } finally {finish.countDown();Places.ENDPOINT=original;}
     }
 
-    @Test public void coordinateAxisModesAndTap() throws Exception {
-        MainActivity a=app(true); String crs=a.store.crsKey();
-        Store.SPoint one=point("001",521234.125,2389123.450,crs,0.0), two=point("067",521589.2,2389323.786,crs,null), three=point("101",520311.017,2389123.050,crs,null);
-        a.store.points.addAll(List.of(two,one,three)); a.refreshAll();
+    @Test public void liveCoordinateElevationAndCode() throws Exception {
+        MainActivity a=app(true,"light"); String crs=a.store.crsKey();
+        Store.SPoint one=point("١٠٤",521234.125,2389056.710,crs,145.8), two=point("٠٦٧",520589.2,2389123.786,crs,45.0), three=point("١١٢",520311.017,2389650.05,crs,108.45), noZ=point("١٥١",520573,2389361,crs,null);
+        one.code="CL-01"; two.code="EP-01";three.code="EP-04";noZ.code="ep";
+        a.store.points.addAll(List.of(one,two,three,noZ)); a.refreshAll();
         Dialog d=open(a); View r=d.getWindow().getDecorView(); text(r,"الإحداثيات").performClick();
-        text(r,"الشرقي").performClick(); text(r,"يبدأ بـ").performClick();
-        ((EditText)r.findViewWithTag("pointSearchQuery")).setText("٥٢١");
-        ListView list=r.findViewWithTag("pointSearchList"); assertEquals(2,list.getCount()); assertSame(two,list.getItemAtPosition(0)); assertSame(one,list.getItemAtPosition(1));
-        shot(r,"east-prefix");
-        text(r,"الشمالي").performClick(); text(r,"ينتهي بـ").performClick();
-        EditText q=r.findViewWithTag("pointSearchQuery"); q.setText("١٢٣");
-        list=r.findViewWithTag("pointSearchList"); assertEquals(2,list.getCount()); assertSame(one,list.getItemAtPosition(0)); assertSame(three,list.getItemAtPosition(1));
-        shot(r,"north-suffix"); q.setText("٫٤٥٠"); assertEquals(1,list.getCount()); assertSame(one,list.getItemAtPosition(0)); shot(r,"north-decimal");
-        text(r,"الرقم كامل").performClick();q=r.findViewWithTag("pointSearchQuery");q.setText("٢٬٣٨٩٬١٢٣٫٤٥٠");
-        list=r.findViewWithTag("pointSearchList");assertEquals(1,list.getCount());assertSame(one,list.getItemAtPosition(0));
-        text(r,"الإحداثيان").performClick();q=r.findViewWithTag("pointSearchQuery");q.setText("521234.125 ; 2389123.450");
-        list=r.findViewWithTag("pointSearchList");assertEquals(1,list.getCount()); assertSame(one,list.getItemAtPosition(0));shot(r,"pair-revised");
+        assertEquals(4,((ViewGroup)r.findViewWithTag("pointSearchModes")).getChildCount());
+        assertNull(text(r,"الإحداثيان")); assertNull(text(r,"ينتهي بـ"));
+        EditText q=r.findViewWithTag("pointSearchQuery"); ListView list=r.findViewWithTag("pointSearchList");
+        q.setText("١٢"); assertEquals(2,list.getCount()); q.append("٣"); assertEquals(2,list.getCount());
+        assertSame(one,list.getItemAtPosition(0));assertSame(two,list.getItemAtPosition(1));assertNotNull(text(r,"عدد النقاط المطابقة: ٢"));
+        shot(r,"37-live-coordinates");
+        q.setText("٫٧٨٦"); assertEquals(1,list.getCount()); assertSame(two,list.getItemAtPosition(0));
+        q.setText("521234.125 ; 2389056.710"); assertEquals(1,list.getCount()); assertSame(one,list.getItemAtPosition(0));
+        q.setText("99008"); assertEquals(0,list.getCount());assertNotNull(text(r,"عدد النقاط المطابقة: ٠"));
+        text(r,"المنسوب").performClick(); q=r.findViewWithTag("pointSearchQuery");list=r.findViewWithTag("pointSearchList");q.setText("٤٥");
+        assertEquals(3,list.getCount());assertSame(two,list.getItemAtPosition(0));assertNotNull(text(r,"عدد النقاط المطابقة: ٣"));shot(r,"37-live-elevation");
+        q.setText("٫٤٥");assertEquals(1,list.getCount());assertSame(three,list.getItemAtPosition(0));
+        text(r,"الكود").performClick();q=r.findViewWithTag("pointSearchQuery");list=r.findViewWithTag("pointSearchList");q.setText("EP");
+        assertEquals(3,list.getCount());assertSame(noZ,list.getItemAtPosition(0));assertNotNull(text(r,"عدد النقاط المطابقة: ٣"));shot(r,"37-live-code");
         list.performItemClick(list.getAdapter().getView(0,null,list),0,0);assertFalse(d.isShowing());
-        Field field=MainActivity.class.getDeclaredField("selected");field.setAccessible(true);assertEquals(1,field.getInt(a));
+        Field field=MainActivity.class.getDeclaredField("selected");field.setAccessible(true);assertEquals(3,field.getInt(a));
     }
-    @Test public void geographicAxesAndOrder() throws Exception {
-        MainActivity a=app(true);a.store.setCrs("GEO");assertEquals("GEO",a.store.crsKey());
-        Store.SPoint one=point("001",39.2117534,21.5852280,"GEO",null), two=point("002",21.5852280,39.2117534,"GEO",null), neg=point("003",-39.216,-21.14,"GEO",null);
-        a.store.points.addAll(List.of(two,one,neg));a.refreshAll();
-        Dialog d=open(a);View r=d.getWindow().getDecorView();text(r,"الإحداثيات").performClick();
-        assertNotNull(text(r,"خط العرض"));assertNotNull(text(r,"خط الطول"));
-        ((EditText)r.findViewWithTag("pointSearchQuery")).setText("21.5852280 ; 39.2117534");
-        ListView list=r.findViewWithTag("pointSearchList");assertEquals(1,list.getCount());assertSame(one,list.getItemAtPosition(0));shot(r,"geo-pair");
-        text(r,"خط الطول").performClick();text(r,"يبدأ بـ").performClick();
-        ((EditText)r.findViewWithTag("pointSearchQuery")).setText("−٣٩");list=r.findViewWithTag("pointSearchList");assertEquals(1,list.getCount());assertSame(neg,list.getItemAtPosition(0));
-        assertTrue(PointSearch.find(a.store.points,Crs.fromKey("GEO"),1,"11",3,1,1).isEmpty());
-        assertThrows(IllegalArgumentException.class,()->PointSearch.find(a.store.points,Crs.fromKey("GEO"),1,"39,21",3,1,1));
+    @Test public void geographicPairLegacyAndCodePartialOverLargeProjects() {
+        Crs geo=Crs.fromKey("GEO");
+        Store.SPoint one=point("A",39.2117534,21.5852280,"GEO",0.0), two=point("B",21.5852280,39.2117534,"GEO",null), neg=point("C",-39.216,-21.14,"GEO",-1.12345);
+        assertEquals(List.of(one),PointSearch.findLive(List.of(two,one,neg),geo,1,"21.5852280 ; 39.2117534",3));
+        assertEquals(List.of(neg),PointSearch.findLive(List.of(two,one,neg),geo,1,"−٣٩",3));
+        assertEquals(List.of(one),PointSearch.findLive(List.of(two,one,neg),geo,2,"٠",3));
+        assertEquals(List.of(neg),PointSearch.findLive(List.of(two,one,neg),geo,2,"2345",3));
+        java.util.ArrayList<Store.SPoint> points=new java.util.ArrayList<>();
+        for(int i=0;i<500;i++) {Store.SPoint p=point(Integer.toString(i),39,21,"GEO",null);p.code="EP-"+i;points.add(p);}
+        Store.SPoint last=points.get(499);last.code="EP";
+        assertEquals(500,PointSearch.findLive(points,geo,3,"ep",3).size());
+        assertSame(last,PointSearch.findLive(points,geo,3,"ep",3).get(0));
     }
-
+    @Test public void independentDisplaySettingsKeepDataAndSearch() throws Exception {
+        MainActivity a=app(true,"light"); String crs=a.store.crsKey();
+        a.store.prefs.edit().putInt("prec",2).putBoolean("labZ",true).commit();
+        Store.SPoint p=point("A",521234.12367,2389123.78641,crs,145.8246), noZ=point("B",521220,2389120,crs,null);
+        a.store.points.addAll(List.of(p,noZ));a.refreshAll();
+        Method fmt=MainActivity.class.getDeclaredMethod("fmtCoord",Store.SPoint.class);fmt.setAccessible(true);
+        assertEquals("E:521234.1237  N:2389123.7864  Z:145.82",fmt.invoke(a,p));
+        assertFalse(fmt.invoke(a,noZ).toString().contains("Z:"));
+        View root=a.getWindow().getDecorView();
+        View coord=root.findViewWithTag(NumberDisplay.COORD);assertNotNull(coord); coord.performClick();
+        View dialog=ShadowDialog.getLatestDialog().getWindow().getDecorView(); ((View)text(dialog,"٣").getParent()).performClick();
+        View elev=root.findViewWithTag(NumberDisplay.ELEVATION); elev.performClick();
+        dialog=ShadowDialog.getLatestDialog().getWindow().getDecorView(); ((View)text(dialog,"١").getParent()).performClick();
+        assertEquals(2,a.store.prefs.getInt("prec",-1));assertEquals("E:521234.124  N:2389123.786  Z:145.8",fmt.invoke(a,p));
+        assertEquals(145.8246,p.z,0);assertEquals(521234.12367,p.e,0);assertEquals(2389123.78641,p.n,0);assertFalse(noZ.hasZ);
+        assertTrue(MapLabels.parts(p,a.store.prefs).contains("145.8")); assertFalse(MapLabels.parts(noZ,a.store.prefs).contains("0.0"));
+        View settings=root.findViewWithTag("number-display-settings");assertNotNull(text(settings,"١٤٥٫٨"));shot(settings,"37-display-settings");
+        Dialog d=open(a);View r=d.getWindow().getDecorView();text(r,"المنسوب").performClick();((EditText)r.findViewWithTag("pointSearchQuery")).setText("٫٨٢٤٦");
+        ListView list=r.findViewWithTag("pointSearchList");assertEquals(1,list.getCount());assertSame(p,list.getItemAtPosition(0));
+    }
 }
