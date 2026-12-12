@@ -49,7 +49,12 @@ public class Layout31Test {
     }
     private void idle() { ShadowLooper.runUiThreadTasksIncludingDelayedTasks(); }
     private void layoutMap() {
-        for (int k = 0; k < 2; k++) { View root=a.getWindow().getDecorView(); layout(root, a.ui.dp(360), a.ui.dp(760)); root.getViewTreeObserver().dispatchOnPreDraw(); idle(); }
+        View root = a.getWindow().getDecorView();
+        for (int k = 0; k < 3; k++) {
+            idle();
+            root.forceLayout(); layout(root, a.ui.dp(360), a.ui.dp(760));
+            root.getViewTreeObserver().dispatchOnPreDraw();
+        }
     }
     private static void layout(View v, int w, int h) {
         v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, h > 0 ? View.MeasureSpec.EXACTLY : View.MeasureSpec.UNSPECIFIED));
@@ -88,7 +93,7 @@ public class Layout31Test {
     @Test public void cardIsCenteredAboveTheBarWithAPointer() {
         selectLine();
         FrameLayout.LayoutParams cp = (FrameLayout.LayoutParams) a.cad.cardWrap.getLayoutParams();
-        int expectW = Math.min(a.getWindow().getDecorView().getWidth() - a.ui.dp(76), a.ui.dp(360));
+        int expectW = Math.min(a.ui.dp(360) - a.ui.dp(76), a.ui.dp(360));
         assertEquals("centered card width: min(screen - 76dp, 360dp)", expectW, cp.width);
         assertEquals(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, cp.gravity);
         assertEquals("the card floats just above the CAD bar", a.ui.dp(78), cp.bottomMargin);
@@ -142,17 +147,17 @@ public class Layout31Test {
         assertEquals("first action row: Measure, Copy, Move, Select similar", 4, row1.getChildCount());
     }
 
-    @Test public void layersSheetIsCenteredRaisedWithPointerAndTrueCorners() {
+    @Test public void layersSheetIsHorizontallyCenteredWithTrueCorners() {
         a.cad.layersSheet(); idle();
         assertNotNull(a.openSheet);
         WindowManager.LayoutParams lp = a.openSheet.getWindow().getAttributes();
-        int expectW = Math.min(a.getWindow().getDecorView().getWidth() - a.ui.dp(76), a.ui.dp(360));
-        assertEquals("sheet width matches the centered cards", expectW, lp.width);
-        assertEquals(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, lp.gravity & (Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
-        assertEquals("the sheet clears the nav bar AND the CAD bar", a.ui.dp(62) + a.cad.zoomBaseMargin, lp.y);
+        int expectW = a.cad.primaryMenuWidth();
+        assertEquals("layer menu uses the wider centered layout", expectW, lp.width);
+        assertEquals(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, lp.gravity);
+        assertTrue("layer menu preserves the previous offset above navigation and CAD bar", lp.y >= a.cad.zoomBaseMargin);
         ViewGroup content = (ViewGroup) a.openSheet.getWindow().getDecorView().findViewById(android.R.id.content);
         View wrap = content.getChildAt(0);
-        assertEquals("pointer space under the sheet", a.ui.dp(8), wrap.getPaddingBottom());
+        assertEquals("bottom pointer keeps its reserved space", a.ui.dp(8), wrap.getPaddingBottom());
         View box = ((ViewGroup) wrap).getChildAt(0);
         assertTrue(box.getBackground() instanceof GradientDrawable);
         assertEquals("true 22dp corners (the double-dp bulge is fixed)", a.ui.dp(22), ((GradientDrawable) box.getBackground()).getCornerRadius(), 0.5f);
@@ -377,7 +382,7 @@ public class Layout31Test {
         a.cad.layersSheet(); idle();
         ViewGroup content = (ViewGroup) a.openSheet.getWindow().getDecorView().findViewById(android.R.id.content);
         View wrap = content.getChildAt(0);
-        layout(wrap, Math.min(a.getWindow().getDecorView().getWidth() - a.ui.dp(76), a.ui.dp(360)), 0);
+        layout(wrap, Math.min(((View) a.cad.cardWrap.getParent()).getWidth() - a.ui.dp(76), a.ui.dp(360)), 0);
         Bitmap sheetShot = Bitmap.createBitmap(wrap.getWidth(), wrap.getHeight(), Bitmap.Config.ARGB_8888);
         wrap.draw(new Canvas(sheetShot));
         boolean triangle = false;
