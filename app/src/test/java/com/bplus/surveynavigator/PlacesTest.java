@@ -29,7 +29,7 @@ import java.util.List;
 public class PlacesTest {
     private MainActivity app(String lang) {
         android.content.Context c = RuntimeEnvironment.getApplication();
-        c.getSharedPreferences("sn", 0).edit().clear().putString("lang", lang).putString("theme", "dark").commit();
+        c.getSharedPreferences("sn", 0).edit().clear().putString("lang", lang).putString("theme", "dark").putBoolean("placesSearchEnabled", true).commit();
         return Robolectric.buildActivity(MainActivity.class).setup().get();
     }
 
@@ -104,6 +104,7 @@ public class PlacesTest {
         TextView places = null;
         for (TextView t : all(v)) if (t.getText().toString().equals(lang.equals("ar") ? "الأماكن" : "Places")) places = t;
         assertNotNull(places); places.performClick();
+        for (TextView t : all(v)) if (t.getText().toString().equals(lang.equals("ar") ? "العالم · عبر الإنترنت" : "World · online")) t.performClick();
         LinearLayout res = v.findViewWithTag("placesResults");
         assertNotNull(res);
         android.widget.EditText q = null;
