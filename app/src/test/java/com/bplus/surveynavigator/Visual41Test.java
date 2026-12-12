@@ -26,25 +26,34 @@ public class Visual41Test {
     private void setup(String lang, float font, boolean left) {
         baseline = !hasField("circleTyped"); prefix=baseline?"before-":lang+"-";
         RuntimeEnvironment.setFontScale(font);
-        RuntimeEnvironment.getApplication().getSharedPreferences("sn",0).edit().clear().putString("lang",lang).putString("theme","dark").putString("map","nomap").putFloat("railX",left?0:1).putFloat("railY",.39f).commit();
+        RuntimeEnvironment.getApplication().getSharedPreferences("sn",0).edit().clear().putString("lang",lang).putString("theme","dark").putString("map","nomap").putFloat("railX",left?0:1).putFloat("railY",.46f).commit();
         controller=Robolectric.buildActivity(MainActivity.class).setup(); a=controller.get(); root=a.getWindow().getDecorView();
         settle(); a.map.getController().setZoom(19.0); a.map.getController().setCenter(new org.osmdroid.util.GeoPoint(pt[0],pt[1])); settle();
     }
     private boolean hasField(String name) { try { CadUi.class.getDeclaredField(name); return true; } catch(NoSuchFieldException e){ return false; } }
     @After public void close(){ if(controller!=null) controller.pause().stop().destroy(); }
-    private void settle(){ for(int i=0;i<4;i++){root.forceLayout(); root.measure(View.MeasureSpec.makeMeasureSpec(viewportWidth,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(2280,View.MeasureSpec.EXACTLY));root.layout(0,0,viewportWidth,2280); Shadows.shadowOf(Looper.getMainLooper()).idle();} }
+    private void settle(){ for(int i=0;i<4;i++){root.forceLayout(); root.measure(View.MeasureSpec.makeMeasureSpec(viewportWidth,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(2280,View.MeasureSpec.EXACTLY));root.layout(0,0,viewportWidth,2280); root.getViewTreeObserver().dispatchOnPreDraw(); Shadows.shadowOf(Looper.getMainLooper()).idle();} }
     private void shot(String key) throws Exception {
         settle(); Bitmap b=Bitmap.createBitmap(viewportWidth,2280,Bitmap.Config.ARGB_8888); root.draw(new Canvas(b));
-        File dir=new File("/tmp/survey41-renders"); dir.mkdirs(); try(FileOutputStream out=new FileOutputStream(new File(dir,prefix+key+".png"))){b.compress(Bitmap.CompressFormat.PNG,100,out);} b.recycle();
+        File dir=new File("/tmp/survey42-renders"); dir.mkdirs(); try(FileOutputStream out=new FileOutputStream(new File(dir,prefix+key+".png"))){b.compress(Bitmap.CompressFormat.PNG,100,out);} b.recycle();
     }
     private Rect bounds(View v){ int[] loc=new int[2];v.getLocationInWindow(loc);return new Rect(loc[0],loc[1],loc[0]+v.getWidth(),loc[1]+v.getHeight()); }
     private void geometry(){
         settle(); Rect card=bounds(a.cad.cardWrap); if (baseline) return;
-        assertFalse("rail intersects card: " + card + " rail " + bounds(a.mapRail()) + " local: " + a.cad.cardWrap.getTop() + " rail bottom " + a.railBottomPx(), Rect.intersects(card,bounds(a.mapRail())));
-        assertFalse("zoom intersects card", Rect.intersects(card,bounds(a.mapZoomCol)));
+        Rect panel=bounds(a.cad.card);
+        for (ViewGroup group:new ViewGroup[]{(ViewGroup)a.mapRail(),a.mapZoomCol})
+            for(int i=0;i<group.getChildCount();i++) {
+                View control=group.getChildAt(i);
+                if (control.getVisibility()==View.VISIBLE)
+                    assertFalse("visible control intersects card: " + panel + " vs " + bounds(control),Rect.intersects(panel,bounds(control)));
+            }
         View snap=a.cad.card.findViewWithTag("draw-snap");
         if(snap!=null) assertFalse("X intersects Snap",Rect.intersects(bounds(snap),bounds(a.cad.cardX)));
         assertTrue(card.bottom<=bounds(a.cad.bar).top);
+        {
+            int normalWidth=Math.max(1,Math.min(((View)a.cad.cardWrap.getParent()).getWidth()-a.ui.dp(76),a.ui.dp(360)));
+            assertEquals("normal CAD card width",normalWidth,card.width());
+        }
     }
     private View find(View v,String text){
         if(v.getVisibility()!=View.VISIBLE)return null;
@@ -61,13 +70,40 @@ public class Visual41Test {
     private void circle(boolean ar, boolean narrow) throws Exception {
         if(narrow)viewportWidth=960;
         setup(ar?"ar":"en",ar?1.3f:1f,ar);
+        a.cad.setMode(CadUi.SELECT); line(0,0,1,0);a.updateEmptyCard(); settle();
+        Rect zoomBefore=bounds(a.mapZoomCol), railBefore=bounds(a.mapRail());
         if(!narrow)drawState(CadUi.CIRCLE,0,"circle-center");else a.cad.setMode(CadUi.CIRCLE);
-        a.cad.tapFree(pt[0],pt[1]); geometry(); if(!narrow)shot("circle-radius");
+        a.cad.tapFree(pt[0],pt[1]); geometry(); shot(narrow?"circle-radius-narrow":"circle-radius");
         if(baseline)return;
         for(String label : ar?new String[]{"اكتب المقاس","إعادة تحديد المركز","استخدم نصف القطر من الخريطة"}:new String[]{"Type a size","Reset center","Use map radius"}) {
             TextView action=(TextView)find(a.cad.card,label);assertNotNull(label,action);assertNotNull(action.getCompoundDrawablesRelative()[0]);
         }
+        TextView mapChoice=(TextView)find(a.cad.card,ar?"استخدم نصف القطر من الخريطة":"Use map radius");
+        TextView typedChoice=(TextView)find(a.cad.card,ar?"اكتب المقاس":"Type a size");
+        TextView resetMap=(TextView)find(a.cad.card,ar?"إعادة تحديد المركز":"Reset center");
+        verifyCirclePair(mapChoice,typedChoice);
+        assertTrue(bounds(resetMap).top>=bounds(mapChoice).bottom);
+        assertTrue(resetMap.performClick());assertTrue(a.cad.draft.isEmpty());
+        a.cad.tapFree(pt[0],pt[1]);
         View type=find(a.cad.card,ar?"اكتب المقاس":"Type a size");assertNotNull(type);type.performClick();geometry();shot(narrow ? "circle-typed-narrow" : "circle-typed");
+        assertEquals("zoom stays put with card open",zoomBefore,bounds(a.mapZoomCol));
+        assertEquals("rail stays put with card open",railBefore,bounds(a.mapRail()));
+        int hidden=0;
+        for(ViewGroup group:new ViewGroup[]{(ViewGroup)a.mapRail(),a.mapZoomCol})
+            for(int i=0;i<group.getChildCount();i++) {
+                View icon=group.getChildAt(i);Rect spot=bounds(icon), panel=bounds(a.cad.card);
+                if(!Rect.intersects(spot,panel)) { assertEquals(View.VISIBLE,icon.getVisibility());continue; }
+                assertEquals(View.INVISIBLE,icon.getVisibility());hidden++;
+                // Touch through the actual window, inside the covered icon's original rectangle.
+                float x=spot.centerX(),y=spot.centerY();double oldZoom=a.map.getZoomLevelDouble();
+                long now=android.os.SystemClock.uptimeMillis();
+                MotionEvent down=MotionEvent.obtain(now,now,MotionEvent.ACTION_DOWN,x,y,0);
+                MotionEvent up=MotionEvent.obtain(now,now+45,MotionEvent.ACTION_UP,x,y,0);
+                root.dispatchTouchEvent(down);root.dispatchTouchEvent(up);down.recycle();up.recycle();settle();
+                assertEquals(oldZoom,a.map.getZoomLevelDouble(),0);
+                assertNull(a.openSheet);
+            }
+        assertTrue("fixture exercises an actually covered control",hidden>0);
         TextView reset=(TextView)find(a.cad.card,ar?"تراجع":"Undo");assertNotNull(reset);
         TextView create=(TextView)find(a.cad.card,ar?"إنشاء":"Create");assertNotNull(create);
         assertNull(find(a.cad.card,ar?"إرشاد":"Map help"));
@@ -79,18 +115,34 @@ public class Visual41Test {
             assertTrue("zoom fully inside viewport",bounds(a.mapZoomCol).right<=viewportWidth);
         }
         assertNotNull(reset.getCompoundDrawablesRelative()[0]);assertNotNull(create.getCompoundDrawablesRelative()[0]);
-        assertTrue(create.performClick());assertEquals(1,a.cad.draft.size());assertTrue(a.store.lines.isEmpty());
+        android.widget.EditText bad=a.cad.card.findViewWithTag("circle-size");bad.setText("0");
+        assertTrue(create.performClick());assertEquals(1,a.cad.draft.size());assertEquals(1,a.store.lines.size());
         assertEquals(ar ? "اكتب قيمة أكبر من صفر" : "Type a value more than zero",
                 org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
-        assertNotNull(find(a.cad.card,ar?"تحديد نصف القطر":"Set radius"));
+        assertNull(find(a.cad.card,ar?"تحديد نصف القطر":"Set radius"));
         assertTrue(reset.performClick());assertEquals(0,a.cad.draft.size());
         a.cad.tapFree(pt[0],pt[1]);find(a.cad.card,ar?"اكتب المقاس":"Type a size").performClick();
         assertTrue(find(a.cad.card,ar?"القطر":"Diameter").performClick());
         android.widget.EditText size=a.cad.card.findViewWithTag("circle-size");assertNotNull(size);
         size.setText("20"); assertTrue(find(a.cad.card,ar?"إنشاء":"Create").performClick());
-        assertEquals(1,a.store.lines.size());assertTrue(a.store.lines.get(0).isCircle());assertEquals(10,a.store.lines.get(0).param,.005);
+        assertEquals(2,a.store.lines.size());assertTrue(a.store.lines.get(1).isCircle());assertEquals(10,a.store.lines.get(1).param,.005);
         a.cad.setMode(CadUi.CIRCLE); a.cad.tapFree(pt[0],pt[1]);a.cad.tapFree(pt[0]+.0001,pt[1]);
-        assertEquals(2,a.store.lines.size());assertTrue(a.store.lines.get(1).isCircle());
+        assertEquals(3,a.store.lines.size());assertTrue(a.store.lines.get(2).isCircle());
+        a.cad.setMode(CadUi.CIRCLE);a.cad.tapFree(pt[0]+.001,pt[1]);
+        find(a.cad.card,ar?"اكتب المقاس":"Type a size").performClick();
+        assertTrue(find(a.cad.card,ar?"إنشاء":"Create").performClick());
+        assertEquals(4,a.store.lines.size());assertTrue(a.store.lines.get(3).isCircle());
+        assertTrue(a.store.lines.get(3).param>100);
+        a.cad.setMode(CadUi.CIRCLE);a.cad.tapFree(pt[0]+.001,pt[1]);
+        assertTrue(find(a.cad.card,ar?"استخدم نصف القطر من الخريطة":"Use map radius").performClick());
+        assertEquals(5,a.store.lines.size());assertTrue(a.store.lines.get(4).isCircle());
+        a.cad.clearSel();settle();
+        assertEquals("zoom did not move",zoomBefore,bounds(a.mapZoomCol));
+        assertEquals("rail did not move",railBefore,bounds(a.mapRail()));
+        assertEquals("saved rail position intact",.46f,a.store.prefs.getFloat("railY",-1),0f);
+        for(ViewGroup group:new ViewGroup[]{(ViewGroup)a.mapRail(),a.mapZoomCol})
+            for(int i=0;i<group.getChildCount();i++)assertEquals(View.VISIBLE,group.getChildAt(i).getVisibility());
+        shot(narrow?"circle-controls-restored-narrow":"circle-controls-restored");
     }
     private void verifyCirclePair(TextView arrow,TextView check){
         Rect l=bounds(arrow),r=bounds(check);
@@ -98,6 +150,8 @@ public class Visual41Test {
         assertTrue("equal half widths",Math.abs(l.width()-r.width())<=1);
         assertTrue("separate buttons",!Rect.intersects(l,r));
         for(TextView b:new TextView[]{arrow,check}) {
+            assertEquals("balanced drawable insets for centered text",b.getCompoundPaddingLeft(),b.getCompoundPaddingRight());
+            assertEquals(View.TEXT_ALIGNMENT_CENTER,b.getTextAlignment());
             android.text.Layout x=b.getLayout();assertNotNull(x);
             assertEquals(b.getText().length(),x.getLineEnd(x.getLineCount()-1));
             assertTrue(x.getHeight()<=b.getHeight()-b.getCompoundPaddingTop()-b.getCompoundPaddingBottom()+1);
@@ -125,7 +179,7 @@ public class Visual41Test {
     }
     private void paintView(View v,String key) throws Exception {
         Bitmap b=Bitmap.createBitmap(v.getWidth(),Math.max(1,v.getHeight()),Bitmap.Config.ARGB_8888);v.draw(new Canvas(b));
-        File dir=new File("/tmp/survey41-renders");dir.mkdirs();try(FileOutputStream f=new FileOutputStream(new File(dir,prefix+key+".png"))){b.compress(Bitmap.CompressFormat.PNG,100,f);}b.recycle();
+        File dir=new File("/tmp/survey42-renders");dir.mkdirs();try(FileOutputStream f=new FileOutputStream(new File(dir,prefix+key+".png"))){b.compress(Bitmap.CompressFormat.PNG,100,f);}b.recycle();
     }
     private android.app.Dialog latestDialog(String key) {
         android.app.Dialog d=org.robolectric.shadows.ShadowDialog.getLatestDialog();assertNotNull(key,d);assertTrue(key,d.isShowing());return d;
@@ -143,7 +197,7 @@ public class Visual41Test {
                 assertTrue(content.getHeight()>0);
                 Bitmap b=Bitmap.createBitmap(content.getWidth(),Math.min(content.getHeight(),a.ui.dp(270)),Bitmap.Config.ARGB_8888);
                 Canvas canvas=new Canvas(b); canvas.drawColor(a.ui.card); canvas.translate(0,b.getHeight()-content.getHeight());content.draw(canvas);
-                try(FileOutputStream f=new FileOutputStream(new File("/tmp/survey41-renders",prefix+key+"-footer-content.png"))){b.compress(Bitmap.CompressFormat.PNG,100,f);}b.recycle();
+                try(FileOutputStream f=new FileOutputStream(new File("/tmp/survey42-renders",prefix+key+"-footer-content.png"))){b.compress(Bitmap.CompressFormat.PNG,100,f);}b.recycle();
             }
         }
         d.dismiss();settle();
@@ -165,6 +219,28 @@ public class Visual41Test {
     }
     private Store.SLine line(double x,double y,double x2,double y2) {
         Store.SLine l=new Store.SLine(); l.crs="UTM:38";l.layer="SURVEY";l.pts.add(new double[]{669460+x,2734272+y,10});l.pts.add(new double[]{669460+x2,2734272+y2,12});a.store.lines.add(l);return l;
+    }
+    @Config(qualifiers="w320dp-h760dp-xxhdpi")
+    @Test public void cancellationCardsArabicNarrow() throws Exception { cancellationCards(true); }
+    @Config(qualifiers="w320dp-h760dp-xxhdpi")
+    @Test public void cancellationCardsEnglishNarrow() throws Exception { cancellationCards(false); }
+    private void cancellationCards(boolean ar) throws Exception {
+        viewportWidth=960;setup(ar?"ar":"en",1.3f,ar);prefix+=("audit-");
+        Store.SLine first=line(-30,0,0,0),second=line(.1,0,0,30);a.afterEdit();
+        a.cad.startCopy(first);assertEquals(3,a.store.lines.size());auditCancel(ar,"copy");assertEquals(2,a.store.lines.size());
+        a.cad.selKind=1;a.cad.selIdx=0;a.cad.selSet.add(0);a.cad.selSet.add(1);a.cad.joinSelected();
+        auditCancel(ar,"join");assertEquals(2,a.store.lines.size());assertEquals(2,a.cad.selSet.size());a.cad.clearSel();
+        a.cad.startBreak();auditCancel(ar,"break-pick");assertFalse(a.cad.breakOp);
+        a.cad.startBreak();a.cad.selKind=1;a.cad.selIdx=0;a.cad.breakStage=1;a.cad.breakSeg=0;a.cad.breakT=.5;
+        a.cad.breakEN=new double[]{669445,2734272};a.cad.refreshCard();auditCancel(ar,"break-cut");assertFalse(a.cad.breakOp);assertEquals(2,a.store.lines.size());
+        for(int k=1;k<=4;k++){a.cad.startCornerOp(k,2);auditCancel(ar,"corner-"+k);assertEquals(0,a.cad.cornerOp);}
+        second.pts.set(0,new double[]{669460,2734272,10});a.cad.startCornerOp(2,2);a.cad.cornerPick(0,true);a.cad.cornerPick(1,false);
+        assertEquals(2,a.cad.cornerStage);auditCancel(ar,"corner-confirm");assertEquals(0,a.cad.cornerOp);assertEquals(2,a.store.lines.size());
+        a.cad.setMode(CadUi.CLOUD);auditCancel(ar,"cloud-choice");assertEquals(CadUi.SELECT,a.cad.mode);
+        a.cad.startCloudDraw();a.cad.tapFree(pt[0],pt[1]);auditCancel(ar,"cloud-draw");assertFalse(a.cad.cloudDraw);assertEquals(CadUi.SELECT,a.cad.mode);
+    }
+    private void auditCancel(boolean ar,String key) throws Exception {
+        geometry();assertNull(find(a.cad.card,ar?"إلغاء":"Cancel"));assertTrue(a.cad.cardX.isShown());shot(key);assertTrue(a.cad.cardX.performClick());
     }
     @Test public void editCardsAndDialogs() throws Exception {
         setup("en",1f,false);

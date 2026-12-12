@@ -556,10 +556,47 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         ec.addView(ib, ui.lp(-1, -2, 0, 8, 0, 0)); ec.addView(mb, ui.lp(-1, -2, 0, 6, 0, 0));
         f.addView(ec, new FrameLayout.LayoutParams(ui.dp(290), -2, Gravity.CENTER)); emptyCard = ec;
         cad = new CadUi(this); cad.attach(f);
+        installMapControlOcclusion(f, row);
         applyStyle();
         return f;
     }
 
+
+    /** Hide each covered button without taking it out of the row or changing its touch bounds.
+     * Checking after layout also handles a dragged rail, a resized card, and a card that just closed. */
+    private void installMapControlOcclusion(FrameLayout mapFrame, LinearLayout headerRow) {
+        Rect control = new Rect();
+        Rect[] cover = {new Rect(), new Rect(), new Rect(), new Rect(), new Rect(), new Rect()};
+        View[] cards = {selCard, emptyCard, mapGuideTop, mapGuideBottom, cad.cardWrap, styleSeg};
+        ViewGroup[] controls = {headerRow, (ViewGroup)mapNormalFabs, mapZoomCol, (ViewGroup)mapGuideFabs};
+        android.view.ViewTreeObserver.OnPreDrawListener listener = () -> {
+            if (!mapFrame.isShown()) return true;
+            for (int i = 0; i < cards.length; i++) {
+                View v = cards[i]; Rect r = cover[i]; r.setEmpty();
+                if (v.isShown() && (v != cad.cardWrap || cad.card.isShown())) {
+                    r.set(0, 0, v.getWidth(), v.getHeight() - (v == cad.cardWrap ? v.getPaddingBottom() : 0));
+                    mapFrame.offsetDescendantRectToMyCoords(v, r);
+                }
+            }
+            for (ViewGroup group : controls) {
+                for (int j = group == headerRow ? 1 : 0; j < group.getChildCount(); j++) {
+                    View v = group.getChildAt(j);
+                    if (v.getVisibility() == View.GONE) continue;
+                    control.set(0, 0, v.getWidth(), v.getHeight());
+                    mapFrame.offsetDescendantRectToMyCoords(v, control);
+                    boolean covered = false;
+                    for (Rect r : cover) if (!r.isEmpty() && Rect.intersects(r, control)) { covered = true; break; }
+                    int visibility = covered ? View.INVISIBLE : View.VISIBLE;
+                    if (v.getVisibility() != visibility) v.setVisibility(visibility);
+                }
+            }
+            return true;
+        };
+        mapFrame.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) { v.getViewTreeObserver().addOnPreDrawListener(listener); }
+            @Override public void onViewDetachedFromWindow(View v) { v.getViewTreeObserver().removeOnPreDrawListener(listener); }
+        });
+    }
 
     // ------------------------------------------------------------ movable button rail
     private void applyRailPos(FrameLayout f, LinearLayout fabs) {

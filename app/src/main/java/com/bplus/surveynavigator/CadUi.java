@@ -139,8 +139,8 @@ final class CadUi {
         f.addView(ur, up); undoRedoBox = ur;
         FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM); cp.setMargins(ui.dp(10), 0, ui.dp(10), ui.dp(78));
         f.addView(cw, cp);
-        cw.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> { clampCardMargins(); updateZoomMargin(); });   // any card open/close/resize re-lifts the +/- and re-clamps the panel to the rail
-        a.mapRail().addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob) -> { cardWrap.requestLayout(); updateZoomMargin(); });
+        cw.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> { clampCardMargins(); updateZoomMargin(); });
+        a.mapRail().addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob) -> { updateZoomMargin(); });
         refreshBar(); updateUndo();
     }
     View undoRedoBox;   // package-visible for tests
@@ -156,21 +156,6 @@ final class CadUi {
             if (room > 0 && View.MeasureSpec.getMode(height) != View.MeasureSpec.UNSPECIFIED)
                 height = View.MeasureSpec.makeMeasureSpec(Math.min(room, View.MeasureSpec.getSize(height)), View.MeasureSpec.AT_MOST);
             super.onMeasure(width, height);
-            // Test the normal centred width first. Measuring only the current width can cycle
-            // between open space and overlap when a text row wraps at the narrower width.
-            int sw = rootF.getMeasuredWidth(), rw = (int) a.railRightPx(), rl = (int) a.railLeftPx();
-            if (card.getVisibility() == View.VISIBLE && sw > 0 && rl >= 0 && room > 0) {
-                int base = Math.max(1, Math.min(sw - ui.dp(76), ui.dp(360)));
-                int edge = rl + rw >= sw ? sw - rl : rw;
-                int narrow = Math.max(1, Math.min(base, sw - 2 * (edge + ui.dp(8))));
-                if (narrow < base) {
-                    int normal = View.MeasureSpec.makeMeasureSpec(base, View.MeasureSpec.EXACTLY);
-                    if (width != normal) super.onMeasure(normal, height);
-                    int bottom = rootF.getMeasuredHeight() - ui.dp(78);
-                    if (a.railBottomPx() + ui.dp(8) > bottom - getMeasuredHeight() && a.railTopPx() < bottom)
-                        super.onMeasure(View.MeasureSpec.makeMeasureSpec(narrow, View.MeasureSpec.EXACTLY), height);
-                }
-            }
         }
         @Override protected void onDraw(Canvas c) {
             super.onDraw(c);
@@ -538,11 +523,14 @@ final class CadUi {
     }
     private Button btn(String s, boolean filled, View.OnClickListener l) { Button b = ui.button(s, filled); b.setOnClickListener(l); b.setMinHeight(0); b.setMinimumHeight(ui.dp(46)); return b; }
     private Button circleAction(String icon, String label, View.OnClickListener action) {
-        Button b = btn(label, false, action);
+        return circleAction(icon,label,false,action);
+    }
+    private Button circleAction(String icon, String label, boolean filled, View.OnClickListener action) {
+        Button b = btn(label, filled, action);
         int size = ui.dp(18);
         Path path = androidx.core.graphics.PathParser.createPathFromPathData(Icon.pathData(icon));
         Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
-        pen.setColor(ui.primary); pen.setStyle(Paint.Style.STROKE); pen.setStrokeWidth(2);
+        pen.setColor(filled ? ui.onPrimary : ui.primary); pen.setStyle(Paint.Style.STROKE); pen.setStrokeWidth(2);
         pen.setStrokeCap(Paint.Cap.ROUND); pen.setStrokeJoin(Paint.Join.ROUND);
         android.graphics.drawable.Drawable d = new android.graphics.drawable.Drawable() {
             @Override public void draw(Canvas canvas) {
@@ -561,17 +549,23 @@ final class CadUi {
         b.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         return b;
     }
-    /** The two marked typed-circle actions always share one row equally. Labels can wrap. */
-    private void circleActionPair(Button arrow, Button check) {
+    /** The two primary circle actions always share one row equally. Labels can wrap. */
+    private void circleActionPair(Button first, Button second) {
         LinearLayout row = ui.hbox();
-        for (Button b : new Button[]{arrow, check}) {
+        for (Button b : new Button[]{first, second}) {
             b.setMinWidth(0); b.setMinimumWidth(0);
             b.setTextSize(13);
-            b.setPaddingRelative(ui.dp(6), ui.dp(8), ui.dp(6), ui.dp(8));
-            b.setCompoundDrawablePadding(ui.dp(5));
+            b.setPaddingRelative(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(8));
+            b.setCompoundDrawablePadding(ui.dp(2));
+            // Mirror the icon's occupied space so that the caption is truly centered.
+            android.graphics.drawable.Drawable glyph=b.getCompoundDrawablesRelative()[0];
+            android.graphics.drawable.Drawable spacer=new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT);
+            glyph.setBounds(0,0,ui.dp(12),ui.dp(12)); spacer.setBounds(glyph.getBounds());
+            b.setCompoundDrawablesRelative(glyph,null,spacer,null);
+            b.setGravity(Gravity.CENTER); b.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
             b.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1f);
-            if (b == check) lp.setMarginStart(ui.dp(8));
+            if (b == second) lp.setMarginStart(ui.dp(8));
             row.addView(b, lp);
         }
         card.addView(row, ui.lp(-1, -2, 0, 4, 0, 0));
@@ -636,14 +630,8 @@ final class CadUi {
             if (w <= 0 || h <= 0) return;
             int columnHeight = a.mapZoomCol.getHeight();
             if (columnHeight <= 0) columnHeight = ui.dp(112);
-            int obstruction = zoomBaseMargin;
-            if (card != null && card.getVisibility() == View.VISIBLE && cardWrap.getHeight() > 0) {
-                boolean railOnLeft = a.railLeftPx() >= 0 && a.railLeftPx() + ui.dp(23) < w / 2f;
-                int edge = ui.dp(66);
-                boolean zoomOverlaps = railOnLeft ? cardWrap.getRight() > w - edge : cardWrap.getLeft() < edge;
-                if (zoomOverlaps) obstruction = Math.max(obstruction, h - cardWrap.getTop() + ui.dp(8));
-            }
-            int top = Math.max(ui.dp(8), Math.min((h - columnHeight) / 2, h - obstruction - columnHeight));   // midpoint on the map's vertical centre (Basem, Dec 10: عدسات الزوم فالنص)
+            // The lenses stay at the map midpoint, even when a card covers them.
+            int top = Math.max(ui.dp(8), (h - columnHeight) / 2);
             float rl = a.railLeftPx();
             int gravity = Gravity.TOP | (rl >= 0 && rl + ui.dp(23) < w / 2f ? Gravity.RIGHT : Gravity.LEFT);
             FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) a.mapZoomCol.getLayoutParams();
@@ -663,10 +651,11 @@ final class CadUi {
         });
     }
     /** Bottom panels are centered cards of a fixed width (approved Dec 10: الكروت فى نص الشاشه بالعرض), with a pointer triangle under the card aiming at the Select cell. */
+    private int normalCardWidth(int sw) { return Math.max(1, Math.min(sw - ui.dp(76), ui.dp(360))); }
     void clampCardMargins() {
         if (cardWrap == null || rootF == null) return;
         int sw = rootF.getWidth(); if (sw <= 0) return;
-        int w = Math.max(1, Math.min(sw - ui.dp(76), ui.dp(360)));
+        int w = normalCardWidth(sw);
         FrameLayout.LayoutParams cp = (FrameLayout.LayoutParams) cardWrap.getLayoutParams();
         if (cp.width != w || cp.bottomMargin != ui.dp(78) || cp.gravity != (Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL)) {
             cp.width = w; cp.setMargins(0, 0, 0, ui.dp(78)); cp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL; cardWrap.setLayoutParams(cp);
@@ -689,18 +678,18 @@ final class CadUi {
         if (selMode && breakOp) {   // break-at-point (approved breakfix25, Dec 10): step 2 drops a draggable marker - nothing is cut until Cut here
             card.setVisibility(View.VISIBLE);
             breakDistLabel = null;
-            if (breakStage == 0) {
-                card.addView(t(ui.t("Step 1: tap the polyline to break", "الخطوة ١: المس البولي لاين المراد كسره"), 13, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 8));
-                card.addView(btn(ui.t("Cancel", "إلغاء"), false, v -> { breakOp = false; breakReset(); refreshCard(); }), new LinearLayout.LayoutParams(-1, ui.dp(46)));
-            } else {
+            TextView step = t(breakStage == 0 ? ui.t("Step 1: tap the polyline to break", "الخطوة ١: المس البولي لاين المراد كسره")
+                    : ui.t("Step 2: place the cut", "الخطوة ٢: حدد مكان الكسر"), 13, ui.sub, false);
+            step.setPaddingRelative(0, 0, ui.dp(30), 0);
+            step.setMinHeight(ui.dp(26));
+            card.addView(step, ui.lp(-1, -2, 0, 0, 0, breakStage == 0 ? 0 : 2));
+            if (breakStage != 0) {
                 Store.SLine bl = selKind == 1 && selIdx >= 0 && selIdx < store.lines.size() ? store.lines.get(selIdx) : null;
-                card.addView(t(ui.t("Step 2: place the cut", "الخطوة ٢: حدد مكان الكسر"), 13, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 2));
-                breakDistLabel = t(bl != null && breakSeg >= 0 ? breakDistText(bl) : ui.t("Tap on the polyline to drop the marker", "المس البولي لاين لإسقاط العلامة"), 16, ui.text, true);
+                breakDistLabel = t(bl != null && breakEN != null ? breakDistText(bl) : ui.t("Tap on the polyline to drop the marker", "المس البولي لاين لإسقاط العلامة"), 16, ui.text, true);
                 card.addView(breakDistLabel, ui.lp(-1, -2, 0, 2, 0, 2));
-                card.addView(t(ui.t("Tap drops the marker - drag it to the exact spot, it snaps to vertices. Nothing is cut until you confirm. Undo stays one tap away.", "اللمس يُسقط العلامة - اسحبها للمكان الدقيق، وهي تثبت على الرؤوس. لا يُكسر شيء حتى تؤكد. التراجع على بعد ضغطة."), 12, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 6));
-                Button cancel = btn(ui.t("Cancel", "إلغاء"), false, v -> { breakOp = false; breakReset(); refreshBar(); refreshCard(); map.invalidate(); });
+                card.addView(t(ui.t("Drag the marker into place. It snaps to vertices. Nothing is cut until you confirm.", "اسحب العلامة إلى المكان المطلوب. تثبت على الرؤوس، ولا يُقطع شيء قبل التأكيد."), 12, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 6));
                 Button cut = btn(ui.t("Cut here", "اكسر هنا"), true, v -> applyBreakCut());
-                actionRow(card, 46, 2, cut, cancel);
+                actionRow(card, 46, 2, cut);
             }
             return;
         }
@@ -713,10 +702,12 @@ final class CadUi {
         if (mode == MEASURE) { measureCard(); return; }
         if (mode == CLOUD) {
             card.setVisibility(View.VISIBLE);
-            card.addView(t(ui.t("Tap a saved closed shape to outline it with a revision cloud, or draw a cloud with points.", "المس شكلًا محفوظًا لعمل سحابة حوله، أو ارسم سحابة بنقط."), 13, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 8));
+            TextView prompt = t(ui.t("Tap a saved closed shape to outline it with a revision cloud, or draw a cloud with points.", "المس شكلًا محفوظًا لعمل سحابة حوله، أو ارسم سحابة بنقط."), 13, ui.sub, false);
+            prompt.setPaddingRelative(0, 0, ui.dp(30), 0);
+            prompt.setMinHeight(ui.dp(26));
+            card.addView(prompt, ui.lp(-1, -2, 0, 0, 0, 8));
             Button dc = btn(ui.t("Draw cloud", "ارسم سحابة"), true, v -> startCloudDraw()); dc.setMinimumHeight(ui.dp(48));   // wrap height, same size at normal font
             card.addView(dc, ui.lp(-1, -2, 0, 0, 0, 6));
-            card.addView(btn(ui.t("Cancel", "إلغاء"), false, v -> setMode(SELECT)), new LinearLayout.LayoutParams(-1, -2));
             return;
         }
         card.setVisibility(View.VISIBLE);
@@ -751,9 +742,17 @@ final class CadUi {
             if (mode == CIRCLE && !draft.isEmpty() && !Crs.fromKey(store.crsKey()).geographic && circleTyped) {
                 typedCircleRow();
                 Button reset = circleAction("undo", ui.t("Undo", "تراجع"), v -> { draft.clear(); resetDims(); moved(); refreshCard(); map.invalidate(); });
-                Button create = circleAction("check", ui.t("Create", "إنشاء"), v -> createCircleTyped());
+                Button create = circleAction("check", ui.t("Create", "إنشاء"), true, v -> createCircleFromSizeOrMap());
                 circleActionPair(reset, create);
-                card.addView(btn(ui.t("Set radius", "تحديد نصف القطر"), true, v -> addVertex()), ui.lp(-1, -2, 0, 8, 0, 0));
+                card.addView(ui.label(ui.t("Leave blank to use the map radius", "اترك الخانة فارغة لاستخدام نصف القطر من الخريطة"),11,ui.sub,false), ui.lp(-1,-2,0,5,0,0));
+                return;
+            }
+            if (mode == CIRCLE && !draft.isEmpty() && !Crs.fromKey(store.crsKey()).geographic) {
+                Button fromMap = circleAction("check", ui.t("Use map radius", "استخدم نصف القطر من الخريطة"), v -> addVertex());
+                Button type = circleAction("edit", ui.t("Type a size", "اكتب المقاس"), v -> { circleTyped = true; refreshCard(); });
+                circleActionPair(fromMap,type);
+                Button undo = circleAction("undo",ui.t("Reset center","إعادة تحديد المركز"),v -> { draft.clear(); resetDims(); moved(); refreshCard(); map.invalidate(); });
+                card.addView(undo,ui.lp(-1,-2,0,8,0,0));
                 return;
             }
             if (mode == RECT && draft.size() == 1 && !Crs.fromKey(store.crsKey()).geographic) typedRectRow();
@@ -767,10 +766,7 @@ final class CadUi {
                 View.OnClickListener undoAction = v -> { draft.remove(draft.size() - 1); if (draft.isEmpty()) resetDims(); moved(); refreshCard(); map.invalidate(); };
                 Button undo = mode == CIRCLE ? circleAction("undo", ui.t("Reset center", "إعادة تحديد المركز"), undoAction)
                         : btn(ui.t("Undo point", "تراجع عن النقطة"), false, undoAction);
-                if (mode == CIRCLE && !Crs.fromKey(store.crsKey()).geographic) {
-                    Button type = circleAction("edit", ui.t("Type a size", "اكتب المقاس"), v -> { circleTyped = true; refreshCard(); });
-                    actionRow(card, 44, 6, type, undo);
-                } else actionRow(card, 44, 6, undo);
+                actionRow(card, 44, 6, undo);
             }
             return;
         }
@@ -812,7 +808,6 @@ final class CadUi {
         card.addView(r);
         Button add = btn(ui.t("Add point", "إضافة نقطة"), true, v -> addVertex()); add.setMinimumHeight(ui.dp(48));   // its own full-width row: it clipped inside the four-way row (Basem, Dec 12)
         card.addView(add, ui.lp(-1, -2, 0, 8, 0, 0));
-        if (cloudDraw) { Button cc = btn(ui.t("Cancel", "إلغاء"), false, v -> setMode(SELECT)); cc.setMinimumHeight(ui.dp(42)); card.addView(cc, ui.lp(-1, -2, 0, 6, 0, 0)); }
     }
 
     /** Leave the shared corner Close button its own touch target. */
@@ -887,6 +882,14 @@ final class CadUi {
         EditText size=dimEdit(dimDiam ? ui.t("Type the diameter", "اكتب القطر") : ui.t("Type the radius", "اكتب نصف القطر"), true);
         size.setTag("circle-size");
         card.addView(size, ui.lp(-1, -2, 0, 4, 0, 4));
+    }
+    private void createCircleFromSizeOrMap() {
+        if (mode != CIRCLE || draft.size() != 1) return;
+        if (!dimA.trim().isEmpty()) { createCircleTyped(); return; }
+        if (Geo.length(Arrays.asList(draft.get(0),target()),false) < 0.01) {
+            Toast.makeText(a, ui.t("Pick a map point away from the center", "اختر نقطة على الخريطة بعيدة عن المركز"),Toast.LENGTH_SHORT).show(); return;
+        }
+        addVertex();
     }
     void createCircleTyped() {
         if (mode != CIRCLE || draft.size() != 1) return;
@@ -1707,7 +1710,7 @@ final class CadUi {
         if(count>0) card.addView(t(ui.t("Gaps: ", "الفجوات: ")+count+ui.t(" · largest ", " · أكبرها ")+String.format(Locale.US,"%.3f",max)+ui.t(" m", " م"),13,ui.text,false),ui.lp(-1,-2,0,4,0,0));
         if(steps>0) card.addView(t(ui.t("Different elevations kept as recorded", "المناسيب المختلفة تبقى كما هي"),13,ui.text,false),ui.lp(-1,-2,0,4,0,0));
         if(p.parts.stream().anyMatch(Store.SLine::isArc)) card.addView(t(ui.t("Arcs become short segments in the joined shape", "تتحول الأقواس إلى مقاطع قصيرة في الشكل المدمج"),12,ui.sub,false),ui.lp(-1,-2,0,4,0,0));
-        actionRow(card,46,8,btn(ui.t("Join", "دمج"),true,v->confirmJoin()),btn(ui.t("Cancel", "إلغاء"),false,v->cancelJoin()));
+        actionRow(card,46,8,btn(ui.t("Join", "دمج"),true,v->confirmJoin()));
     }
 
     /** Explode the selected shape into plain 2-point open line segments on the same layer and color. One undo. */
@@ -3015,9 +3018,11 @@ final class CadUi {
         if (cornerStage == 0) msg = cornerOp == 2 ? ui.t("Fillet: tap the side to keep on the first line", "تقويس: المس الجزء المراد إبقاؤه من الخط الأول") : cornerOp == 1 ? ui.t("Chamfer: tap the side to keep on the first line", "شطبة: المس الجزء المراد إبقاؤه من الخط الأول") : cornerOp == 3 ? ui.t("Trim: tap the part to remove", "قص: المس الجزء المراد إزالته") : ui.t("Extend: tap near the end to extend", "تمديد: المس بالقرب من الطرف المراد تمديده");
         else if (cornerStage == 1) msg = cornerOp <= 2 ? ui.t("Tap the side to keep on the second line", "المس الجزء المراد إبقاؤه من الخط الثاني") : cornerOp == 3 ? ui.t("Tap the cutting edge", "المس حد القص") : ui.t("Tap the boundary to extend to", "المس حد التمديد");
         else msg = ui.t("Review the preview, then confirm", "راجع المعاينة ثم أكد");
-        card.addView(t(msg, 13, ui.primary, true), ui.lp(-1, -2, 0, 23, 0, 8));   // full width beneath the floating close affordance
-        if (cornerStage == 2) actionRow(card, 46, 0, btn(ui.t("Confirm", "تأكيد"), true, v -> applyCorner2()), btn(ui.t("Cancel", "إلغاء"), false, v -> { cornerReset(); refreshCard(); map.invalidate(); }));
-        else card.addView(btn(ui.t("Cancel", "إلغاء"), false, v -> { cornerReset(); refreshCard(); map.invalidate(); }), new LinearLayout.LayoutParams(-1, -2));
+        TextView prompt = t(msg, 13, ui.primary, true);
+        prompt.setPaddingRelative(0, 0, ui.dp(30), 0);
+        prompt.setMinHeight(ui.dp(26));
+        card.addView(prompt, ui.lp(-1, -2, 0, 0, 0, cornerStage == 2 ? 8 : 0));
+        if (cornerStage == 2) actionRow(card, 46, 0, btn(ui.t("Confirm", "تأكيد"), true, v -> applyCorner2()));
     }
 
     private void textCard() {
@@ -3146,9 +3151,8 @@ final class CadUi {
     private void copyCard() {
         card.setVisibility(View.VISIBLE);
         card.addView(t(ui.t("Drag the copy to its place by the arrows handle.", "اسحب النسخة إلى مكانها من مقبض الأسهم."), 13, ui.sub, false), ui.lp(-1, -2, 0, 23, 0, 8));
-        Button cancel = btn(ui.t("Cancel", "إلغاء"), false, v -> cancelCopy()); cancel.setTextSize(13);
         Button done = btn(ui.t("Done", "تم"), true, v -> confirmCopy()); done.setTextSize(13);
-        actionRow(card, 46, 0, done, cancel);
+        actionRow(card, 46, 0, done);
     }
 
     /** Centre of a shape in its own CRS (circle centre, mean of the vertices otherwise). */

@@ -49,7 +49,7 @@ public class Layout31Test {
     }
     private void idle() { ShadowLooper.runUiThreadTasksIncludingDelayedTasks(); }
     private void layoutMap() {
-        for (int k = 0; k < 2; k++) { layout(a.getWindow().getDecorView(), a.ui.dp(360), a.ui.dp(760)); idle(); }
+        for (int k = 0; k < 2; k++) { View root=a.getWindow().getDecorView(); layout(root, a.ui.dp(360), a.ui.dp(760)); root.getViewTreeObserver().dispatchOnPreDraw(); idle(); }
     }
     private static void layout(View v, int w, int h) {
         v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, h > 0 ? View.MeasureSpec.EXACTLY : View.MeasureSpec.UNSPECIFIED));
@@ -264,10 +264,13 @@ public class Layout31Test {
     }
     private void assertCardOpenClean(String lang) {   // card OPEN: undo/redo hidden, X clear of rail and lenses
         assertEquals(lang + ": undo/redo step away while a card is open", View.GONE, a.cad.undoRedoBox.getVisibility());
-        android.graphics.Rect rail = rectOf(a.mapRail()), zoom = rectOf(a.mapZoomCol), x = rectOf(a.cad.cardX);
-        String dbg = " [rail=" + rail + " zoom=" + zoom + " x=" + x + "]";
-        assertFalse(lang + ": the close X never stacks on the button rail" + dbg, android.graphics.Rect.intersects(x, rail));
-        assertFalse(lang + ": the close X never stacks on the zoom lenses" + dbg, android.graphics.Rect.intersects(x, zoom));
+        android.graphics.Rect x = rectOf(a.cad.cardX);
+        for (ViewGroup group : new ViewGroup[] {(ViewGroup)a.mapRail(), a.mapZoomCol})
+            for (int i=0;i<group.getChildCount();i++) {
+                View control=group.getChildAt(i);
+                if (android.graphics.Rect.intersects(x,rectOf(control)))
+                    assertEquals(lang + ": X takes precedence over covered control",View.INVISIBLE,control.getVisibility());
+            }
     }
     @Test public void undoRedoNeverStackOnControlsEnAndAr() {
         selectLine(); layoutMap(); layoutMap();   // settle the posted re-positioning (device: next frames)
@@ -309,9 +312,13 @@ public class Layout31Test {
         assertEquals("a tap covered by the card never reaches undo", 1, a.cad.selKind);
         if (a.cad.card.getVisibility() != View.VISIBLE) { selectLine(); layoutMap(); layoutMap(); }   // re-open for the next checks
         double z0 = a.map.getZoomLevelDouble();   // (b) uncovered controls act: zoom-out zooms out
-        float[] zo = center(a.mapZoomCol.getChildAt(1));
+        View minus = a.mapZoomCol.getChildAt(1);
+        float[] zo = center(minus);
+        boolean clear=minus.getVisibility()==View.VISIBLE;
         tap(root, zo[0], zo[1]);
-        assertTrue("zoom-out still works with the card open", a.map.getZoomLevelDouble() < z0);
+        if (clear) assertTrue("uncovered zoom-out works", a.map.getZoomLevelDouble() < z0);
+        else assertEquals("covered zoom cannot fire", z0, a.map.getZoomLevelDouble(),0);
+        if (!a.cad.card.isShown()) { selectLine(); layoutMap(); }
         float[] plus = center(((ViewGroup) a.mapRail()).getChildAt(2));   // uncovered Add opens its menu
         tap(root, plus[0], plus[1]);
         assertNotNull("Add still opens its menu with the card open", a.addPopup);
@@ -333,9 +340,13 @@ public class Layout31Test {
         assertEquals("AR: a tap covered by the card never reaches undo", 1, a.cad.selKind);
         if (a.cad.card.getVisibility() != View.VISIBLE) { selectLine(); layoutMap(); layoutMap(); }
         double z0ar = a.map.getZoomLevelDouble();
-        float[] zoAr = center(a.mapZoomCol.getChildAt(1));
+        View minusAr = a.mapZoomCol.getChildAt(1);
+        float[] zoAr = center(minusAr);
+        boolean clearAr=minusAr.getVisibility()==View.VISIBLE;
         tap(root, zoAr[0], zoAr[1]);
-        assertTrue("AR: zoom-out still works with the card open", a.map.getZoomLevelDouble() < z0ar);
+        if (clearAr) assertTrue("AR: uncovered zoom-out works", a.map.getZoomLevelDouble() < z0ar);
+        else assertEquals("AR: covered zoom cannot fire", z0ar, a.map.getZoomLevelDouble(),0);
+        if (!a.cad.card.isShown()) { selectLine(); layoutMap(); }
         float[] xAr = center(a.cad.cardX);
         tap(root, xAr[0], xAr[1]);
         assertEquals("AR: the close X works", View.GONE, a.cad.card.getVisibility());
