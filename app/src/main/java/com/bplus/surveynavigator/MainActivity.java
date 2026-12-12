@@ -480,7 +480,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         row.addView(fab("layers", false, 46, v -> cad.layersSheet(v)), ui.lp(ui.dp(46), ui.dp(46), 8, 0, 0, 0));
         top.addView(row);
         styleSeg = new LinearLayout(this); styleSeg.setOrientation(LinearLayout.HORIZONTAL);
-        top.addView(styleSeg, ui.lp(-2, -2, 0, 10, 0, 0));
+        top.addView(styleSeg, ui.lp(-1, -2, 0, 10, 0, 0));
         rebuildStyleSeg();
         f.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP)); mapNormalTop = top;
         // normal fabs: the button rail. Right side by default; long-press drags it, position is remembered (approved mockup, Dec 8).
@@ -609,6 +609,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     float railLeftPx() { return mapNormalFabs == null || mapNormalFabs.getWidth() == 0 ? -1 : mapNormalFabs.getLeft(); }
     float railRightPx() { return mapNormalFabs == null || mapNormalFabs.getWidth() == 0 ? -1 : mapNormalFabs.getRight(); }
     float railBottomPx() { return mapNormalFabs == null || mapNormalFabs.getHeight() == 0 ? -1 : mapNormalFabs.getBottom(); }
+    int mapHeaderBottom() { return mapNormalTop == null ? 0 : mapNormalTop.getBottom(); }
+    int railTopPx() { return mapNormalFabs == null ? -1 : mapNormalFabs.getTop(); }
     View mapRail() { return mapNormalFabs; }   // for tests
 
     private View guideButton() {
@@ -622,6 +624,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         styleSeg.removeAllViews();
         String[] keys = {"nomap", "street", "sat", "hybrid"}; int act = Arrays.asList(keys).indexOf(store.mapStyle()); if (act < 0) act = Arrays.asList(keys).indexOf("street");   // unknown/unset pref must still land on Street (Dec 9)
         LinearLayout seg = segmented(new String[]{ui.t("No Map", "بدون خريطة"), ui.t("Street", "تخطيط"), ui.t("Satellite", "واقعي"), ui.t("Hybrid", "هجين")}, act, i -> { store.prefs.edit().putString("map", keys[i]).apply(); applyStyle(); rebuildStyleSeg(); });
+        for (int i = 0; i < seg.getChildCount(); i++) {
+            TextView label = (TextView) seg.getChildAt(i);
+            label.setPadding(ui.dp(4), ui.dp(7), ui.dp(4), ui.dp(7));
+            label.setMaxLines(2); label.setHorizontallyScrolling(false);
+            seg.getChildAt(i).setLayoutParams(new LinearLayout.LayoutParams(0, -2, i == 0 ? 1.3f : 1f));
+        }
+        seg.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout ib = new FrameLayout(this); ib.setTag("attrSeg");   // (i) merged INTO the map-types strip: last segment, credit card only, never a style (Basem, Dec 10: ادمجها مع الاختيارات)
         ib.addView(icon("info", 15, ui.sub), new FrameLayout.LayoutParams(ui.dp(15), ui.dp(15), Gravity.CENTER));
         ib.setContentDescription(ui.t("Map credits", "حقوق الخريطة")); ib.setOnClickListener(v -> attrCard(v));
@@ -629,7 +638,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         attrSegBtn = ib;
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(ui.dp(30), -1); ilp.gravity = Gravity.CENTER_VERTICAL;
         seg.addView(ib, ilp);
-        styleSeg.addView(seg);
+        styleSeg.addView(seg, new LinearLayout.LayoutParams(-1, -2));
     }
 
     void styleDialog() {
@@ -724,14 +733,31 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         refreshSettingsView();
     }
     private LinearLayout searchModes(String[] labels, int active, IntCb action) {
-        LinearLayout row = ui.hbox(); row.setBackground(ui.round(ui.chip, 22)); row.setPadding(ui.dp(3),ui.dp(3),ui.dp(3),ui.dp(3));
-        for (int i=0;i<labels.length;i++) {
-            final int k=i; TextView t=ui.label(labels[i],13,i==active?Color.WHITE:ui.sub,true);
-            t.setGravity(Gravity.CENTER); t.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); t.setPadding(ui.dp(4),0,ui.dp(4),0);
-            if (i==active) t.setBackground(ui.round(ui.primary,19));
-            t.setOnClickListener(v->action.on(k)); row.addView(t,new LinearLayout.LayoutParams(0,ui.dp(40),1));
+        LinearLayout box=ui.vbox(); box.setBackground(ui.round(ui.chip,22)); box.setPadding(ui.dp(3),ui.dp(3),ui.dp(3),ui.dp(3));
+        final boolean pointModes=labels.length==4;
+        LinearLayout row = ui.hbox();
+        if(pointModes) {
+            // Keep all modes in a single row. At extreme display scales scroll instead of
+            // truncating the names or reducing the user's preferred font size.
+            android.widget.HorizontalScrollView strip=new android.widget.HorizontalScrollView(this);
+            strip.setFillViewport(true);
+            strip.addView(row,new FrameLayout.LayoutParams(-2,-2));
+            box.addView(strip,new LinearLayout.LayoutParams(-1,-2));
+        } else box.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        for(int i=0;i<labels.length;i++) {
+            final int index=i; TextView t=ui.label(labels[i],pointModes&&!ui.ar?12:13,i==active?Color.WHITE:ui.sub,true);
+            t.setGravity(Gravity.CENTER); t.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+            int inset=ui.dp(pointModes?(ui.ar?4:3):2);
+            t.setPadding(inset,ui.dp(4),inset,ui.dp(4)); t.setMinHeight(ui.dp(pointModes?48:40));
+            if(pointModes){
+                t.setMaxLines(1); t.setMinWidth(ui.dp(48));
+                if(!ui.ar)t.setTypeface(android.graphics.Typeface.create("sans-serif-condensed",android.graphics.Typeface.BOLD));
+            }
+            if(i==active)t.setBackground(ui.round(ui.primary,19));
+            t.setOnClickListener(v->action.on(index));
+            row.addView(t,new LinearLayout.LayoutParams(pointModes?-2:0,pointModes?-2:-1,1f));
         }
-        return row;
+        return box;
     }
     /** Points are always available; enable Places separately in Settings. */
     private void searchSheet() {
@@ -754,17 +780,20 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         body.removeAllViews();
         body.setFocusableInTouchMode(true); body.requestFocus();
         final Crs active=Crs.fromKey(store.crsKey());
-        LinearLayout modes=searchModes(new String[]{ui.t("Number or name","رقم أو اسم"),ui.t("Coordinates","الإحداثيات"),ui.t("Elevation","المنسوب"),ui.t("Code","الكود")},mode,i->searchPointsTab(body,i));
+        LinearLayout modes=searchModes(new String[]{ui.t("Name","الاسم"),ui.t("Coordinates","الإحداثيات"),ui.t("Elevation","المنسوب"),ui.t("Code","الكود")},mode,i->searchPointsTab(body,i));
         modes.setTag("pointSearchModes"); body.addView(modes);
         String east=active.geographic?ui.t("Longitude","خط الطول"):ui.t("Easting","الشرقي");
         String north=active.geographic?ui.t("Latitude","خط العرض"):ui.t("Northing","الشمالي");
-        String placeholder= mode==PointSearch.NAME ? ui.t("Point number or name","رقم النقطة أو اسمها") : mode==PointSearch.CODE ? ui.t("Point code","كود النقطة") : mode==PointSearch.Z ? ui.t("Elevation","المنسوب") : ui.t("Coordinates","الإحداثيات");
+        String placeholder= mode==PointSearch.NAME ? ui.t("Point name","اسم النقطة") : mode==PointSearch.CODE ? ui.t("Point code","كود النقطة") : mode==PointSearch.Z ? ui.t("Elevation","المنسوب") : ui.t("Coordinates","الإحداثيات");
         EditText q=edit(placeholder,false);
         q.setTag("pointSearchQuery"); q.setSingleLine(true); q.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        if(mode==PointSearch.COORD || mode==PointSearch.Z) {
-            q.setTextDirection(View.TEXT_DIRECTION_LTR);
-            q.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
-        } else q.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+        final boolean numeric = mode == PointSearch.COORD || mode == PointSearch.Z;
+        // Match the localized field's alignment without reordering digits or the decimal/minus sign.
+        q.setGravity((ui.ar ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL);
+        q.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        q.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        q.setHorizontallyScrolling(false);
+        q.setTextDirection(numeric ? View.TEXT_DIRECTION_LTR : ui.ar ? View.TEXT_DIRECTION_FIRST_STRONG_RTL : View.TEXT_DIRECTION_FIRST_STRONG_LTR);
         if(mode!=PointSearch.NAME) {
             q.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
             android.graphics.drawable.GradientDrawable field=ui.round(ui.chip,10);
@@ -793,9 +822,32 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 LinearLayout col=ui.vbox(); col.setPadding(ui.dp(7),ui.dp(6),ui.dp(7),ui.dp(8));
                 col.addView(ui.label(p.name,15,ui.text,true));
                 if(mode==PointSearch.COORD) {
-                    LinearLayout pair=ui.hbox();
-                    pair.addView(searchValue(east,localizedDigits(ev),PointSearch.showsFragment(ev,q.getText().toString())),new LinearLayout.LayoutParams(0,-2,1));
-                    pair.addView(searchValue(north,localizedDigits(nv),PointSearch.showsFragment(nv,q.getText().toString())),new LinearLayout.LayoutParams(0,-2,1));
+                    LinearLayout pair=new LinearLayout(MainActivity.this) {
+                        @Override protected void onMeasure(int w,int h) {
+                            int available=View.MeasureSpec.getSize(w);
+                            boolean stack=false;
+                            if (available>0 && View.MeasureSpec.getMode(w)!=View.MeasureSpec.UNSPECIFIED) {
+                                for(int j=0;j<getChildCount();j++) {
+                                    LinearLayout valueRow=(LinearLayout)getChildAt(j); float need=0;
+                                    for(int k=0;k<valueRow.getChildCount();k++) {
+                                        TextView t=(TextView)valueRow.getChildAt(k);
+                                        need+=android.text.Layout.getDesiredWidth(t.getText(),t.getPaint())+t.getPaddingStart()+t.getPaddingEnd()+2;
+                                    }
+                                    if (need>available/2f) stack=true;
+                                }
+                            }
+                            setOrientation(stack?VERTICAL:HORIZONTAL);
+                            for(int j=0;j<getChildCount();j++) {
+                                LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)getChildAt(j).getLayoutParams();
+                                lp.width=stack?LayoutParams.MATCH_PARENT:0; lp.weight=stack?0f:1f;
+                            }
+                            super.onMeasure(w,h);
+                        }
+                    };
+                    View eValue=searchValue(east,localizedDigits(ev),PointSearch.showsFragment(ev,q.getText().toString())); eValue.setTag("result-easting");
+                    View nValue=searchValue(north,localizedDigits(nv),PointSearch.showsFragment(nv,q.getText().toString())); nValue.setTag("result-northing");
+                    pair.addView(eValue,new LinearLayout.LayoutParams(0,-2,1));
+                    pair.addView(nValue,new LinearLayout.LayoutParams(0,-2,1));
                     col.addView(pair);
                 } else if(mode==PointSearch.Z || mode==PointSearch.CODE) {
                     String value=mode==PointSearch.Z ? z : p.code;

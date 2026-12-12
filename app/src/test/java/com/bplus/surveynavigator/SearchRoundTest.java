@@ -145,7 +145,10 @@ public class SearchRoundTest {
         one.code="CL-01"; two.code="EP-01";three.code="EP-04";noZ.code="ep";
         a.store.points.addAll(List.of(one,two,three,noZ)); a.refreshAll();
         Dialog d=open(a); View r=d.getWindow().getDecorView(); text(r,"الإحداثيات").performClick();
-        assertEquals(4,((ViewGroup)r.findViewWithTag("pointSearchModes")).getChildCount());
+        // Tabs sit inside a scroll container on narrow displays. Assert the visible choices,
+        // not the number of direct children in their layout wrapper.
+        View modes=r.findViewWithTag("pointSearchModes");
+        for(String label:List.of("الاسم","الإحداثيات","المنسوب","الكود")) assertNotNull(label,text(modes,label));
         assertNull(text(r,"الإحداثيان")); assertNull(text(r,"ينتهي بـ"));
         EditText q=r.findViewWithTag("pointSearchQuery"); ListView list=r.findViewWithTag("pointSearchList");
         q.setText("١٢"); assertEquals(2,list.getCount()); q.append("٣"); assertEquals(2,list.getCount());
