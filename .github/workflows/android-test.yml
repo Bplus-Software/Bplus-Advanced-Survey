@@ -34,6 +34,7 @@ jobs:
       - name: Build released 1.0.33 (debug APK, same auto debug key = valid upgrade signer)
         run: |
           git worktree add old advanced-v1.0.33
+          printf '\nandroid { packagingOptions { jniLibs.excludes += ["**/libdwgjni.so"] } }\n' >> old/app/build.gradle
           cd old
           gradle --no-daemon :app:assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk ../out/old-1.0.33.apk
