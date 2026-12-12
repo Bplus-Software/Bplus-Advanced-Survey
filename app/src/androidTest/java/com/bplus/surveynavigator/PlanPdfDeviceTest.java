@@ -48,4 +48,38 @@ public class PlanPdfDeviceTest {
         assertFalse(s.points.get(2).hasZ);
         for (Store.SPoint p : s.points) { assertEquals("", p.zs); assertEquals("", p.zg); }
     }
+    @Test public void upgradeSearchScreensAndLocalJeddah() throws Exception {
+        Context ctx=ApplicationProvider.getApplicationContext();
+        android.content.SharedPreferences prefs=ctx.getSharedPreferences("sn",0);
+        assertFalse(prefs.contains(CleanSearchDeviceTest.KEY));
+        prefs.edit().putString("lang","en").putString("map","nomap").commit();
+        try(androidx.test.core.app.ActivityScenario<MainActivity> scenario=androidx.test.core.app.ActivityScenario.launch(MainActivity.class)) {
+            final android.view.View[] settled=new android.view.View[1];
+            scenario.onActivity(a->{
+                assertEquals(3,a.store.points.size());
+                android.app.Dialog dialog=CleanSearchDeviceTest.open(a);android.view.View root=dialog.getWindow().getDecorView();
+                assertNull(CleanSearchDeviceTest.text(root,"Places"));
+                CleanSearchDeviceTest.text(root,"Coordinates").performClick();CleanSearchDeviceTest.text(root,"Easting").performClick();CleanSearchDeviceTest.text(root,"Starts with").performClick();
+                ((android.widget.EditText)root.findViewWithTag("pointSearchQuery")).setText("٥٥٣١");
+                android.widget.ListView list=root.findViewWithTag("pointSearchList");assertEquals(1,list.getCount());assertEquals("P2",((Store.SPoint)list.getItemAtPosition(0)).name);
+                CleanSearchDeviceTest.text(root,"Northing").performClick();CleanSearchDeviceTest.text(root,"Ends with").performClick();
+                android.widget.EditText q=root.findViewWithTag("pointSearchQuery");q.setText("١٠٠");list=root.findViewWithTag("pointSearchList");assertEquals(1,list.getCount());q.setText("٫٥٠٠");assertEquals(1,list.getCount());
+                CleanSearchDeviceTest.text(root,"Elevation").performClick();((android.widget.EditText)root.findViewWithTag("pointSearchQuery")).setText("0");
+                list=root.findViewWithTag("pointSearchList");assertEquals(1,list.getCount());assertEquals("P2",((Store.SPoint)list.getItemAtPosition(0)).name);
+                list.performItemClick(list.getAdapter().getView(0,null,list),0,0);assertFalse(dialog.isShowing());
+                try { java.lang.reflect.Field f=MainActivity.class.getDeclaredField("selected");f.setAccessible(true);assertEquals(1,f.getInt(a)); }catch(Exception e){throw new AssertionError(e);}
+                try { java.lang.reflect.Method m=MainActivity.class.getDeclaredMethod("setPlacesEnabled",boolean.class);m.setAccessible(true);m.invoke(a,true); }catch(Exception e){throw new AssertionError(e);}
+                android.view.View view=CleanSearchDeviceTest.open(a).getWindow().getDecorView();CleanSearchDeviceTest.text(view,"Places").performClick();
+                ((android.widget.EditText)view.findViewWithTag("placesQuery")).setText("حي الصفا");
+                android.widget.LinearLayout results=view.findViewWithTag("placesResults");assertEquals(0,results.getChildCount());view.findViewWithTag("placesSubmit").performClick();settled[0]=view;
+            });
+            java.util.concurrent.atomic.AtomicBoolean found=new java.util.concurrent.atomic.AtomicBoolean();
+            for(int i=0;i<80&&!found.get();i++){
+                Thread.sleep(80);
+                scenario.onActivity(a->{ if(CleanSearchDeviceTest.text(settled[0],"Al-Safa")!=null){found.set(true);CleanSearchDeviceTest.shot(a,settled[0],"search-upgrade.png");}});
+            }
+            assertTrue("Offline selection must show actual Al-Safa district",found.get());
+        }
+    }
+
 }

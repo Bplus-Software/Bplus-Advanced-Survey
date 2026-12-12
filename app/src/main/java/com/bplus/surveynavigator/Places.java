@@ -16,32 +16,40 @@ public final class Places {
 
     public static final class R { public String name = "", context = ""; public double lat, lon; public BoundingBox bbox; }
 
-    public static String url(String base, String q, String lang) { return url(base, q, lang, null, null); }
-
-    /** lat/lon = optional map center; the relay turns it into a proximity bias (verified to fix district ranking Dec 11). */
-    public static String url(String base, String q, String lang, Double lat, Double lon) {
-        String u = base + "?q=" + java.net.URLEncoder.encode(q) + "&lang=" + lang;
-        if (lat != null && lon != null) u += "&lat=" + lat + "&lon=" + lon;
-        return u;
+    public static String url(String base, String q, String lang) {
+        try { return base + "?q=" + java.net.URLEncoder.encode(q, "UTF-8") + "&lang=" + ("ar".equals(lang) ? "ar" : "en"); }
+        catch (java.io.UnsupportedEncodingException impossible) { throw new AssertionError(impossible); }
     }
 
-    /** One GET with the app identity; null on any failure (caller falls back, never retries in a storm). */
-    public static String httpGet(String url) { Resp r = httpGet2(url); return r == null ? null : r.body; }
-
-    /** Body + HTTP status: 429 (relay busy) must be distinguishable from a genuine empty result set (Dec 12). */
     public static final class Resp { public final int code; public final String body; Resp(int c, String b) { code = c; body = b; } }
 
-    public static Resp httpGet2(String url) {
-        try {
-            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
-            c.setRequestProperty("User-Agent", "BplusAdvancedSurvey/1.0 (Android)");
-            c.setConnectTimeout(12000); c.setReadTimeout(15000);
-            int code = c.getResponseCode();
-            java.io.InputStream in = code >= 400 && c.getErrorStream() != null ? c.getErrorStream() : c.getInputStream();
-            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(in));
-            StringBuilder b = new StringBuilder(); String line; while ((line = r.readLine()) != null) b.append(line); r.close();
-            return new Resp(code, b.toString());
-        } catch (Exception ex) { return null; }
+    /** One user-submitted request. Cancel disconnects any in-flight connection and blocks queued work. */
+    static final class Request {
+        private volatile boolean cancelled;
+        private java.net.HttpURLConnection connection;
+        synchronized void cancel() { cancelled = true; if (connection != null) connection.disconnect(); }
+        Resp get(String url) {
+            java.net.HttpURLConnection c = null;
+            try {
+                synchronized(this) {
+                    if(cancelled)return null;
+                    c=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();
+                    c.setInstanceFollowRedirects(false);
+                    c.setRequestProperty("User-Agent", "BplusAdvancedSurvey/1.0 (Android)");
+                    c.setConnectTimeout(12000); c.setReadTimeout(15000); connection=c;
+                }
+                if(cancelled)return null;
+                int code=c.getResponseCode();
+                java.io.InputStream in=code>=400 ? c.getErrorStream() : c.getInputStream();
+                if(in==null)return new Resp(code,"");
+                try(java.io.Reader r=new java.io.InputStreamReader(in,java.nio.charset.StandardCharsets.UTF_8)) {
+                    char[] buf=new char[1024]; StringBuilder b=new StringBuilder();
+                    for(int n;!cancelled && (n=r.read(buf))!=-1;) { if(b.length()+n>256000)return null; b.append(buf,0,n); }
+                    return cancelled?null:new Resp(code,b.toString());
+                }
+            } catch(Exception ex) { return null; }
+            finally { synchronized(this) { if(c!=null)c.disconnect(); connection=null; } }
+        }
     }
 
     /** Why a search failed: "busy" on HTTP 429 (relay rate-limit / queue full), else the relay's error marker, else null. */
