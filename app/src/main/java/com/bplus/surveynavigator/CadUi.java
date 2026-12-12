@@ -2338,7 +2338,7 @@ final class CadUi {
             for (Store.SLine l : targets) if (style.changes(l)) { hasChange = true; break; }
             dialog.dismiss(); if (!hasChange) return;
             store.pushUndo(); for (Store.SLine l : targets) style.write(l);
-            store.edited(); changed();
+            store.edited(); clearSel(); changed();
         });
         apply.setTag("batch-apply"); cancel.setTag("batch-cancel");
         footer.addView(cancel, new LinearLayout.LayoutParams(0, ui.dp(48), 1f));

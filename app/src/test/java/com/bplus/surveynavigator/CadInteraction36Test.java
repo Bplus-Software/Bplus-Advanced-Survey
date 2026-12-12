@@ -87,6 +87,13 @@ public class CadInteraction36Test {
         Bitmap b=Bitmap.createBitmap(960,1200,Bitmap.Config.ARGB_8888); b.eraseColor(color);
         ((Overlay)field(a.cad,"overlay")).draw(new Canvas(b),a.map,false);return b;
     }
+    Bitmap fullMap(int color) throws Exception {
+        Bitmap b=Bitmap.createBitmap(960,1200,Bitmap.Config.ARGB_8888); b.eraseColor(color);
+        Canvas canvas=new Canvas(b);
+        ((Overlay)field(a,"mapOverlay")).draw(canvas,a.map,false);
+        ((Overlay)field(a.cad,"overlay")).draw(canvas,a.map,false);
+        return b;
+    }
     static int orange(Bitmap b) { int sum=0; for(int y=0;y<b.getHeight();y++)for(int x=0;x<b.getWidth();x++)if(b.getPixel(x,y)==0xFFFF9A45)sum++; return sum; }
     void box(float x0,float y0,float x1,float y1) { a.cad.applyBoxSelect(x0,y0,x1,y1,true,a.map); }
     @Test public void cadTextSingleBoxSimilarClearAndDarkLight() throws Exception {
@@ -129,12 +136,16 @@ public class CadInteraction36Test {
         a.cad.selSet.add(0);a.cad.selSet.add(1);a.cad.selIdx=0;a.cad.refreshCard();
         assertNotNull(find(a.cad.card,"Layer"));
         press(find(a.cad.card,"Properties")); assertFalse(dialog().findViewWithTag("batch-apply").isEnabled());
-        setBatch(0,"ACI 4"); assertEquals(0x123456,l0.colorRgb); press(dialog().findViewWithTag("batch-cancel"));assertFalse(a.store.canUndo());
+        setBatch(0,"ACI 4"); assertEquals(0x123456,l0.colorRgb); press(dialog().findViewWithTag("batch-cancel"));assertFalse(a.store.canUndo());assertEquals(Arrays.asList(0,1),a.cad.selSet);assertEquals(Arrays.asList(0),a.cad.selTxts);
         press(find(a.cad.card,"Properties")); setBatch(1,"0.35 mm");setBatch(2,"Dashed");
         View screen=dialog(); screen.measure(View.MeasureSpec.makeMeasureSpec(912,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(2100,View.MeasureSpec.AT_MOST)); screen.layout(0,0,screen.getMeasuredWidth(),screen.getMeasuredHeight()); save(screen,"batch-en");
+        Bitmap before=overlay(0xffededeb); assertTrue(orange(before)>0); before.recycle(); Bitmap mapBefore=fullMap(0xffededeb);save(mapBefore,"37-apply-highlight");mapBefore.recycle();
         press(screen.findViewWithTag("batch-apply"));
+        assertTrue(a.cad.selSet.isEmpty() && a.cad.selTxts.isEmpty() && a.cad.selPts.isEmpty() && a.cad.selIns.isEmpty());
+        Bitmap after=overlay(0xffededeb); assertEquals(0,orange(after)); after.recycle(); Bitmap mapAfter=fullMap(0xffededeb);save(mapAfter,"37-applied-clear");mapAfter.recycle();
         assertEquals(35,l0.weight);assertEquals(35,l1.weight);assertEquals("DASHED",l0.ltype);assertEquals("DASHED",l1.ltype);assertEquals(0x123456,l0.colorRgb);assertEquals(5,l1.color);assertEquals(25,other.weight);assertEquals("CONTINUOUS",other.ltype);assertEquals(25,layer.weight);assertEquals(0x123456,tx.colorRgb);
         assertTrue(a.store.undo());assertFalse(a.store.canUndo());assertEquals(13,a.store.lines.get(0).weight);assertEquals("CENTER",a.store.lines.get(0).ltype);
+        assertTrue(a.cad.selSet.isEmpty()); a.cad.selKind=1; a.cad.selIdx=0; a.cad.selSet.addAll(Arrays.asList(0,1));
         a.cad.refreshCard();press(find(a.cad.card,"Properties"));
         setBatch(0,"Auto");setBatch(1,"ByLayer");setBatch(2,"ByLayer");press(dialog().findViewWithTag("batch-apply"));
         assertEquals(0,a.store.lines.get(0).color);assertEquals(0,a.store.lines.get(0).colorRgb);assertEquals(0,a.store.lines.get(0).weight);assertEquals("",a.store.lines.get(0).ltype);

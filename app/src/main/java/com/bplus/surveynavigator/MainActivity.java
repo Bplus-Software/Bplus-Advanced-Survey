@@ -747,37 +747,33 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         host.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
     private void searchPointsTab(LinearLayout body, int mode) {
-        searchPointsTab(body,mode,PointSearch.BOTH,PointSearch.EXACT,"");
-    }
-    private void searchPointsTab(LinearLayout body, int mode, int axis, int match, String initial) {
         body.removeAllViews();
         body.setFocusableInTouchMode(true); body.requestFocus();
         final Crs active=Crs.fromKey(store.crsKey());
-        body.addView(searchModes(new String[]{ui.t("Number or name","رقم أو اسم"),ui.t("Coordinates","الإحداثيات"),ui.t("Elevation","المنسوب")},mode,i->searchPointsTab(body,i)));
+        LinearLayout modes=searchModes(new String[]{ui.t("Number or name","رقم أو اسم"),ui.t("Coordinates","الإحداثيات"),ui.t("Elevation","المنسوب"),ui.t("Code","الكود")},mode,i->searchPointsTab(body,i));
+        modes.setTag("pointSearchModes"); body.addView(modes);
         String east=active.geographic?ui.t("Longitude","خط الطول"):ui.t("Easting","الشرقي");
         String north=active.geographic?ui.t("Latitude","خط العرض"):ui.t("Northing","الشمالي");
-        final EditText[] current=new EditText[1];
-        if(mode==PointSearch.COORD){
-            body.addView(searchModes(new String[]{ui.t("Both","الإحداثيان"),east,north},axis,
-                    i->searchPointsTab(body,mode,i,PointSearch.EXACT,i==axis?current[0].getText().toString():"")),ui.lp(-1,-2,0,5,0,0));
-            if(axis!=PointSearch.BOTH)body.addView(searchModes(new String[]{ui.t("Full number","الرقم كامل"),ui.t("Starts with","يبدأ بـ"),ui.t("Ends with","ينتهي بـ")},match,
-                    i->searchPointsTab(body,mode,axis,i,current[0].getText().toString())),ui.lp(-1,-2,0,5,0,0));
-        }
-        EditText q=edit(mode==PointSearch.NAME ? ui.t("Point number or name","رقم النقطة أو اسمها") : mode==PointSearch.Z ? ui.t("Elevation","المنسوب") : axis==PointSearch.BOTH ? ui.t("Coordinate pair","زوج الإحداثيات") : axis==PointSearch.EAST?east:north,false);
-        current[0]=q;
+        String placeholder= mode==PointSearch.NAME ? ui.t("Point number or name","رقم النقطة أو اسمها") : mode==PointSearch.CODE ? ui.t("Point code","كود النقطة") : mode==PointSearch.Z ? ui.t("Elevation","المنسوب") : ui.t("Coordinates","الإحداثيات");
+        EditText q=edit(placeholder,false);
         q.setTag("pointSearchQuery"); q.setSingleLine(true); q.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        if(mode!=PointSearch.NAME) q.setTextDirection(View.TEXT_DIRECTION_LTR);
-        q.setText(initial);
+        if(mode==PointSearch.COORD || mode==PointSearch.Z) {
+            q.setTextDirection(View.TEXT_DIRECTION_LTR);
+            q.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+        } else q.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+        if(mode!=PointSearch.NAME) {
+            q.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+            android.graphics.drawable.GradientDrawable field=ui.round(ui.chip,10);
+            field.setStroke(ui.dp(1),ui.primary); q.setBackground(field);
+            q.setPaddingRelative(ui.dp(11),ui.dp(9),ui.dp(11),ui.dp(9)); q.setMinHeight(ui.dp(44));
+        }
         body.addView(q,ui.lp(-1,-2,0,5,0,4));
         String hintText=ui.t("Current project only · works offline","داخل المشروع فقط · بدون إنترنت");
-        if(mode==PointSearch.COORD){
-            String label=axis==PointSearch.BOTH?(active.geographic?ui.t("Latitude then longitude","خط العرض ثم خط الطول"):ui.t("Easting then northing","الشرقي ثم الشمالي")):axis==PointSearch.EAST?east:north;
-            body.addView(ui.label(label+" · "+active.label,11,ui.sub,false));
-            hintText=axis==PointSearch.BOTH?ui.t("Separate with a space or semicolon.","افصل بمسافة أو فاصلة منقوطة.") : match==PointSearch.EXACT?ui.t("Match the full number.","مطابقة الرقم كاملًا.") : ui.t("Digits alone match before the decimal. Include the decimal mark for fractions.","الأرقام وحدها تطابق قبل العلامة العشرية. أضف العلامة للبحث بالكسور.");
-        }
-        TextView hint=ui.label(hintText,11,ui.sub,false);
-        body.addView(hint,ui.lp(-1,-2,0,3,0,4));
-        TextView count=ui.label("",12,ui.sub,false); body.addView(count,ui.lp(-1,-2,0,3,0,4));
+        if(mode==PointSearch.COORD) hintText=active.geographic ? ui.t("Type any part of the latitude or longitude","اكتب أي جزء من خط العرض أو خط الطول") : ui.t("Type any part of the easting or northing","اكتب أي جزء من الشرقي أو الشمالي");
+        if(mode==PointSearch.Z) hintText=ui.t("Type any part of the elevation","اكتب أي جزء من المنسوب");
+        if(mode==PointSearch.CODE) hintText=ui.t("Type any part of the code","اكتب أي جزء من الكود");
+        body.addView(ui.label(hintText,11,ui.sub,false),ui.lp(-1,-2,0,3,0,4));
+        TextView count=ui.label("",12,ui.sub,true); count.setTag("pointSearchCount"); body.addView(count,ui.lp(-1,-2,0,3,0,4));
         ListView lv=new ListView(this); lv.setTag("pointSearchList"); lv.setNestedScrollingEnabled(true);
         body.addView(lv,new LinearLayout.LayoutParams(-1,ui.dp(178)));
         class Rows extends android.widget.BaseAdapter {
@@ -787,10 +783,25 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             @Override public long getItemId(int i){return i;}
             @Override public View getView(int i,View recycled,android.view.ViewGroup parent){
                 Store.SPoint p=getItem(i); double[] en=PointSearch.inProject(p,active);
-                String xy=active.geographic ? String.format(Locale.US,"Lat: %.7f   Lon: %.7f",en[1],en[0]) : String.format(Locale.US,"E: %1$."+(prec()+2)+"f   N: %2$."+(prec()+2)+"f",en[0],en[1]);
-                if(p.hasZ) xy+=String.format(Locale.US,"   Z: %.2f",p.z);
+                int dp=coordPlaces(active.geographic);
+                String ev=NumberDisplay.decimal(en[0],dp), nv=NumberDisplay.decimal(en[1],dp);
+                String z=p.hasZ ? NumberDisplay.decimal(p.z,elevationPlaces()) : "";
                 LinearLayout col=ui.vbox(); col.setPadding(ui.dp(7),ui.dp(6),ui.dp(7),ui.dp(8));
-                col.addView(ui.label(p.name,15,ui.text,true)); TextView pos=ui.label(xy,12,ui.sub,false); pos.setTextDirection(View.TEXT_DIRECTION_LTR); col.addView(pos); return col;
+                col.addView(ui.label(p.name,15,ui.text,true));
+                if(mode==PointSearch.COORD) {
+                    LinearLayout pair=ui.hbox();
+                    pair.addView(searchValue(east,localizedDigits(ev),PointSearch.showsFragment(ev,q.getText().toString())),new LinearLayout.LayoutParams(0,-2,1));
+                    pair.addView(searchValue(north,localizedDigits(nv),PointSearch.showsFragment(nv,q.getText().toString())),new LinearLayout.LayoutParams(0,-2,1));
+                    col.addView(pair);
+                } else if(mode==PointSearch.Z || mode==PointSearch.CODE) {
+                    String value=mode==PointSearch.Z ? z : p.code;
+                    if(value!=null && !value.isEmpty()) col.addView(searchValue(mode==PointSearch.Z ? ui.t("Elevation","المنسوب") : ui.t("Code","الكود"),mode==PointSearch.Z?localizedDigits(value):value,true));
+                } else {
+                    String xy=active.geographic ? "Lat: "+nv+"   Lon: "+ev : "E: "+ev+"   N: "+nv;
+                    if(p.hasZ) xy+="   Z: "+z;
+                    TextView pos=ui.label(xy,12,ui.sub,false); pos.setTextDirection(View.TEXT_DIRECTION_LTR); col.addView(pos);
+                }
+                return col;
             }
         }
         Rows rows=new Rows(); lv.setAdapter(rows);
@@ -798,9 +809,12 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         Runnable apply=()->{
             String search=q.getText().toString();
             try {
-                rows.points=PointSearch.find(store.points,active,mode,search,prec()+2,axis,match);
-                int n=rows.points.size(); count.setText(n==0?(search.trim().isEmpty()?ui.t("No points yet","لا توجد نقاط بعد"):ui.t("No matching points","لا توجد نقاط مطابقة")):ui.t("Points: ","النقط: ")+n);
-            } catch(IllegalArgumentException ex) { rows.points=java.util.Collections.emptyList(); count.setText(mode==PointSearch.Z?ui.t("Enter an elevation","اكتب قيمة المنسوب"):axis==PointSearch.BOTH?ui.t("Enter two numbers","اكتب رقمين"):ui.t("Enter a valid number","اكتب رقمًا صحيح الصيغة")); }
+                rows.points=PointSearch.findLive(store.points,active,mode,search,prec()+2);
+                count.setText((search.trim().isEmpty()?ui.t("Points: ","عدد النقاط: "):ui.t("Matching points: ","عدد النقاط المطابقة: "))+localizedDigits(Integer.toString(rows.points.size())));
+            } catch(IllegalArgumentException ex) {
+                rows.points=java.util.Collections.emptyList();
+                count.setText(ui.t("Matching points: ","عدد النقاط المطابقة: ")+localizedDigits("0"));
+            }
             rows.notifyDataSetChanged(); lv.setSelection(0);
         };
         q.addTextChangedListener(new android.text.TextWatcher(){
@@ -810,6 +824,17 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         });
         apply.run();
     }
+    private View searchValue(String label,String value,boolean matched) {
+        LinearLayout row=ui.hbox();
+        row.addView(ui.label(label,11,ui.sub,false));
+        TextView v=ui.label(value,12,matched ? ui.primary : ui.sub,matched);
+        v.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+        v.setPaddingRelative(ui.dp(5),0,ui.dp(5),0);
+        v.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
+        row.addView(v,new LinearLayout.LayoutParams(0,-2,1));
+        return row;
+    }
+
     private void searchPlacesTab(LinearLayout body, Dialog host) {
         LinearLayout panel=ui.vbox(); panel.setTag("placesPanel"); body.addView(panel);
         panel.setFocusableInTouchMode(true); panel.requestFocus();
@@ -927,7 +952,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         Store.SPoint p = store.points.get(selected);
         selTitle.setText(p.name);
         selSub.removeAllViews();   // each readout is its own shrink-to-fit line: coordinates never wrap mid-value (device screenshot Dec 10)
-        String co = fmtCoord(p); if (!p.hasZ) co = co.replaceAll("\\s+Z:.*$", "");
+        String co = fmtCoord(p);
         selSub.addView(ui.fitLine(co, 12, ui.sub));
         if (p.code != null && !p.code.isEmpty()) selSub.addView(ui.fitLine(ui.t("Code: ", "الكود: ") + p.code, 12, ui.sub));
         double[] d = distTo(p);
@@ -1059,10 +1084,17 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         return String.format(Locale.US, "%d\u00B0%02d'%04.1f\"%c", d, m, sec, h);
     }
 
+    private String localizedDigits(String value) { return NumberDisplay.digits(value,ui.ar); }
+    private int coordPlaces(boolean geographic) {
+        return NumberDisplay.places(store.prefs.getInt(NumberDisplay.COORD,NumberDisplay.AUTO),geographic ? 7 : prec()+2);
+    }
+    private int elevationPlaces() { return NumberDisplay.places(store.prefs.getInt(NumberDisplay.ELEVATION,2),2); }
     private String fmtCoord(Store.SPoint p) {
-        Crs c = Crs.fromKey(p.crs);
-        if (c.geographic) return dmsFmt() ? dms(p.n, 'N', 'S') + "  " + dms(p.e, 'E', 'W') : String.format(Locale.US, "lat %.7f  lon %.7f", p.n, p.e);
-        return String.format(Locale.US, "E:%1$." + (prec() + 2) + "f  N:%2$." + (prec() + 2) + "f  Z:%3$.2f", p.e, p.n, p.z);   // colon after the letter (Basem, Dec 10)
+        Crs c=Crs.fromKey(p.crs);
+        int dp=coordPlaces(c.geographic);
+        String e=NumberDisplay.decimal(p.e,dp), n=NumberDisplay.decimal(p.n,dp);
+        String xy=c.geographic ? (dmsFmt() ? dms(p.n,'N','S') + "  " + dms(p.e,'E','W') : "lat "+n+"  lon "+e) : "E:"+e+"  N:"+n;
+        return p.hasZ ? xy + "  Z:" + NumberDisplay.decimal(p.z,elevationPlaces()) : xy;
     }
 
     String fmtDist(double m) { return m >= 1000 ? String.format(Locale.US, "%.2f ", m / 1000) + ui.t("km", "كم") : String.format(Locale.US, "%1$." + prec() + "f ", m) + ui.t("m", "م"); }
@@ -1427,7 +1459,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         /** Point name label with declutter: tries above-right, below-right, above-left, below-left; hides when every slot
             overlaps an already drawn label. force (the selected point) draws the first slot regardless. */
         void pointLabel(Canvas c, int i, float x, float y, List<RectF> placed, boolean force) {
-            int sig = (MapLabels.num(store.prefs) ? 1 : 0) | (MapLabels.z(store.prefs) ? 2 : 0) | (MapLabels.code(store.prefs) ? 4 : 0) | (MapLabels.vertical(store.prefs) ? 8 : 0);
+            int sig = (MapLabels.num(store.prefs) ? 1 : 0) | (MapLabels.z(store.prefs) ? 2 : 0) | (MapLabels.code(store.prefs) ? 4 : 0) | (MapLabels.vertical(store.prefs) ? 8 : 0) | (elevationPlaces() << 4);
             if (sig != labelCacheSig) { labelCache.clear(); labelCacheSig = sig; }   // label settings changed: rebuild once
             Store.SPoint sp = store.points.get(i);
             Object[] e = labelCache.get(i);
@@ -3027,6 +3059,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         ce.addView(switchRow("search", ui.t("Magnifier loupe", "العدسة المكبرة"), ui.t("Shows above your finger while dragging", "تظهر فوق إصبعك أثناء السحب"), lup, v -> { store.prefs.edit().putBoolean("loupe", !lup).apply(); applySettingsChange(); }));
         ce.addView(ui.divider());
         ce.addView(valueRow(ui.t("Map button position", "موضع أزرار الخريطة"), ui.t("Right side · long-press and slide up or down · snaps to the nearer edge · tap to reset", "الجهة اليمنى · اضغط مطولًا واسحب رأسيًا · يثبت على أقرب حافة · المس لإعادة الضبط"), ui.t("Reset", "إعادة"), v -> { store.prefs.edit().remove("railX").remove("railY").apply(); railResetPending = true; applySettingsChange(); }));
+        col.addView(numberDisplayCard());
         // Show the effective marker setting on all five shapes, retaining actual map status colors.
         LinearLayout pm = ui.cardBox(); pm.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         pm.setTag("point-marker-settings"); col.addView(pm);
@@ -3138,6 +3171,39 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             });
         }
         return root;
+    }
+
+    private View numberDisplayCard() {
+        LinearLayout card=ui.cardBox(); card.setTag("number-display-settings");
+        card.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        card.addView(ui.label(ui.t("Number display","عرض الأرقام"),15,ui.text,true),ui.lp(-2,-2,0,4,0,5));
+        String detail=ui.t("Digits after the decimal point","عدد الخانات بعد العلامة العشرية");
+        for(boolean coords:new boolean[]{true,false}) {
+            String key=coords ? NumberDisplay.COORD : NumberDisplay.ELEVATION;
+            String title=coords ? ui.t("Coordinate decimal places","خانات الإحداثيات") : ui.t("Elevation decimal places","خانات المنسوب");
+            int selected=NumberDisplay.places(store.prefs.getInt(key,coords?NumberDisplay.AUTO:2),coords?NumberDisplay.AUTO:2);
+            LinearLayout row=valueRow(title,detail,selected==NumberDisplay.AUTO ? ui.t("Auto","تلقائي") : localizedDigits(Integer.toString(selected)), v->{
+                int start=coords ? NumberDisplay.AUTO : 0;
+                String[] values=new String[NumberDisplay.MAX-start+1], names=values.clone();
+                for(int j=0;j<values.length;j++) {
+                    values[j]=Integer.toString(start+j);
+                    names[j]=start+j==NumberDisplay.AUTO ? ui.t("Auto","تلقائي") : localizedDigits(values[j]);
+                }
+                optionSheet(title,values,names,Integer.toString(selected),x->{store.prefs.edit().putInt(key,Integer.parseInt(x)).apply(); applySettingsChange();});
+            });
+            row.setTag(key); card.addView(row); if(coords) card.addView(ui.divider());
+        }
+        LinearLayout preview=ui.vbox(); preview.setBackground(ui.round(ui.chip,12));
+        preview.setPadding(ui.dp(12),ui.dp(9),ui.dp(12),ui.dp(9)); preview.setTag("number-display-preview");
+        preview.addView(ui.label(ui.t("Display preview","معاينة العرض"),12,ui.sub,true));
+        Crs active=Crs.fromKey(store.crsKey()); int dp=coordPlaces(active.geographic);
+        preview.addView(searchValue(active.geographic?ui.t("Longitude","خط الطول"):ui.t("Easting","الشرقي"),localizedDigits(NumberDisplay.decimal(active.geographic?46.70123456:521234.12367,dp)),false));
+        preview.addView(searchValue(active.geographic?ui.t("Latitude","خط العرض"):ui.t("Northing","الشمالي"),localizedDigits(NumberDisplay.decimal(active.geographic?24.70123456:2389123.78641,dp)),false));
+        preview.addView(searchValue(ui.t("Elevation","المنسوب"),localizedDigits(NumberDisplay.decimal(145.8246,elevationPlaces())),false));
+        if(active.geographic && dmsFmt()) preview.addView(ui.label(ui.t("This preview shows decimal degrees. The DMS format stays unchanged.","المعاينة بالدرجات العشرية. عرض الدرجات والدقائق والثواني لا يتغيّر."),11,ui.sub,false));
+        card.addView(preview,ui.lp(-1,-2,0,7,0,6));
+        card.addView(ui.label(ui.t("Display only. Original values are unchanged.","يتغيّر العرض فقط، والقيم الأصلية كما هي."),12,ui.sub,false),ui.lp(-1,-2,0,6,0,4));
+        return card;
     }
 
     private LinearLayout switchRow(String ic, String title, String sub, boolean on, View.OnClickListener l) {

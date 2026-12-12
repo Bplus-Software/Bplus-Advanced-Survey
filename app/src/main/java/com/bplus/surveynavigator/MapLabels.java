@@ -4,7 +4,6 @@ package com.bplus.surveynavigator;
 import android.content.SharedPreferences;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 /** What the map draws next to a point: any of number / elevation / code (user picks, multi-select).
     Anything a point does not have is left out. Turning every field off hides labels entirely (device feedback
@@ -21,7 +20,7 @@ public final class MapLabels {
     public static List<String> parts(Store.SPoint p, SharedPreferences prefs) {
         List<String> out = new ArrayList<>();
         if (num(prefs)) out.add(p.name);
-        if (z(prefs) && p.hasZ) out.add(String.format(Locale.US, "%.2f", p.z));
+        if (z(prefs) && p.hasZ) out.add(NumberDisplay.decimal(p.z, NumberDisplay.places(prefs.getInt(NumberDisplay.ELEVATION, 2), 2)));
         if (code(prefs) && p.code != null && !p.code.isEmpty()) out.add(p.code);
         if (out.isEmpty() && anySelected(prefs)) out.add(p.name);   // empty selection means NO label, not the number (device feedback Dec 10)
         return out;
