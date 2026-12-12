@@ -229,7 +229,17 @@ public class Layout31Test {
                 View v = stack.remove(0);
                 if (v instanceof TextView && v.getWidth() > 0) {
                     TextView tv = (TextView) v;
-                    assertTrue(w + " caption '" + tv.getText() + "' fits", tv.getPaint().measureText(tv.getText().toString()) <= v.getWidth() + 1f);
+                    android.text.Layout textLayout = tv.getLayout();
+                    if (textLayout == null) {
+                        layout(tv, v.getWidth(), 0);
+                        textLayout = tv.getLayout();
+                    }
+                    assertNotNull(textLayout);
+                    assertEquals("full caption stays visible", tv.getText().length(), textLayout.getLineEnd(textLayout.getLineCount()-1));
+                    for (int j = 0; j < textLayout.getLineCount(); j++) {
+                        assertEquals("no ellipsis", 0, textLayout.getEllipsisCount(j));
+                        assertTrue(w + " caption '" + tv.getText() + "' fits", textLayout.getLineWidth(j) <= v.getWidth() + 1f);
+                    }
                 }
                 if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) stack.add(((ViewGroup) v).getChildAt(i));
             }
