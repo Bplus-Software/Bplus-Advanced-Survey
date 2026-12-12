@@ -5,6 +5,7 @@ name: android-device-test
 on:
   push:
     branches: [ 'ci/**' ]
+    paths-ignore: ['.github/workflows/android-test.yml']
   workflow_dispatch:
 
 jobs:
@@ -31,13 +32,13 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk out/candidate.apk
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk out/candidate-test.apk
 
-      - name: Build released 1.0.33 (debug APK, same auto debug key = valid upgrade signer)
+      - name: Build released 1.0.34 (debug APK, same auto debug key = valid upgrade signer)
         run: |
-          git worktree add old advanced-v1.0.33
+          git worktree add old advanced-v1.0.34
           printf '\nandroid { packagingOptions { jniLibs.excludes += ["**/libdwgjni.so"] } }\n' >> old/app/build.gradle
           cd old
           gradle --no-daemon :app:assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk ../out/old-1.0.33.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../out/old-1.0.34.apk
 
       - name: Install poppler for PDF inspection
         run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
@@ -64,8 +65,84 @@ jobs:
             adb wait-for-device
             adb shell input keyevent 82
 
-            echo "=== 1) clean install of released 1.0.33 (debug-signed) ==="
-            adb install out/old-1.0.33.apk
+            echo "=== 1) clean install of released 1.0.34 (debug-signed) ==="
+            adb install out/old-1.0.34.apk
+
+            echo "=== 2) seed legacy 1.0.32-format project + prefs as the app user ==="
+            adb push ci/fixtures/old32.json /data/local/tmp/old32.json
+            adb push ci/fixtures/sn-prefs.xml /data/local/tmp/sn.xml
+            adb shell chmod 644 /data/local/tmp/old32.json /data/local/tmp/sn.xml
+            adb shell "run-as com.bplus.advancedsurvey mkdir -p files/projects shared_prefs"
+            adb shell "run-as com.bplus.advancedsurvey cp /data/local/tmp/old32.json files/projects/old32.json"
+            adb shell "run-as com.bplus.advancedsurvey cp /data/local/tmp/sn.xml shared_prefs/sn.xml"
+# real Arabic plan-PDF emission + text extraction, clean-install launch - all on an emulator with the
+# AUTO-GENERATED debug key only. No production signing, no release keys, no distribution.
+name: android-device-test
+on:
+  push:
+    branches: [ 'ci/**' ]
+    paths-ignore: ['.github/workflows/android-test.yml']
+  workflow_dispatch:
+
+jobs:
+  device-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.4'
+
+      - name: Build candidate (debug APK + instrumentation APK, auto debug key)
+        run: |
+          mkdir -p out
+          gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+          cp app/build/outputs/apk/debug/app-debug.apk out/candidate.apk
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk out/candidate-test.apk
+
+      - name: Build released 1.0.34 (debug APK, same auto debug key = valid upgrade signer)
+        run: |
+          git worktree add old advanced-v1.0.34
+          printf '\nandroid { packagingOptions { jniLibs.excludes += ["**/libdwgjni.so"] } }\n' >> old/app/build.gradle
+          cd old
+          gradle --no-daemon :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../out/old-1.0.34.apk
+
+      - name: Install poppler for PDF inspection
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -la /dev/kvm
+
+      - name: Emulator device checks
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          force-avd-creation: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          disable-linux-hw-accel: false
+          script: |
+            set -e
+            adb wait-for-device
+            adb shell input keyevent 82
+
+            echo "=== 1) clean install of released 1.0.34 (debug-signed) ==="
+            adb install out/old-1.0.34.apk
 
             echo "=== 2) seed legacy 1.0.32-format project + prefs as the app user ==="
             adb push ci/fixtures/old32.json /data/local/tmp/old32.json
@@ -76,11 +153,13 @@ jobs:
             adb shell "run-as com.bplus.advancedsurvey cp /data/local/tmp/sn.xml shared_prefs/sn.xml"
 
             echo "=== 3) upgrade install (same signer) ==="
-            adb install -r out/candidate.apk
+            adb install -r -g out/candidate.apk
 
             echo "=== 4) instrumentation: legacy data + real Arabic PDF emission ==="
             adb install out/candidate-test.apk
-            adb shell am instrument -w -e class com.bplus.surveynavigator.PlanPdfDeviceTest com.bplus.advancedsurvey.test/androidx.test.runner.AndroidJUnitRunner
+            adb shell am instrument -w -e class com.bplus.surveynavigator.PlanPdfDeviceTest com.bplus.advancedsurvey.test/androidx.test.runner.AndroidJUnitRunner | tee out/upgrade-results.txt
+            grep -Eq '^OK \(3 tests\)' out/upgrade-results.txt
+            adb pull /sdcard/Android/data/com.bplus.advancedsurvey/files/search-upgrade.png out/search-upgrade.png
 
             echo "=== 5) pull the device-emitted PDF, render + extract ==="
             adb pull /sdcard/Android/data/com.bplus.advancedsurvey/files/device-arabic-plan.pdf out/device-arabic-plan.pdf
@@ -95,9 +174,13 @@ jobs:
 
             echo "=== 6) clean install of candidate + launch smoke ==="
             adb uninstall com.bplus.advancedsurvey
-            adb install out/candidate.apk
+            adb install -g out/candidate.apk
             adb shell monkey -p com.bplus.advancedsurvey -c android.intent.category.LAUNCHER 1
-            sleep 12
+            adb install out/candidate-test.apk
+            adb shell am instrument -w -e class com.bplus.surveynavigator.CleanSearchDeviceTest com.bplus.advancedsurvey.test/androidx.test.runner.AndroidJUnitRunner | tee out/clean-results.txt
+            grep -Eq '^OK \(1 test\)' out/clean-results.txt
+            adb shell monkey -p com.bplus.advancedsurvey -c android.intent.category.LAUNCHER 1
+            sleep 4
             adb shell screencap -p /sdcard/launch.png
             adb pull /sdcard/launch.png out/launch-clean-install.png
 
@@ -110,5 +193,8 @@ jobs:
             out/device-arabic-plan.pdf
             out/device-arabic-plan*.png
             out/extracted.txt
+            out/upgrade-results.txt
+            out/clean-results.txt
+            out/search-upgrade.png
             out/launch-clean-install.png
           if-no-files-found: warn
