@@ -220,20 +220,20 @@ public class R27Test {
         a.cad.hideDrawRow();
     }
 
-    // ------------------------------------------------ settings: swatch scroll + transparency slider
+    // ------------------------------------------------ settings: full swatch palette + transparency slider
     private static View findType(View v, Class<?> t) {
         if (t.isInstance(v)) return v;
         if (v instanceof ViewGroup) { ViewGroup g = (ViewGroup) v; for (int i = 0; i < g.getChildCount(); i++) { View q = findType(g.getChildAt(i), t); if (q != null) return q; } }
         return null;
     }
-    @Test public void pointColorRowScrolls() throws Exception {
+    @Test public void pointColorPaletteShowsAllChoices() throws Exception {
         setup();
         java.lang.reflect.Field pf = MainActivity.class.getDeclaredField("panels"); pf.setAccessible(true);
         View settings = ((View[]) pf.get(a))[3];
-        HorizontalScrollView sv = (HorizontalScrollView) findType(settings, HorizontalScrollView.class);
-        assertNotNull("swatch row is scrollable, never clipped", sv);
-        ViewGroup row = (ViewGroup) sv.getChildAt(0);
-        assertEquals("auto tile + 8 swatches", 9, row.getChildCount());
+        View card = settings.findViewWithTag("point-marker-settings");
+        assertNotNull("Auto has its own row",card.findViewWithTag("marker-auto"));
+        assertNull("all fixed colors fit without scrolling",findType(card,HorizontalScrollView.class));
+        for (int i=0;i<8;i++) assertNotNull("fixed color " + i,card.findViewWithTag("marker-color-"+i));
         assertNotNull("transparency slider", findType(settings, android.widget.SeekBar.class));
     }
 
@@ -251,9 +251,9 @@ public class R27Test {
 
     // ------------------------------------------------ glyphs fill their chip
     @Test public void glyphScalesToChip() {
-        float k = PtMarker.Glyph.glyphScale(120, 1);   // a 40dp chip on xxhdpi
+        float k = PtMarker.Glyph.glyphScale(120);   // a 40dp chip on xxhdpi
         assertTrue("glyph fills the chip, was raw px: " + k, k > 2.0f);
         assertEquals(120 * 0.31f / PtMarker.radius(1), k, 0.001f);
-        assertEquals(1f, PtMarker.Glyph.glyphScale(0, 1), 0.0001f);   // before layout: no crash, no scale
+        assertEquals(1f, PtMarker.Glyph.glyphScale(0), 0.0001f);   // before layout: no crash, no scale
     }
 }

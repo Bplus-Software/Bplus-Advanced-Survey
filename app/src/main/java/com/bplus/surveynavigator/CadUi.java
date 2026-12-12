@@ -565,7 +565,7 @@ final class CadUi {
 
     void refreshCard() { refreshCardBody(); updateUndoRedoVis(); a.updateEmptyCard();   // the empty card re-evaluates once this card's visibility is final (setMode order: refreshBar runs first)
         if (card != null && card.getVisibility() == View.VISIBLE) a.dismissSheet();   // one panel at a time: an opening card closes any sheet (Basem, Dec 10)
-        if (cardX != null && card != null) cardX.setVisibility(card.getVisibility()); }
+        if (cardX != null && card != null) cardX.setVisibility(mode == MEASURE ? View.GONE : card.getVisibility()); }
     private void refreshCardBody() {
         if (card == null) return;
         card.removeAllViews();
@@ -2013,7 +2013,7 @@ final class CadUi {
         auto.setMinimumHeight(ui.dp(42)); auto.setOnClickListener(v -> cb.pick(0)); addOption(row, 0, 5, auto);
         int index = 1;
         int[] sw = SWATCH;
-        if (cur != 0) { boolean in = false; for (int s2 : SWATCH) if (s2 == cur) in = true; if (!in) { sw = Arrays.copyOf(SWATCH, SWATCH.length + 1); sw[SWATCH.length] = cur; } }
+        if (cur > 0) { boolean in = false; for (int s2 : SWATCH) if (s2 == cur) in = true; if (!in) { sw = Arrays.copyOf(SWATCH, SWATCH.length + 1); sw[SWATCH.length] = cur; } }
         for (int s2 : sw) {
             FrameLayout f2 = new FrameLayout(a);
             GradientDrawable g = new GradientDrawable(); g.setShape(GradientDrawable.OVAL); g.setColor(Aci.rgb(s2, ui.dark)); g.setStroke(ui.dp(1), s2 == 7 && ui.dark ? 0xFFADB5BD : ui.line);
@@ -2181,6 +2181,7 @@ final class CadUi {
         cells.add(iconCell("sims", null, ui.t("Select similar", "تحديد المشابه"), ui.primary, true, v -> selectSimilar()));
         if (multi || singleText) {   // single shape: Layer and Delete live in the property rows - never duplicated (approved Dec 9)
             if (multi) cells.add(iconCell("layers", null, ui.t("Layer", "الطبقة"), ui.primary, true, v -> multiLayerDialog()));
+            if (multi && canMeasure) cells.add(iconCell("properties", null, ui.t("Properties", "خصائص"), ui.primary, true, v -> linePropertiesSheet()));
             cells.add(iconCell("trash", null, ui.t("Delete", "حذف"), 0xFFD64545, true, v -> multiDelete()));
         }
         cells.add(iconCell("x", null, ui.t("Clear", "إلغاء"), ui.primary, true, v -> clearSel()));
@@ -2290,6 +2291,126 @@ final class CadUi {
         for (int i : selPts) { Store.SPoint p = store.points.get(i); p.e += de; p.n += dn; }
         for (int i : selIns) { Store.SIns s0 = store.inserts.get(i); s0.e += de; s0.n += dn; }
         store.edited(); changed();
+    }
+
+    /** A modal draft: null means keep the field exactly as stored, not Auto/ByLayer. */
+    private final class BatchLineStyle {
+        Integer color, weight;
+        String type;
+        boolean changes(Store.SLine l) {
+            return (color != null && (l.color != color || l.colorRgb != 0))
+                    || (weight != null && l.weight != weight) || (type != null && !type.equals(l.ltype));
+        }
+        void write(Store.SLine l) {
+            if (color != null) { l.color = color; l.colorRgb = 0; }
+            if (weight != null) l.weight = weight;
+            if (type != null) l.ltype = type;
+        }
+    }
+
+    private void linePropertiesSheet() {
+        final List<Store.SLine> targets = new ArrayList<>();
+        for (int i : new LinkedHashSet<>(effLines())) {
+            if (i >= 0 && i < store.lines.size()) targets.add(store.lines.get(i));
+        }
+        if (targets.isEmpty()) return;
+        final String project = store.currentId();
+        BatchLineStyle style = new BatchLineStyle();
+        Dialog dialog = new Dialog(a); dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = ui.vbox(); box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        box.setBackground(ui.round(ui.card, 18)); box.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(14));
+        View grip = new View(a); grip.setBackground(ui.round(ui.line, 2));
+        LinearLayout.LayoutParams gripLp = ui.lp(ui.dp(38), ui.dp(3), 0, 0, 0, 8);
+        gripLp.gravity = Gravity.CENTER_HORIZONTAL; box.addView(grip, gripLp);
+        LinearLayout content = ui.vbox(); ScrollView scroll = new ScrollView(a); scroll.setFillViewport(false);
+        scroll.addView(content, new FrameLayout.LayoutParams(-1, -2));
+        box.addView(scroll, new LinearLayout.LayoutParams(-1, -2, 1f));
+        LinearLayout footer = ui.hbox();
+        Button cancel = btn(ui.t("Cancel", "إلغاء"), false, v -> dialog.dismiss());
+        Button apply = btn(ui.t("Apply", "تطبيق"), true, v -> {
+            // Guard against a project/undo reload replacing entities while the editor was open.
+            Set<Store.SLine> live = Collections.newSetFromMap(new IdentityHashMap<>());
+            live.addAll(store.lines);
+            if (!Objects.equals(project, store.currentId()) || !live.containsAll(targets)) {
+                dialog.dismiss(); Toast.makeText(a, ui.t("Selection changed. Select the lines again.", "تغيّر التحديد. حدّد الخطوط مرة أخرى."), Toast.LENGTH_SHORT).show(); return;
+            }
+            boolean hasChange = false;
+            for (Store.SLine l : targets) if (style.changes(l)) { hasChange = true; break; }
+            dialog.dismiss(); if (!hasChange) return;
+            store.pushUndo(); for (Store.SLine l : targets) style.write(l);
+            store.edited(); changed();
+        });
+        apply.setTag("batch-apply"); cancel.setTag("batch-cancel");
+        footer.addView(cancel, new LinearLayout.LayoutParams(0, ui.dp(48), 1f));
+        LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, ui.dp(48), 1f); right.setMarginStart(ui.dp(8)); footer.addView(apply, right);
+        box.addView(footer, ui.lp(-1, -2, 0, 8, 0, 0));
+        int[] expanded = {-1};
+        Runnable render = new Runnable() { @Override public void run() {
+            content.removeAllViews();
+            content.addView(t(ui.t("Line properties", "خصائص الخطوط"), 20, ui.text, true));
+            content.addView(t(ui.t("Only selected lines will change: ", "يقتصر التعديل على الخطوط المحددة: ") + targets.size(), 13, ui.sub, false), ui.lp(-1, -2, 0, 4, 0, 7));
+            String keep = ui.t("No change", "بدون تغيير"), byLayer = ui.t("ByLayer", "حسب الطبقة");
+            String color = style.color == null ? keep : style.color == 0 ? ui.t("Auto", "تلقائي") : "ACI " + style.color;
+            String weight = style.weight == null ? keep : style.weight == 0 ? byLayer : String.format(Locale.US, ui.t("%.2f mm", "%.2f مم"), style.weight / 100.0);
+            String type = style.type == null ? keep : style.type.isEmpty() ? byLayer : ltypeLabel(style.type);
+            String[] labels = {ui.t("Color", "اللون"), ui.t("Lineweight", "السماكة"), ui.t("Linetype", "نوع الخط")};
+            String[] values = {color, weight, type};
+            for (int i = 0; i < 3; i++) {
+                final int k = i;
+                LinearLayout row = ui.hbox(); row.setTag("batch-field-" + i); row.setMinimumHeight(ui.dp(44));
+                row.setBackground(ui.round(ui.chip, 10)); row.setPaddingRelative(ui.dp(10), 0, ui.dp(8), 0);
+                row.addView(t(labels[i], 14, ui.text, false), new LinearLayout.LayoutParams(0, -2, 1f));
+                TextView val = t(values[i], 13, values[i].equals(keep) ? ui.sub : ui.primary, !values[i].equals(keep));
+                row.addView(val); row.addView(t(expanded[0] == i ? "  ▴" : "  ▾", 13, ui.sub, false));
+                row.setContentDescription(labels[i] + ": " + values[i]);
+                row.setOnClickListener(v -> { expanded[0] = expanded[0] == k ? -1 : k; run(); if (expanded[0] == k) scroll.post(() -> { View next = content.findViewWithTag("batch-options"); if (next != null) scroll.smoothScrollTo(0, Math.max(0, next.getTop() - ui.dp(48))); }); });
+                content.addView(row, ui.lp(-1, -2, 0, 3, 0, 3));
+                if (expanded[0] != i) continue;
+                LinearLayout options = ui.vbox(); options.setTag("batch-options");
+                TextView keepBtn = chip(keep, values[i].equals(keep), v -> {
+                    if (k == 0) style.color = null; else if (k == 1) style.weight = null; else style.type = null;
+                    expanded[0] = -1; run();
+                });
+                keepBtn.setTag("batch-keep"); options.addView(keepBtn, ui.lp(-1, -2, 0, 0, 0, 3));
+                if (i == 0) {
+                    LinearLayout sw = optionGrid("batchColor");
+                    swatchesInto(sw, style.color == null ? -1 : style.color, aci -> { style.color = aci; expanded[0] = -1; run(); });
+                    options.addView(sw);
+                } else if (i == 1) options.addView(weightOptions(byLayer, style.weight == null ? -1 : style.weight, w -> { style.weight = w; expanded[0] = -1; run(); }));
+                else options.addView(ltypeOptions(style.type, ty -> { style.type = ty; expanded[0] = -1; run(); }));
+                content.addView(options, ui.lp(-1, -2, 0, 3, 0, 3));
+            }
+            // The sample represents explicit draft values only; no fictitious color/ByLayer value for a mixed set.
+            boolean explicitColor = style.color != null && style.color > 0;
+            boolean explicitWeight = style.weight != null && style.weight > 0;
+            boolean explicitType = style.type != null && !style.type.isEmpty();
+            if (explicitColor || explicitWeight || explicitType) {
+                LinearLayout sample = ui.hbox(); sample.setBackground(ui.round(ui.card, 8));
+                sample.addView(t(explicitColor ? ui.t("Line sample", "عينة الخط") : explicitType && explicitWeight ? ui.t("Pattern and weight", "عينة النوع والسماكة")
+                        : explicitType ? ui.t("Pattern sample", "عينة نوع الخط") : ui.t("Weight sample", "عينة السماكة"), 12, ui.sub, false), new LinearLayout.LayoutParams(-2, -2));
+                View stroke = new View(a) {
+                    final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    @Override protected void onDraw(Canvas c) {
+                        p.setColor(explicitColor ? Aci.rgb(style.color, ui.dark) : ui.sub);
+                        float width = explicitWeight ? 2 + style.weight / 35f : 1.6f;
+                        p.setStrokeWidth(ui.dp(width));
+                        p.setPathEffect(explicitType ? Store.dashFor(style.type, ui.dp(1.5f)) : null);
+                        c.drawLine(ui.dp(10), getHeight()/2f, getWidth()-ui.dp(10), getHeight()/2f, p);
+                    }
+                };
+                sample.addView(stroke, new LinearLayout.LayoutParams(0, ui.dp(32), 1f));
+                content.addView(sample, ui.lp(-1, -2, 0, 4, 0, 1));
+            }
+            content.addView(t(ui.t("Only fields you change will be applied.", "تُطبّق التغييرات على الخصائص التي تعدّلها فقط."), 12, ui.sub, false), ui.lp(-1, -2, 0, 5, 0, 0));
+            boolean canApply = false;
+            for (Store.SLine l : targets) if (style.changes(l)) { canApply = true; break; }
+            apply.setEnabled(canApply); apply.setAlpha(canApply ? 1f : 0.52f);
+        }};
+        render.run(); dialog.setContentView(box); dialog.show();
+        Window w = dialog.getWindow(); w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        w.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        w.setLayout(Math.min(a.getResources().getDisplayMetrics().widthPixels - ui.dp(16), ui.dp(440)), -2);
+        w.setDimAmount(0.32f);
     }
 
     private void multiLayerDialog() {
@@ -2489,11 +2610,32 @@ final class CadUi {
         card.setVisibility(View.VISIBLE);
         List<double[]> pts = new ArrayList<>(draft);
         String[] kinds = {ui.t("Length", "طول"), ui.t("Area", "مساحة"), ui.t("Angle", "زاوية"), ui.t("Curve", "منحنى")};
-        LinearLayout hr = ui.hbox();
-        LinearLayout un = ui.hbox(); un.setBackground(ui.round(ui.chip, 11)); un.setPadding(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2));
-        for (int i = 0; i < 4; i++) { final int k = i; TextView u = t(kinds[i], 12, i == mKind ? Color.WHITE : ui.sub, true); u.setGravity(Gravity.CENTER); u.setPadding(ui.dp(10), ui.dp(4), ui.dp(10), ui.dp(4)); if (i == mKind) u.setBackground(ui.round(ui.primary, 9)); u.setOnClickListener(v -> setMeasureKind(k)); un.addView(u); }
-        hr.addView(un, new LinearLayout.LayoutParams(0, -2, 1f)); hr.addView(sq("magnet", snapOn, v -> { snapOn = !snapOn; store.prefs.edit().putBoolean("snap", snapOn).apply(); moved(); refreshCard(); }), new LinearLayout.LayoutParams(ui.dp(40), ui.dp(34)));
-        card.addView(hr, ui.lp(-1, -2, 0, 0, 0, 6));
+        int direction = ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR;
+        LinearLayout hr = ui.hbox(); hr.setLayoutDirection(direction);
+        hr.addView(t(ui.t("Measure", "القياس"), 16, ui.text, true), new LinearLayout.LayoutParams(0, -2, 1f));
+        FrameLayout mag = sq("magnet", snapOn, v -> {
+            snapOn = !snapOn; store.prefs.edit().putBoolean("snap", snapOn).apply(); moved(); refreshCard(); map.invalidate();
+        });
+        mag.setTag("measure-snap"); mag.setContentDescription(ui.t("Snap", "التقاط")); mag.setSelected(snapOn);
+        hr.addView(mag, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
+        FrameLayout close = new FrameLayout(a); close.setBackground(ui.round(ui.chip, 13));
+        close.addView(a.icon("x", 17, ui.sub), new FrameLayout.LayoutParams(ui.dp(17), ui.dp(17), Gravity.CENTER));
+        close.setContentDescription(ui.t("Close", "إغلاق")); close.setTag("measure-close"); close.setOnClickListener(v -> closeCard());
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)); cl.setMarginStart(ui.dp(8)); hr.addView(close, cl);
+        card.addView(hr, ui.lp(-1, -2, 0, 0, 0, 8));
+        LinearLayout un = ui.hbox(); un.setLayoutDirection(direction); un.setTag("measure-kinds");
+        un.setBackground(ui.round(ui.chip, 11)); un.setPadding(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2));
+        for (int i = 0; i < 4; i++) {
+            final int k = i;
+            TextView u = t(kinds[i], 12, i == mKind ? Color.WHITE : ui.sub, true);
+            u.setGravity(Gravity.CENTER); u.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+            u.setTextDirection(ui.ar ? View.TEXT_DIRECTION_RTL : View.TEXT_DIRECTION_LTR);
+            u.setMaxLines(1); u.setHorizontallyScrolling(false); u.setSelected(i == mKind);
+            if (i == mKind) u.setBackground(ui.round(ui.primary, 9));
+            u.setOnClickListener(v -> setMeasureKind(k));
+            un.addView(u, new LinearLayout.LayoutParams(0, ui.dp(40), 1f));
+        }
+        card.addView(un, ui.lp(-1, -2, 0, 0, 0, 10));
 
         if (mKind == 3 && curveInfo != null) {   // a tapped shape or a finished 3-point arc
             TextView big = t(curveInfo, 30, ui.primary, true); big.setTextDirection(View.TEXT_DIRECTION_LTR); card.addView(big);
@@ -3126,6 +3268,27 @@ final class CadUi {
             } else { Paint h = new Paint(p); h.setStyle(Paint.Style.STROKE); h.setStrokeWidth(6); h.setColor(Color.WHITE); c.drawText(s, x - w / 2 + 10, y + 8, h); }   // bare text, light edge
             c.drawText(s, x - w / 2 + 10, y + 8, p);
         }
+        final Paint textMarks = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Path textCorners = new Path();
+        void textSelectionCorners(Canvas c, Store.SText x, Projection pr) {
+            double[] q = x.latLon(); pr.toPixels(new GeoPoint(q[0], q[1]), t0);
+            // Match label() geometry: fixed 24px font, pill width +20 and baseline-centered height.
+            float cx = t0.x + 6 + tx.measureText(x.text) / 2, cy = t0.y - 12;
+            float saved = tx.getTextSize(); tx.setTextSize(24); float half = tx.measureText(x.text) / 2 + 10; tx.setTextSize(saved);
+            float px = ui.dp(3), h = ui.dp(6), v = ui.dp(4);
+            float left = cx - half - px, right = cx + half + px, top = cy - 18 - px, bottom = cy + 18 + px;
+            Rect clip = c.getClipBounds();
+            if (right < clip.left || left > clip.right || bottom < clip.top || top > clip.bottom) return;
+            textCorners.rewind();
+            for (int i = 0; i < 4; i++) {
+                boolean l = (i & 1) == 0, t = i < 2;
+                float sx = l ? left : right, sy = t ? top : bottom;
+                textCorners.moveTo(sx, sy + (t ? v : -v)); textCorners.lineTo(sx, sy); textCorners.lineTo(sx + (l ? h : -h), sy);
+            }
+            textMarks.setStyle(Paint.Style.STROKE); textMarks.setStrokeJoin(Paint.Join.ROUND); textMarks.setStrokeCap(Paint.Cap.ROUND);
+            textMarks.setStrokeWidth(ui.dp(3.4f)); textMarks.setColor(0xFF201518); c.drawPath(textCorners, textMarks);
+            textMarks.setStrokeWidth(ui.dp(1.6f)); textMarks.setColor(0xFFFF9A45); c.drawPath(textCorners, textMarks);
+        }
         void draw(Canvas c, Projection pr, List<double[]> p, boolean closed, int color, boolean sq, boolean lbl) {
             if (p.isEmpty()) return; Path path = new Path();
             for (int i = 0; i < p.size(); i++) { pr.toPixels(new GeoPoint(p.get(i)[0], p.get(i)[1]), t0); if (i == 0) path.moveTo(t0.x, t0.y); else path.lineTo(t0.x, t0.y); }
@@ -3453,6 +3616,14 @@ final class CadUi {
                     float[] hh = textHandle(x, pr); Paint bx = new Paint(Paint.ANTI_ALIAS_FLAG); bx.setStyle(Paint.Style.STROKE); bx.setStrokeWidth(ui.dp(1.5f)); bx.setColor(0xFF4C88C8);
                     c.drawRect(t0.x + 2, t0.y - tx.getTextSize() - ui.dp(2), hh[4] + 4, t0.y + ui.dp(4), bx);
                     moveHandle(c, hh[0], hh[1], ui.dp(15));
+                }
+            }
+            if (!selTxts.isEmpty() && mv.getZoomLevelDouble() >= 14) {
+                for (int i : selTxts) {
+                    if (i < 0 || i >= store.texts.size()) continue;
+                    Store.SText x = store.texts.get(i);
+                    if (store.hidden.contains(x.layer == null || x.layer.isEmpty() ? "TEXT" : x.layer)) continue;
+                    textSelectionCorners(c, x, pr);
                 }
             }
             if (!selSet.isEmpty()) {   // box-select members all highlighted (approved Dec 9)

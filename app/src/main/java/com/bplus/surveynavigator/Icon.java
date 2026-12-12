@@ -56,6 +56,7 @@ public final class Icon extends View {
         P.put("drop", "M12 3 C12 3 5 12 5 16 A7 7 0 0 0 19 16 C19 12 12 3 12 3 Z");
         P.put("dash", "M3 12 H7 M10 12 H14 M17 12 H21");
         P.put("wt", "M3 6 H21 M3 12 H21 M3 18 H21");
+        P.put("properties", "M3 6 H8 M12 6 H21 M3 12 H14 M18 12 H21 M3 18 H6 M10 18 H21 M8 4 H12 V8 H8 Z M14 10 H18 V14 H14 Z M6 16 H10 V20 H6 Z");
         P.put("eye", "M2 12 C6 5 18 5 22 12 C18 19 6 19 2 12 Z " + c(12, 12, 3));
         P.put("line", "M4 18 L9 8 L15 15 L20 5 " + c(4, 18, 1.6) + c(9, 8, 1.6) + c(15, 15, 1.6) + c(20, 5, 1.6));
         P.put("poly", "M5 8 L15 4 L20 13 L12 20 L5 15 Z " + c(5, 8, 1.6) + c(15, 4, 1.6) + c(20, 13, 1.6) + c(12, 20, 1.6) + c(5, 15, 1.6));

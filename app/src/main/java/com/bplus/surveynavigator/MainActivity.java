@@ -1000,33 +1000,52 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     /** Drawing-background darkness for the point-marker Auto color: No Map follows the theme, street tiles are light, satellite/hybrid read dark (Basem Dec 10). */
     boolean canvasDark() { String s = store.mapStyle(); return s.equals("nomap") ? ui.dark : !s.equals("street"); }
 
-    /** Color swatch for the Point marker card (approved markerfix25, Dec 10); null color = Auto (half dark / half white). */
-    private View colorSwatch(final Integer colr, boolean on, View.OnClickListener cb) {
-        android.widget.FrameLayout fl = new android.widget.FrameLayout(this);
-        View sw = new View(this);
-        if (colr == null) sw.setBackground(autoSwatchDrawable());
-        else { android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(); g.setShape(android.graphics.drawable.GradientDrawable.OVAL); g.setColor(colr); if (colr == 0xFFFFFFFF) g.setStroke(ui.dp(1), ui.line); sw.setBackground(g); }
-        android.widget.FrameLayout.LayoutParams sp = new android.widget.FrameLayout.LayoutParams(ui.dp(30), ui.dp(30)); sp.gravity = Gravity.CENTER; fl.addView(sw, sp);
-        android.graphics.drawable.GradientDrawable rg = new android.graphics.drawable.GradientDrawable(); rg.setShape(android.graphics.drawable.GradientDrawable.OVAL); rg.setStroke(ui.dp(2), on ? ui.primary : Color.TRANSPARENT);
-        View ring = new View(this); ring.setBackground(rg);
-        android.widget.FrameLayout.LayoutParams rp = new android.widget.FrameLayout.LayoutParams(ui.dp(38), ui.dp(38)); rp.gravity = Gravity.CENTER; fl.addView(ring, rp);
-        fl.setContentDescription(colr == null ? ui.t("Auto: white or black by the background", "تلقائي: أبيض أو أسود حسب الخلفية") : ui.t("Point color", "لون النقطة"));
-        fl.setOnClickListener(cb);
-        return fl;
+    /** Settings visibility treatment is separate from the map marker color and saved preference. */
+    private int swatchEdge() { return ui.dark ? 0xFFB7C5D4 : 0xFF526477; }
+    private int markerPreviewSurface(int color) {
+        final int light = 0xFFD8DFE6, dark = 0xFF19222B;
+        // Prefer the settings theme if it already gives the chosen ink a readable edge.
+        int preferred = ui.dark ? dark : light, other = ui.dark ? light : dark;
+        return androidx.core.graphics.ColorUtils.calculateContrast(color, preferred) >= 3.0 ? preferred : other;
     }
-
-    private android.graphics.drawable.Drawable autoSwatchDrawable() {
-        return new android.graphics.drawable.Drawable() {
-            @Override public void draw(android.graphics.Canvas cv) {
-                android.graphics.Paint pa = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-                android.graphics.RectF r = new android.graphics.RectF(getBounds());
-                pa.setColor(0xFF23272D); cv.drawArc(r, 90, 180, true, pa);
-                pa.setColor(0xFFFFFFFF); cv.drawArc(r, -90, 180, true, pa);
+    private View markerColorSample(final Integer color) {
+        return new View(this) {
+            final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            final RectF bounds = new RectF();
+            @Override protected void onDraw(Canvas c) {
+                paint.setStyle(Paint.Style.FILL);
+                float ring = ui.dp(1.5f), radius = (Math.min(getWidth(), getHeight()) - ring) / 2f;
+                if (radius <= 0) return;
+                float x = getWidth()/2f, y = getHeight()/2f;
+                bounds.set(x-radius, y-radius, x+radius, y+radius);
+                if (color == null) {
+                    paint.setColor(Color.BLACK); c.drawArc(bounds, 90, 180, true, paint);
+                    paint.setColor(Color.WHITE); c.drawArc(bounds, -90, 180, true, paint);
+                } else {
+                    paint.setColor(color); c.drawCircle(x, y, radius, paint);
+                }
+                paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(ring); paint.setColor(swatchEdge());
+                c.drawCircle(x, y, radius, paint);
             }
-            @Override public void setAlpha(int a2) {}
-            @Override public void setColorFilter(android.graphics.ColorFilter cf2) {}
-            @SuppressWarnings("deprecation") @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
         };
+    }
+    private FrameLayout markerColorCheck() {
+        FrameLayout badge = new FrameLayout(this); badge.setBackground(ui.round(ui.primary, 20));
+        badge.addView(icon("check", 10, Color.WHITE), new FrameLayout.LayoutParams(ui.dp(10),ui.dp(10),Gravity.CENTER));
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return badge;
+    }
+    private View markerColorSwatch(int color, String name, boolean on, View.OnClickListener cb) {
+        FrameLayout cell = new FrameLayout(this);
+        if (on) { android.graphics.drawable.GradientDrawable fill = ui.round(ui.chip, 10); fill.setStroke(ui.dp(2),ui.primary); cell.setBackground(fill); }
+        cell.setContentDescription(name); cell.setSelected(on); cell.setOnClickListener(cb);
+        View sw = markerColorSample(color); sw.setTag("marker-sample");
+        cell.addView(sw,new FrameLayout.LayoutParams(ui.dp(28),ui.dp(28),Gravity.CENTER));
+        if (on) {
+            FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(ui.dp(14),ui.dp(14), Gravity.END | Gravity.BOTTOM);
+            bp.setMarginEnd(ui.dp(7)); bp.bottomMargin=ui.dp(4); cell.addView(markerColorCheck(),bp);
+        }
+        return cell;
     }
 
     /** Display precision for distances (decimals, default 1) and geographic coordinate format (decimal / DMS) - settings, approved Dec 9. */
@@ -3008,36 +3027,56 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         ce.addView(switchRow("search", ui.t("Magnifier loupe", "العدسة المكبرة"), ui.t("Shows above your finger while dragging", "تظهر فوق إصبعك أثناء السحب"), lup, v -> { store.prefs.edit().putBoolean("loupe", !lup).apply(); applySettingsChange(); }));
         ce.addView(ui.divider());
         ce.addView(valueRow(ui.t("Map button position", "موضع أزرار الخريطة"), ui.t("Right side · long-press and slide up or down · snaps to the nearer edge · tap to reset", "الجهة اليمنى · اضغط مطولًا واسحب رأسيًا · يثبت على أقرب حافة · المس لإعادة الضبط"), ui.t("Reset", "إعادة"), v -> { store.prefs.edit().remove("railX").remove("railY").apply(); railResetPending = true; applySettingsChange(); }));
-        // Point marker card (approved mockup ptshape25c/d, Dec 10): shape + size of every survey point; default = today's circle
-        LinearLayout pm = ui.cardBox(); col.addView(pm);
-        pm.addView(ui.label(ui.t("Point marker", "علامة النقطة"), 13, ui.sub, true), ui.lp(-2, -2, 0, 4, 0, 4));
-        pm.addView(ui.label(ui.t("Shape of every survey point", "شكل كل نقطة مساحية"), 15, ui.text, true), ui.lp(-2, -2, 0, 8, 0, 6));
+        // Show the effective marker setting on all five shapes, retaining actual map status colors.
+        LinearLayout pm = ui.cardBox(); pm.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        pm.setTag("point-marker-settings"); col.addView(pm);
+        pm.addView(ui.label(ui.t("Point marker", "علامة النقطة"), 15, ui.text, true), ui.lp(-2, -2, 0, 4, 0, 4));
+        pm.addView(ui.label(ui.t("Shape of every survey point", "شكل كل نقطة مساحية"), 13, ui.sub, false), ui.lp(-2, -2, 0, 8, 0, 6));
         String curSh = PtMarker.shape(store.prefs); int curSz = PtMarker.size(store.prefs);
+        int activeColor = PtMarker.resolve(store.prefs, canvasDark()), previewSurface = markerPreviewSurface(activeColor);
         String[] shNames = {ui.t("Circle", "دائرة"), ui.t("Plus", "زائد"), ui.t("X", "×"), ui.t("Circle + Plus", "دائرة وزائد"), ui.t("Circle + X", "دائرة و×")};
-        LinearLayout shp = ui.hbox();   // approved markerfix25 (Dec 10): icon-only chips - the glyph says it; a hidden label stays for accessibility
+        LinearLayout shp = ui.hbox();
         for (int i = 0; i < PtMarker.SHAPES.length; i++) {
             final String sh = PtMarker.SHAPES[i]; boolean on = sh.equals(curSh);
-            LinearLayout cell = ui.vbox(); cell.setGravity(android.view.Gravity.CENTER); cell.setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(8));
-            android.graphics.drawable.GradientDrawable cb = ui.round(ui.card, 14); cb.setStroke(ui.dp(2), on ? ui.primary : ui.line); cell.setBackground(cb);
-            cell.addView(new PtMarker.Glyph(this, sh, curSz), new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)));
-            cell.setContentDescription(shNames[i]);
+            FrameLayout cell = new FrameLayout(this);
+            android.graphics.drawable.GradientDrawable cb = ui.round(previewSurface, 10); cb.setStroke(ui.dp(on ? 2 : 1), on ? ui.primary : swatchEdge()); cell.setBackground(cb);
+            PtMarker.Glyph glyph = new PtMarker.Glyph(this, sh, curSz, activeColor); glyph.setTag("marker-glyph-"+i);
+            cell.addView(glyph, new FrameLayout.LayoutParams(-1, ui.dp(40),Gravity.CENTER));
+            cell.setContentDescription(shNames[i]); cell.setSelected(on);
             cell.setOnClickListener(v -> { store.prefs.edit().putString("ptShape", sh).apply(); applySettingsChange(); });
-            shp.addView(cell, new LinearLayout.LayoutParams(0, -2, 1f));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ui.dp(50), 1f); if (i != 0) p.setMarginStart(ui.dp(4)); shp.addView(cell,p);
         }
-        pm.addView(shp, ui.lp(-1, -2, 0, 2, 0, 4));
-        pm.addView(ui.divider());
+        pm.addView(shp, ui.lp(-1, -2, 0, 2, 0, 6));
         pm.addView(ui.label(ui.t("Size", "الحجم"), 15, ui.text, true), ui.lp(-2, -2, 0, 8, 0, 6));
         LinearLayout sseg = segmented(new String[]{ui.t("Small", "صغير"), ui.t("Normal", "عادي"), ui.t("Large", "كبير")}, curSz, i -> { store.prefs.edit().putInt("ptSize", i).apply(); applySettingsChange(); });
-        pm.addView(sseg, ui.lp(-1, -2, 0, 2, 0, 4));
-        pm.addView(ui.divider());
+        pm.addView(sseg, ui.lp(-1, -2, 0, 2, 0, 6));
         pm.addView(ui.label(ui.t("Point color", "لون النقطة"), 15, ui.text, true), ui.lp(-2, -2, 0, 8, 0, 6));
-        final boolean autoCol = PtMarker.autoColor(store.prefs); final int curCol = PtMarker.color(store.prefs);
-        LinearLayout crow = ui.hbox(); crow.setPadding(0, ui.dp(2), 0, ui.dp(4));
-        crow.addView(colorSwatch(null, autoCol, v -> { store.prefs.edit().putBoolean("ptColorAuto", true).apply(); applySettingsChange(); }));
+        final boolean isAuto = PtMarker.autoColor(store.prefs); final int curCol = PtMarker.color(store.prefs);
+        LinearLayout auto = ui.hbox(); auto.setTag("marker-auto"); auto.setSelected(isAuto);
+        android.graphics.drawable.GradientDrawable ab = ui.round(ui.chip, 10); ab.setStroke(ui.dp(isAuto ? 2 : 1),isAuto ? ui.primary : swatchEdge()); auto.setBackground(ab);
+        auto.setPaddingRelative(ui.dp(10), ui.dp(7), ui.dp(10), ui.dp(7)); auto.setMinimumHeight(ui.dp(50));
+        View split = markerColorSample(null); split.setTag("marker-auto-sample"); auto.addView(split,new LinearLayout.LayoutParams(ui.dp(24),ui.dp(24)));
+        LinearLayout labels = ui.vbox(); labels.setPaddingRelative(ui.dp(8),0,ui.dp(8),0);
+        labels.addView(ui.label(ui.t("Auto", "تلقائي"), 13, ui.text, true));
+        labels.addView(ui.label(ui.t("Black on light, white on dark", "أسود على الفاتح، وأبيض على الداكن"), 11, ui.sub, false));
+        auto.addView(labels, new LinearLayout.LayoutParams(0,-2,1f));
+        if (isAuto) auto.addView(markerColorCheck(),new LinearLayout.LayoutParams(ui.dp(16),ui.dp(16)));
+        auto.setOnClickListener(v -> { store.prefs.edit().putBoolean("ptColorAuto", true).apply(); applySettingsChange(); });
+        pm.addView(auto, ui.lp(-1,-2,0,2,0,6));
         final int[] swCols = {PtMarker.NORMAL_GREEN, 0xFF14532D, 0xFF3B82F6, 0xFFE8590C, 0xFFE03131, 0xFFF59F00, 0xFF9C36B5, 0xFFFFFFFF};
-        for (int ci = 0; ci < swCols.length; ci++) { final int sc = swCols[ci]; crow.addView(colorSwatch(sc, !autoCol && curCol == sc, v -> { store.prefs.edit().putBoolean("ptColorAuto", false).putInt("ptColor", sc).apply(); applySettingsChange(); })); }
-        android.widget.HorizontalScrollView cscroll = new android.widget.HorizontalScrollView(this); cscroll.setHorizontalScrollBarEnabled(false); cscroll.addView(crow);   // never clipped at the right edge (device screenshot Dec 10)
-        pm.addView(cscroll, ui.lp(-1, -2, 0, 2, 0, 2));   // picking a color recolors every marker shape; no preview strip (Basem 1:29am)
+        final String[] names = {ui.t("Green", "أخضر"), ui.t("Dark green", "أخضر داكن"), ui.t("Blue", "أزرق"), ui.t("Orange", "برتقالي"), ui.t("Red", "أحمر"), ui.t("Amber", "كهرماني"), ui.t("Purple", "بنفسجي"), ui.t("White", "أبيض")};
+        for (int i = 0; i < swCols.length; i += 4) {
+            LinearLayout row = ui.hbox();
+            for (int j = i; j < i + 4; j++) {
+                final int sc = swCols[j];
+                View sw = markerColorSwatch(sc, names[j], !isAuto && curCol == sc,
+                    v -> { store.prefs.edit().putBoolean("ptColorAuto", false).putInt("ptColor", sc).apply(); applySettingsChange(); });
+                sw.setTag("marker-color-"+j);
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0,ui.dp(45),1f); if (j != i) p.setMarginStart(ui.dp(4)); row.addView(sw,p);
+            }
+            pm.addView(row,ui.lp(-1,-2,0,2,0,4));
+        }
+        pm.addView(ui.label(ui.t("Preview updates as you change the settings.", "تتحدّث المعاينة فور تغيير الإعدادات."), 11, ui.sub, false), ui.lp(-1,-2,0,5,0,2));
         // Map labels card: which parts a point label shows + layout (approved mockup, Dec 8)
         LinearLayout cl = ui.cardBox(); col.addView(cl);
         cl.addView(ui.label(ui.t("Map labels", "تسميات النقاط على الخريطة"), 13, ui.sub, true), ui.lp(-2, -2, 0, 4, 0, 4));
