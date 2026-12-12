@@ -47,6 +47,7 @@ final class CadUi {
     int cornerOp = 0;                  // pending two-object edit: 1 chamfer, 2 fillet, 3 trim, 4 extend (AutoCAD pick flow, Dec 9)
     int cornerStage = 0, cornerFirst = -1, cornerSecond = -1; boolean cornerFirstEnd = true, cornerSecondEnd = true;
     List<double[]> cornerPrev; double[] cornerCut1, cornerCut2;   // live preview (E/N in the first object's CRS) + confirmed cut points
+    private CornerHit cornerFirstHit, cornerSecondHit;
     double cornerVal;                  // its distance / radius
     String curveInfo;                  // last curve measurement shown on the card
     private DraftOverlay overlay;
@@ -275,7 +276,7 @@ final class CadUi {
     List<Integer> effTxts() { if (!selTxts.isEmpty()) return selTxts; List<Integer> one = new ArrayList<>(); if (selKind == 2 && selIdx >= 0 && selIdx < store.texts.size()) one.add(selIdx); return one; }
     boolean pinchScale = false; float pinchLastDist = 0;   // two-finger live scale of the selected shape (approved Dec 9)
 
-    void cornerReset() { cornerOp = 0; cornerStage = 0; cornerFirst = -1; cornerSecond = -1; cornerPrev = null; cornerCut1 = cornerCut2 = null; }
+    void cornerReset() { cornerOp = 0; cornerStage = 0; cornerFirst = -1; cornerSecond = -1; cornerPrev = null; cornerCut1 = cornerCut2 = null; cornerFirstHit = cornerSecondHit = null; }
 
     private void changed() { a.afterEdit(); updateUndo(); refreshCard(); map.invalidate(); }
 
@@ -1563,11 +1564,11 @@ final class CadUi {
     void cornerDialog(final boolean fillet) {
         LinearLayout box = new LinearLayout(a); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(ui.dp(18), ui.dp(4), ui.dp(18), ui.dp(8));
         final EditText ev = a.edit(fillet ? ui.t("Radius (m)", "نصف القطر (م)") : ui.t("Distance (m)", "المسافة (م)"), true); ev.setText("1");
-        box.addView(ui.label(ui.t("Then tap the first object, then the second; a gap between them is joined by extending or trimming, as AutoCAD does.", "ثم المس العنصر الأول ثم الثاني؛ وإن كان بينهما فجوة يتم وصلهما بالتمديد أو القص كما في أوتوكاد."), 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 6));
+        box.addView(ui.label(ui.t("Tap the side you want to keep on each line. Gaps can be joined by extending or trimming the ends.", "المس الجزء الذي تريد الاحتفاظ به من كل خط. يمكن وصل الفجوة بالتمديد أو القص."), 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 6));
         box.addView(ev);
         ui.dlg(a).setTitle(fillet ? ui.t("Fillet two objects", "تقويس بين عنصرين") : ui.t("Chamfer two objects", "شطبة بين عنصرين")).setView(box).setPositiveButton(ui.t("Apply", "تطبيق"), (d, w) -> {
             double v = num(ev.getText().toString());
-            if (!(v > 0)) { Toast.makeText(a, ui.t("Type a value more than zero", "اكتب قيمة أكبر من صفر"), Toast.LENGTH_SHORT).show(); return; }
+            if (!(v > 0) || !Double.isFinite(v)) { Toast.makeText(a, ui.t("Type a value more than zero", "اكتب قيمة أكبر من صفر"), Toast.LENGTH_SHORT).show(); return; }
             startCornerOp(fillet ? 2 : 1, v);
         }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
     }
@@ -1575,29 +1576,50 @@ final class CadUi {
     /** Begin a two-object edit (fillet/chamfer with a value, trim/extend without): pick first object, pick second, preview, confirm. */
     void startCornerOp(int op, double val) {
         if (mode != SELECT) setMode(SELECT);
-        cornerReset(); cornerOp = op; cornerVal = val; refreshCard(); map.invalidate();
+        breakOp = false; breakReset(); cornerReset(); cornerOp = op; cornerVal = val; refreshCard(); map.invalidate();
     }
 
-    /** Pick routing for the two-object edit: the tap selects the open plain line nearest to it (its free end nearer the tap is the worked end). */
+    /** Keep the point on the hit segment, not just the closer endpoint. */
+    private static class CornerHit {
+        final int segment;
+        final double fraction, tolerance;
+        CornerHit(int segment, double fraction, double tolerance) {
+            this.segment = segment; this.fraction = fraction; this.tolerance = tolerance;
+        }
+        boolean terminal(int size) { return segment == 0 || segment == size - 2; }
+        boolean lastEnd(int size) { return size == 2 ? fraction >= .5 : segment == size - 2; }
+    }
+
     void cornerTap(float x, float y) {
-        Projection pr = map.getProjection(); Point p0 = new Point(), p1 = new Point(); double best = ui.dp(28); int bi = -1;
-        boolean boundaryPick = cornerOp >= 3 && cornerStage == 1;   // trim/extend second pick: a closed plain shape can be the boundary
+        if (cornerStage >= 2) return; // the confirmed choices stay fixed until Confirm or Cancel
+        Projection pr = map.getProjection(); Point p0 = new Point(), p1 = new Point();
+        double best = ui.dp(28); int bi = -1; CornerHit hit = null;
+        boolean boundaryPick = cornerOp >= 3 && cornerStage == 1;
         for (int i = 0; i < store.lines.size(); i++) {
-            Store.SLine l = store.lines.get(i); if (store.hidden.contains(l.layer == null ? "" : l.layer)) continue;
-            if (!l.isPlain() || l.pts.size() < 2) continue;
-            if (!boundaryPick && l.closed) continue;
-            if (cornerStage == 1 && i == cornerFirst) continue;
+            Store.SLine l = store.lines.get(i);
+            if (store.hidden.contains(l.layer == null ? "" : l.layer) || !l.isPlain() || l.pts.size() < 2) continue;
+            if ((!boundaryPick && l.closed) || (cornerStage == 1 && i == cornerFirst)) continue;
             int n = l.pts.size(), segs = l.closed ? n : n - 1;
             for (int k = 0; k < segs; k++) {
-                double[] A = ll(l, k), B = ll(l, (k + 1) % n); pr.toPixels(new GeoPoint(A[0], A[1]), p0); pr.toPixels(new GeoPoint(B[0], B[1]), p1);
-                double d = distPx(x, y, p0.x, p0.y, p1.x, p1.y); if (d < best) { best = d; bi = i; }
+                double[] A = ll(l, k), B = ll(l, (k + 1) % n);
+                pr.toPixels(new GeoPoint(A[0], A[1]), p0); pr.toPixels(new GeoPoint(B[0], B[1]), p1);
+                double dx = p1.x - p0.x, dy = p1.y - p0.y, len2 = dx*dx + dy*dy;
+                if (len2 == 0) continue;
+                double t = Math.max(0, Math.min(1, ((x-p0.x)*dx + (y-p0.y)*dy)/len2));
+                double d = Math.hypot(x - p0.x - t*dx, y - p0.y - t*dy);
+                if (d < best) { best = d; bi = i; hit = new CornerHit(k, t, 1 / Math.sqrt(len2)); }
             }
         }
         if (bi < 0) { Toast.makeText(a, ui.t("Tap a plain line on the map", "المس خطًا عاديًا على الخريطة"), Toast.LENGTH_SHORT).show(); return; }
-        cornerPick(bi, nearerEnd(store.lines.get(bi), x, y, pr));
+        Store.SLine line = store.lines.get(bi);
+        if (!boundaryPick && !hit.terminal(line.pts.size())) {
+            Toast.makeText(a, ui.t("Tap the first or last segment of the line", "المس أول مقطع أو آخر مقطع من الخط"), Toast.LENGTH_SHORT).show(); return;
+        }
+        if (cornerStage == 0) cornerFirstHit = hit; else cornerSecondHit = hit;
+        cornerPick(bi, hit.lastEnd(line.pts.size()));
     }
 
-    /** One object pick in the two-object flow (what cornerTap calls once the pixel hit is resolved). */
+    /** Pick a worked endpoint (programmatic callers), or resolve it against the hit segment in cornerCompute. */
     void cornerPick(int bi, boolean end) {
         if (cornerStage == 0) {
             cornerFirst = bi; cornerFirstEnd = end; cornerStage = 1; refreshCard(); map.invalidate(); return;
@@ -1606,16 +1628,12 @@ final class CadUi {
         if (!java.util.Objects.equals(l1.crs, l2.crs)) { Toast.makeText(a, ui.t("The two objects are in different coordinate systems", "العنصران في نظامي إحداثيات مختلفين"), Toast.LENGTH_SHORT).show(); return; }
         cornerSecond = bi; cornerSecondEnd = l2.closed || end;
         String err = cornerCompute();
-        if (err != null) { Toast.makeText(a, err, Toast.LENGTH_LONG).show(); cornerSecond = -1; cornerPrev = null; cornerCut1 = cornerCut2 = null; return; }
+        if (err != null) { Toast.makeText(a, err, Toast.LENGTH_LONG).show(); cornerSecond = -1; cornerSecondHit = null; cornerPrev = null; cornerCut1 = cornerCut2 = null; return; }
         cornerStage = 2; refreshCard(); map.invalidate();
     }
 
-    /** True when the tap is nearer the line's last vertex than its first: that free end is the worked one. */
-    private boolean nearerEnd(Store.SLine l, float x, float y, Projection pr) {
-        Point p0 = new Point(), p1 = new Point();
-        double[] q0 = ll(l, 0), q1 = ll(l, l.pts.size() - 1);
-        pr.toPixels(new GeoPoint(q0[0], q0[1]), p0); pr.toPixels(new GeoPoint(q1[0], q1[1]), p1);
-        return Math.hypot(x - p1.x, y - p1.y) <= Math.hypot(x - p0.x, y - p0.y);
+    private String pickAwayFromCrossing() {
+        return ui.t("Tap farther from the intersection to choose the side", "المس بعيدًا عن التقاطع لتحديد الجهة");
     }
 
     /** Compute the preview + cut points for the current two-object picks; null on success, the error text otherwise. */
@@ -1625,6 +1643,23 @@ final class CadUi {
         double[] A1 = l1.pts.get(cornerFirstEnd ? n1 - 2 : 1), B1 = l1.pts.get(cornerFirstEnd ? n1 - 1 : 0);
         if (cornerOp <= 2) {
             int n2 = l2.pts.size();
+            // Resolve against the crossing on both hit segments. The tapped ray survives.
+            if (cornerFirstHit != null && cornerSecondHit != null) {
+                CornerHit h1 = cornerFirstHit, h2 = cornerSecondHit;
+                double[] cross = EditGeo.lineX(l1.pts.get(h1.segment), l1.pts.get(h1.segment + 1),
+                        l2.pts.get(h2.segment), l2.pts.get(h2.segment + 1));
+                if (cross == null) return ui.t("The two lines are parallel", "الخطان متوازيان");
+                if (Math.abs(h1.fraction - cross[2]) <= h1.tolerance) {
+                    cornerFirst = -1; cornerFirstHit = null; cornerStage = 0; refreshCard(); map.invalidate();
+                    return ui.t("Tap the first line farther from the intersection", "المس الخط الأول بعيدًا عن التقاطع");
+                }
+                if (Math.abs(h2.fraction - cross[3]) <= h2.tolerance) return pickAwayFromCrossing();
+                boolean firstEnd = h1.fraction < cross[2], secondEnd = h2.fraction < cross[3];
+                if ((n1 > 2 && firstEnd != h1.lastEnd(n1)) || (n2 > 2 && secondEnd != h2.lastEnd(n2)))
+                    return ui.t("This side is not a free end of the polyline", "هذه الجهة ليست طرفًا حرًا للبولي لاين");
+                cornerFirstEnd = firstEnd; cornerSecondEnd = secondEnd;
+                A1 = l1.pts.get(firstEnd ? n1 - 2 : 1); B1 = l1.pts.get(firstEnd ? n1 - 1 : 0);
+            }
             double[] A2 = l2.pts.get(cornerSecondEnd ? n2 - 2 : 1), B2 = l2.pts.get(cornerSecondEnd ? n2 - 1 : 0);
             double[] X = EditGeo.lineX(A1, B1, A2, B2);
             if (X == null) return ui.t("The two lines are parallel", "الخطان متوازيان");
@@ -1643,6 +1678,7 @@ final class CadUi {
             return null;
         }
         double[] bestI = null; double bestDist = Double.MAX_VALUE;
+        boolean bestEnd = cornerFirstEnd;
         int n2 = l2.pts.size(), s2 = l2.closed ? n2 : n2 - 1;
         for (int k = 0; k < s2; k++) {
             double[] A2 = l2.pts.get(k), B2 = l2.pts.get((k + 1) % n2);
@@ -1650,10 +1686,21 @@ final class CadUi {
             if (X == null || X[3] < 0 || X[3] > 1) continue;                 // the crossing must lie on the boundary segment
             if (cornerOp == 3 && (X[2] < 0 || X[2] > 1)) continue;           // trim: inside the worked end segment
             if (cornerOp == 4 && X[2] <= 1) continue;                        // extend: ahead of the free end
+            boolean workedEnd = cornerFirstEnd;
             double d = Math.hypot(X[0] - B1[0], X[1] - B1[1]);
-            if (d < bestDist) { bestDist = d; bestI = X; }
+            if (cornerOp == 3 && cornerFirstHit != null) {
+                CornerHit h = cornerFirstHit;
+                double t = cornerFirstEnd ? X[2] : 1 - X[2];
+                if (Math.abs(h.fraction - t) <= h.tolerance) continue;
+                workedEnd = h.fraction > t; // Trim removes the ray the user tapped.
+                if (n1 > 2 && workedEnd != h.lastEnd(n1)) continue;
+                d = Math.abs(h.fraction - t);
+            }
+            if (d < bestDist) { bestDist = d; bestI = X; bestEnd = workedEnd; }
         }
         if (bestI == null) return cornerOp == 3 ? ui.t("No crossing inside this end", "لا يوجد تقاطع داخل هذا الطرف") : ui.t("The line does not reach the boundary", "الخط لا يصل إلى الحد");
+        cornerFirstEnd = bestEnd;
+        A1 = l1.pts.get(cornerFirstEnd ? n1 - 2 : 1);
         cornerCut1 = new double[]{bestI[0], bestI[1]}; cornerCut2 = null;
         cornerPrev = new ArrayList<>(); cornerPrev.add(new double[]{A1[0], A1[1]}); cornerPrev.add(new double[]{bestI[0], bestI[1]});
         return null;
@@ -2770,8 +2817,8 @@ final class CadUi {
     private void cornerCard() {
         card.setVisibility(View.VISIBLE);
         String msg;
-        if (cornerStage == 0) msg = cornerOp == 2 ? ui.t("Fillet: tap the first object", "تقويس: المس العنصر الأول") : cornerOp == 1 ? ui.t("Chamfer: tap the first object", "شطبة: المس العنصر الأول") : cornerOp == 3 ? ui.t("Trim: tap the line to trim", "قص: المس الخط المراد قصه") : ui.t("Extend: tap the line to extend", "تمديد: المس الخط المراد تمديده");
-        else if (cornerStage == 1) msg = cornerOp <= 2 ? ui.t("Tap the second object", "المس العنصر الثاني") : cornerOp == 3 ? ui.t("Tap the cutting edge", "المس حد القص") : ui.t("Tap the boundary to extend to", "المس حد التمديد");
+        if (cornerStage == 0) msg = cornerOp == 2 ? ui.t("Fillet: tap the side to keep on the first line", "تقويس: المس الجزء المراد إبقاؤه من الخط الأول") : cornerOp == 1 ? ui.t("Chamfer: tap the side to keep on the first line", "شطبة: المس الجزء المراد إبقاؤه من الخط الأول") : cornerOp == 3 ? ui.t("Trim: tap the part to remove", "قص: المس الجزء المراد إزالته") : ui.t("Extend: tap near the end to extend", "تمديد: المس بالقرب من الطرف المراد تمديده");
+        else if (cornerStage == 1) msg = cornerOp <= 2 ? ui.t("Tap the side to keep on the second line", "المس الجزء المراد إبقاؤه من الخط الثاني") : cornerOp == 3 ? ui.t("Tap the cutting edge", "المس حد القص") : ui.t("Tap the boundary to extend to", "المس حد التمديد");
         else msg = ui.t("Review the preview, then confirm", "راجع المعاينة ثم أكد");
         card.addView(t(msg, 13, ui.primary, true), ui.lp(-1, -2, 0, 23, 0, 8));   // full width beneath the floating close affordance
         if (cornerStage == 2) actionRow(card, 46, 0, btn(ui.t("Confirm", "تأكيد"), true, v -> applyCorner2()), btn(ui.t("Cancel", "إلغاء"), false, v -> { cornerReset(); refreshCard(); map.invalidate(); }));
