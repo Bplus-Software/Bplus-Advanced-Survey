@@ -506,6 +506,40 @@ final class CadUi {
         LinearLayout c = ui.vbox(); c.addView(t(small, 11, ui.sub, false)); TextView b = t(big, sp, bigCol, true); b.setTextDirection(View.TEXT_DIRECTION_LTR); b.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); c.addView(b); return c;
     }
     private Button btn(String s, boolean filled, View.OnClickListener l) { Button b = ui.button(s, filled); b.setOnClickListener(l); b.setMinHeight(0); b.setMinimumHeight(ui.dp(46)); return b; }
+    /** Match the row to its measured width, including the dialog and split-screen cases. */
+    private void actionRow(LinearLayout parent, int minH, int topMargin, Button... buttons) {
+        LinearLayout row = new LinearLayout(a) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int gap = ui.dp(8);
+                int[] widths = new int[buttons.length];
+                int need = gap * (buttons.length - 1);
+                for (int n = 0; n < buttons.length; n++) {
+                    Button button = buttons[n];
+                    widths[n] = (int) Math.ceil(android.text.Layout.getDesiredWidth(button.getText(), button.getPaint()))
+                            + button.getCompoundPaddingLeft() + button.getCompoundPaddingRight() + 1;
+                    need += widths[n];
+                }
+                boolean stack = View.MeasureSpec.getMode(widthSpec) != View.MeasureSpec.UNSPECIFIED
+                        && need > View.MeasureSpec.getSize(widthSpec);
+                setOrientation(stack ? VERTICAL : HORIZONTAL);
+                for (int n = 0; n < buttons.length; n++) {
+                    LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) buttons[n].getLayoutParams();
+                    lp.width = stack ? LayoutParams.MATCH_PARENT : widths[n];
+                    lp.weight = stack ? 0f : 1f;
+                    lp.topMargin = stack && n > 0 ? gap : 0;
+                    lp.setMarginStart(!stack && n > 0 ? gap : 0);
+                    lp.resolveLayoutDirection(getLayoutDirection());
+                }
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        for (Button b : buttons) {
+            b.setMinimumHeight(ui.dp(minH));
+            row.addView(b, new LinearLayout.LayoutParams(-1, -2));
+        }
+        parent.addView(row, ui.lp(-1, -2, 0, topMargin, 0, 0));
+    }
     private FrameLayout sq(String ic, boolean on, View.OnClickListener l) {
         FrameLayout f = new FrameLayout(a); android.graphics.drawable.GradientDrawable g = ui.round(on ? ui.primary : ui.card, 12); g.setStroke(ui.dp(2), ui.primary); f.setBackground(g);
         f.addView(a.icon(ic, 22, on ? Color.WHITE : ui.primary), new FrameLayout.LayoutParams(ui.dp(22), ui.dp(22), Gravity.CENTER)); f.setOnClickListener(l); return f;
@@ -583,12 +617,9 @@ final class CadUi {
                 breakDistLabel = t(bl != null && breakSeg >= 0 ? breakDistText(bl) : ui.t("Tap on the polyline to drop the marker", "المس البولي لاين لإسقاط العلامة"), 16, ui.text, true);
                 card.addView(breakDistLabel, ui.lp(-1, -2, 0, 2, 0, 2));
                 card.addView(t(ui.t("Tap drops the marker - drag it to the exact spot, it snaps to vertices. Nothing is cut until you confirm. Undo stays one tap away.", "اللمس يُسقط العلامة - اسحبها للمكان الدقيق، وهي تثبت على الرؤوس. لا يُكسر شيء حتى تؤكد. التراجع على بعد ضغطة."), 12, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 6));
-                LinearLayout brow = ui.hbox();
                 Button cancel = btn(ui.t("Cancel", "إلغاء"), false, v -> { breakOp = false; breakReset(); refreshBar(); refreshCard(); map.invalidate(); });
                 Button cut = btn(ui.t("Cut here", "اكسر هنا"), true, v -> applyBreakCut());
-                brow.addView(cancel, new LinearLayout.LayoutParams(0, ui.dp(46), 1f));
-                LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, ui.dp(46), 1f); cl.setMarginStart(ui.dp(8)); brow.addView(cut, cl);
-                card.addView(brow, ui.lp(-1, -2, 0, 2, 0, 0));
+                actionRow(card, 46, 2, cut, cancel);
             }
             return;
         }
@@ -602,8 +633,9 @@ final class CadUi {
         if (mode == CLOUD) {
             card.setVisibility(View.VISIBLE);
             card.addView(t(ui.t("Tap a saved closed shape to outline it with a revision cloud, or draw a cloud with points.", "المس شكلًا محفوظًا لعمل سحابة حوله، أو ارسم سحابة بنقط."), 13, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 8));
-            card.addView(btn(ui.t("Draw cloud", "ارسم سحابة"), true, v -> startCloudDraw()), ui.lp(-1, ui.dp(48), 0, 0, 0, 6));
-            card.addView(btn(ui.t("Cancel", "إلغاء"), false, v -> setMode(SELECT)), new LinearLayout.LayoutParams(-1, ui.dp(46)));
+            Button dc = btn(ui.t("Draw cloud", "ارسم سحابة"), true, v -> startCloudDraw()); dc.setMinimumHeight(ui.dp(48));   // wrap height, same size at normal font
+            card.addView(dc, ui.lp(-1, -2, 0, 0, 0, 6));
+            card.addView(btn(ui.t("Cancel", "إلغاء"), false, v -> setMode(SELECT)), new LinearLayout.LayoutParams(-1, -2));
             return;
         }
         card.setVisibility(View.VISIBLE);
@@ -616,7 +648,8 @@ final class CadUi {
             r.addView(hint, new LinearLayout.LayoutParams(0, -2, 1f)); FrameLayout mg = sq("magnet", snapOn, v -> { snapOn = !snapOn; store.prefs.edit().putBoolean("snap", snapOn).apply(); moved(); refreshCard(); }); mg.setOnLongClickListener(v -> { snapSheet(); return true; }); r.addView(mg, new LinearLayout.LayoutParams(ui.dp(40), ui.dp(34)));
             card.addView(r);
             TextView cv = t(co, 15, ui.text, true); cv.setTextDirection(View.TEXT_DIRECTION_LTR); card.addView(cv, ui.lp(-2, -2, 0, 2, 0, 8));
-            card.addView(btn(ui.t("Add point", "إضافة نقطة"), true, v -> addPointAtTarget()), new LinearLayout.LayoutParams(-1, ui.dp(48)));
+            Button pa = btn(ui.t("Add point", "إضافة نقطة"), true, v -> addPointAtTarget()); pa.setMinimumHeight(ui.dp(48));
+            card.addView(pa, new LinearLayout.LayoutParams(-1, -2));
             return;
         }
         if (mode == CIRCLE || mode == ARC || mode == RECT || mode == LEADER) {
@@ -637,11 +670,12 @@ final class CadUi {
             if (mode == CIRCLE && !draft.isEmpty() && !Crs.fromKey(store.crsKey()).geographic) typedCircleRow();
             if (mode == RECT && draft.size() == 1 && !Crs.fromKey(store.crsKey()).geographic) typedRectRow();
             LinearLayout r = ui.hbox();
-            r.addView(sq("undo", false, v -> { if (!draft.isEmpty()) { draft.remove(draft.size() - 1); moved(); refreshCard(); map.invalidate(); } }), ui.lp(ui.dp(50), ui.dp(48), 0, 0, 8, 0));
-            Button add = btn(mode == RECT ? (draft.isEmpty() ? ui.t("First corner", "الركن الأول") : ui.t("Opposite corner", "الركن المقابل")) : mode == LEADER ? (draft.isEmpty() ? ui.t("Arrow point", "نقطة السهم") : draft.size() == 1 ? ui.t("Bend point", "نقطة الكسر") : ui.t("Text position", "مكان النص")) : mode == CIRCLE ? (draft.isEmpty() ? ui.t("Set center", "تحديد المركز") : ui.t("Set radius", "تحديد نصف القطر")) : ui.t("Add point", "إضافة نقطة"), true, v -> addVertex());
-            r.addView(add, new LinearLayout.LayoutParams(0, ui.dp(48), 1f));
-            r.addView(sq("check", false, v -> done()), ui.lp(ui.dp(50), ui.dp(48), 8, 0, 0, 0));
+            r.addView(sq("undo", false, v -> { if (!draft.isEmpty()) { draft.remove(draft.size() - 1); moved(); refreshCard(); map.invalidate(); } }), new LinearLayout.LayoutParams(ui.dp(50), ui.dp(48)));
+            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ui.dp(50), ui.dp(48)); dl.setMarginStart(ui.dp(8)); r.addView(sq("check", false, v -> done()), dl);
             card.addView(r);
+            Button add = btn(mode == RECT ? (draft.isEmpty() ? ui.t("First corner", "الركن الأول") : ui.t("Opposite corner", "الركن المقابل")) : mode == LEADER ? (draft.isEmpty() ? ui.t("Arrow point", "نقطة السهم") : draft.size() == 1 ? ui.t("Bend point", "نقطة الكسر") : ui.t("Text position", "مكان النص")) : mode == CIRCLE ? (draft.isEmpty() ? ui.t("Set center", "تحديد المركز") : ui.t("Set radius", "تحديد نصف القطر")) : ui.t("Add point", "إضافة نقطة"), true, v -> addVertex());
+            add.setMinimumHeight(ui.dp(48));   // full width under the icon row: the shared row starved the label (Basem, Dec 12)
+            card.addView(add, ui.lp(-1, -2, 0, 8, 0, 0));
             return;
         }
         List<double[]> withT = new ArrayList<>(pts);
@@ -659,7 +693,7 @@ final class CadUi {
             double tot = pts.size() >= 2 ? Geo.length(pts, false) : 0, last = pts.size() >= 2 ? Geo.segment(pts, pts.size() - 2) : 0;
             LinearLayout r = ui.hbox();
             r.addView(col2(ui.t("Total length", "الطول الكلي"), a.fmtDist(tot), ui.primary, 24), new LinearLayout.LayoutParams(0, -2, 1f));
-            r.addView(col2(ui.t("Last side", "آخر ضلع"), a.fmtDist(last), ui.text, 16)); card.addView(r);
+            r.addView(col2(ui.t("Last side", "آخر ضلع"), a.fmtDist(last), ui.text, 16)); card.addView(r, ui.lp(-1, -2, 0, 23, 0, 0));
             if (mode == MEASURE && pts.size() >= 3) {
                 TextView ex = t(ui.t("If closed: area ", "لو مغلق: المساحة ") + Geo.fmt(Geo.area(pts)) + ui.t(" m²", " م²") + ui.t(", perimeter ", "، المحيط ") + a.fmtDist(Geo.length(pts, true)), 12, ui.sub, false);
                 card.addView(ex, ui.lp(-2, -2, 0, 2, 0, 0));
@@ -669,20 +703,19 @@ final class CadUi {
         if (snapTo != null && !measured) card.addView(t(ui.t("Snap: ", "التقاط: ") + snapLabel, 12, 0xFF2F9E44, true), ui.lp(-2, -2, 0, 0, 0, 6));
         else if (draft.isEmpty()) card.addView(t(ui.t("Move the map, then tap Add point", "حرّك الخريطة ثم اضغط إضافة نقطة"), 12, ui.sub, false), ui.lp(-2, -2, 0, 0, 0, 6));
         if (mode == MEASURE && measured) {
-            LinearLayout r = ui.hbox();
             Button s1 = btn(ui.t("Save as line", "حفظ كخط"), true, v -> finishDraft(false)); Button s2 = btn(pts.size() >= 3 ? ui.t("Save as area", "حفظ كمساحة") : ui.t("New", "جديد"), false, v -> { if (pts.size() >= 3) finishDraft(true); else { draft.clear(); measured = false; refreshCard(); map.invalidate(); } });
-            r.addView(s1, new LinearLayout.LayoutParams(0, ui.dp(48), 1f)); r.addView(s2, ui.lp(0, ui.dp(48), 8, 0, 0, 0)); ((LinearLayout.LayoutParams) s2.getLayoutParams()).weight = 1;
-            card.addView(r);
-            if (pts.size() >= 3) card.addView(btn(ui.t("New measurement", "قياس جديد"), false, v -> { draft.clear(); measured = false; refreshCard(); map.invalidate(); }), ui.lp(-1, ui.dp(46), 0, 8, 0, 0));
+            actionRow(card, 48, 0, s1, s2);
+            if (pts.size() >= 3) card.addView(btn(ui.t("New measurement", "قياس جديد"), false, v -> { draft.clear(); measured = false; refreshCard(); map.invalidate(); }), ui.lp(-1, -2, 0, 8, 0, 0));
             return;
         }
         LinearLayout r = ui.hbox();
-        r.addView(sq("undo", false, v -> { if (!draft.isEmpty()) { draft.remove(draft.size() - 1); moved(); refreshCard(); map.invalidate(); } }), ui.lp(ui.dp(50), ui.dp(48), 0, 0, 8, 0));
-        Button add = btn(ui.t("Add point", "إضافة نقطة"), true, v -> addVertex()); r.addView(add, new LinearLayout.LayoutParams(0, ui.dp(48), 1f));
-        FrameLayout mg2 = sq("magnet", snapOn, v -> { snapOn = !snapOn; store.prefs.edit().putBoolean("snap", snapOn).apply(); moved(); refreshCard(); }); mg2.setOnLongClickListener(v -> { snapSheet(); return true; }); r.addView(mg2, ui.lp(ui.dp(50), ui.dp(48), 8, 0, 0, 0));
-        r.addView(sq("check", false, v -> done()), ui.lp(ui.dp(50), ui.dp(48), 8, 0, 0, 0));
+        r.addView(sq("undo", false, v -> { if (!draft.isEmpty()) { draft.remove(draft.size() - 1); moved(); refreshCard(); map.invalidate(); } }), new LinearLayout.LayoutParams(ui.dp(50), ui.dp(48)));
+        FrameLayout mg2 = sq("magnet", snapOn, v -> { snapOn = !snapOn; store.prefs.edit().putBoolean("snap", snapOn).apply(); moved(); refreshCard(); }); mg2.setOnLongClickListener(v -> { snapSheet(); return true; }); LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(ui.dp(50), ui.dp(48)); ml.setMarginStart(ui.dp(8)); r.addView(mg2, ml);
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ui.dp(50), ui.dp(48)); dl.setMarginStart(ui.dp(8)); r.addView(sq("check", false, v -> done()), dl);
         card.addView(r);
-        if (cloudDraw) card.addView(btn(ui.t("Cancel", "إلغاء"), false, v -> setMode(SELECT)), ui.lp(-1, ui.dp(42), 0, 6, 0, 0));
+        Button add = btn(ui.t("Add point", "إضافة نقطة"), true, v -> addVertex()); add.setMinimumHeight(ui.dp(48));   // its own full-width row: it clipped inside the four-way row (Basem, Dec 12)
+        card.addView(add, ui.lp(-1, -2, 0, 8, 0, 0));
+        if (cloudDraw) { Button cc = btn(ui.t("Cancel", "إلغاء"), false, v -> setMode(SELECT)); cc.setMinimumHeight(ui.dp(42)); card.addView(cc, ui.lp(-1, -2, 0, 6, 0, 0)); }
     }
 
     /** Tap-to-connect (Settings): add a stored point to the draft, or a free vertex at the tapped spot. */
@@ -732,10 +765,9 @@ final class CadUi {
         cr.addView(a.chipView(ui.t("Diameter", "القطر"), dimDiam, v -> { dimDiam = true; refreshCard(); }));
         card.addView(cr);
         card.addView(ui.label(dimDiam ? ui.t("Diameter in metres", "القطر بالمتر") : ui.t("Radius in metres", "نصف القطر بالمتر"), 12, ui.sub, false));
-        LinearLayout tr = ui.hbox();
-        tr.addView(dimEdit(dimDiam ? ui.t("Type the diameter (m)", "اكتب القطر (م)") : ui.t("Type the radius (m)", "اكتب نصف القطر (م)"), true), new LinearLayout.LayoutParams(0, -2, 1f));
-        tr.addView(btn(ui.t("Create circle", "إنشاء الدائرة"), false, v -> createCircleTyped()), ui.lp(-2, ui.dp(48), 8, 0, 0, 0));
-        card.addView(tr, ui.lp(-1, -2, 0, 4, 0, 8));
+        card.addView(dimEdit(dimDiam ? ui.t("Type the diameter (m)", "اكتب القطر (م)") : ui.t("Type the radius (m)", "اكتب نصف القطر (م)"), true), ui.lp(-1, -2, 0, 4, 0, 4));
+        Button cc = btn(ui.t("Create circle", "إنشاء الدائرة"), false, v -> createCircleTyped()); cc.setMinimumHeight(ui.dp(48));   // under the field, not squeezed beside it (Basem, Dec 12)
+        card.addView(cc, ui.lp(-1, -2, 0, 4, 0, 8));
     }
     void createCircleTyped() {
         if (mode != CIRCLE || draft.size() != 1) return;
@@ -765,7 +797,7 @@ final class CadUi {
         LinearLayout d1 = ui.hbox(), d2 = ui.hbox();
         for (int i = 0; i < 4; i++) { final int k = i; (i < 2 ? d1 : d2).addView(a.chipView(dn[i], cur == k, v -> { dimDir = k; refreshCard(); })); }
         card.addView(ui.label(ui.t("Direction from the first corner", "الاتجاه من الركن الأول"), 12, ui.sub, false)); card.addView(d1); card.addView(d2);
-        card.addView(btn(ui.t("Create rectangle", "إنشاء المستطيل"), false, v -> createRectTyped()), ui.lp(-1, ui.dp(46), 0, 4, 0, 8));
+        card.addView(btn(ui.t("Create rectangle", "إنشاء المستطيل"), false, v -> createRectTyped()), ui.lp(-1, -2, 0, 4, 0, 8));
     }
     void createRectTyped() {
         if (mode != RECT || draft.size() != 1) return;
@@ -2325,7 +2357,6 @@ final class CadUi {
         LinearLayout content = ui.vbox(); ScrollView scroll = new ScrollView(a); scroll.setFillViewport(false);
         scroll.addView(content, new FrameLayout.LayoutParams(-1, -2));
         box.addView(scroll, new LinearLayout.LayoutParams(-1, -2, 1f));
-        LinearLayout footer = ui.hbox();
         Button cancel = btn(ui.t("Cancel", "إلغاء"), false, v -> dialog.dismiss());
         Button apply = btn(ui.t("Apply", "تطبيق"), true, v -> {
             // Guard against a project/undo reload replacing entities while the editor was open.
@@ -2341,9 +2372,7 @@ final class CadUi {
             store.edited(); clearSel(); changed();
         });
         apply.setTag("batch-apply"); cancel.setTag("batch-cancel");
-        footer.addView(cancel, new LinearLayout.LayoutParams(0, ui.dp(48), 1f));
-        LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, ui.dp(48), 1f); right.setMarginStart(ui.dp(8)); footer.addView(apply, right);
-        box.addView(footer, ui.lp(-1, -2, 0, 8, 0, 0));
+        actionRow(box, 48, 8, apply, cancel);   // primary first (start side), wrap height (Basem, Dec 12)
         int[] expanded = {-1};
         Runnable render = new Runnable() { @Override public void run() {
             content.removeAllViews();
@@ -2640,7 +2669,7 @@ final class CadUi {
         if (mKind == 3 && curveInfo != null) {   // a tapped shape or a finished 3-point arc
             TextView big = t(curveInfo, 30, ui.primary, true); big.setTextDirection(View.TEXT_DIRECTION_LTR); card.addView(big);
             card.addView(t(ui.t("Curve length", "طول المنحنى"), 12, ui.sub, false), ui.lp(-2, -2, 0, 0, 0, 6));
-            card.addView(btn(ui.t("New measurement", "قياس جديد"), false, v -> { curveInfo = null; measured = false; draft.clear(); refreshCard(); map.invalidate(); }), ui.lp(-1, ui.dp(46), 0, 8, 0, 0));
+            card.addView(btn(ui.t("New measurement", "قياس جديد"), false, v -> { curveInfo = null; measured = false; draft.clear(); refreshCard(); map.invalidate(); }), ui.lp(-1, -2, 0, 8, 0, 0));
             return;
         }
         if (mKind == 2) {   // angle: 3 points, the vertex is the 2nd
@@ -2648,7 +2677,7 @@ final class CadUi {
                 double[] A = toCrsM(pts.get(0)), V = toCrsM(pts.get(1)), B = toCrsM(pts.get(2));
                 TextView big = t(String.format(Locale.US, "%.2f\u00B0", EditGeo.angleDeg(A, V, B)), 30, ui.primary, true); big.setTextDirection(View.TEXT_DIRECTION_LTR); card.addView(big);
                 card.addView(t(ui.t("Angle at point 2", "الزاوية عند النقطة ٢"), 12, ui.sub, false), ui.lp(-2, -2, 0, 0, 0, 6));
-                card.addView(btn(ui.t("New measurement", "قياس جديد"), false, v -> { measured = false; draft.clear(); refreshCard(); map.invalidate(); }), ui.lp(-1, ui.dp(46), 0, 8, 0, 0));
+                card.addView(btn(ui.t("New measurement", "قياس جديد"), false, v -> { measured = false; draft.clear(); refreshCard(); map.invalidate(); }), ui.lp(-1, -2, 0, 8, 0, 0));
                 return;
             }
             card.addView(t(ui.t("Three points: the vertex is point 2", "ثلاث نقاط: الرأس هو النقطة ٢"), 12, ui.sub, false), ui.lp(-2, -2, 0, 2, 0, 6));
@@ -2695,11 +2724,9 @@ final class CadUi {
         if (snapTo != null && !measured) card.addView(t(ui.t("Snap: ", "التقاط: ") + snapLabel, 12, 0xFF2F9E44, true), ui.lp(-2, -2, 0, 0, 0, 6));
         else if (draft.isEmpty()) card.addView(t(ui.t("Move the map, then tap Add point", "حرّك الخريطة ثم اضغط إضافة نقطة"), 12, ui.sub, false), ui.lp(-2, -2, 0, 0, 0, 6));
         if (measured) {
-            LinearLayout rb = ui.hbox();
             Button s1 = btn(ui.t("Save as line", "حفظ كخط"), true, v -> finishDraft(false)); Button s2 = btn(pts.size() >= 3 ? ui.t("Save as area", "حفظ كمساحة") : ui.t("New", "جديد"), false, v -> { if (pts.size() >= 3) finishDraft(true); else { draft.clear(); measured = false; refreshCard(); map.invalidate(); } });
-            rb.addView(s1, new LinearLayout.LayoutParams(0, ui.dp(48), 1f)); rb.addView(s2, ui.lp(0, ui.dp(48), 8, 0, 0, 0)); ((LinearLayout.LayoutParams) s2.getLayoutParams()).weight = 1;
-            card.addView(rb);
-            if (pts.size() >= 3) card.addView(btn(ui.t("New measurement", "قياس جديد"), false, v -> { draft.clear(); measured = false; refreshCard(); map.invalidate(); }), ui.lp(-1, ui.dp(46), 0, 8, 0, 0));
+            actionRow(card, 48, 0, s1, s2);
+            if (pts.size() >= 3) card.addView(btn(ui.t("New measurement", "قياس جديد"), false, v -> { draft.clear(); measured = false; refreshCard(); map.invalidate(); }), ui.lp(-1, -2, 0, 8, 0, 0));
             return;
         }
         measureButtons();
@@ -2707,10 +2734,11 @@ final class CadUi {
 
     private void measureButtons() {
         LinearLayout r = ui.hbox();
-        r.addView(sq("undo", false, v -> { if (!draft.isEmpty()) { draft.remove(draft.size() - 1); measured = false; moved(); refreshCard(); map.invalidate(); } }), ui.lp(ui.dp(50), ui.dp(48), 0, 0, 8, 0));
-        Button add = btn(ui.t("Add point", "إضافة نقطة"), true, v -> addVertex()); r.addView(add, new LinearLayout.LayoutParams(0, ui.dp(48), 1f));
-        r.addView(sq("check", false, v -> done()), ui.lp(ui.dp(50), ui.dp(48), 8, 0, 0, 0));
+        r.addView(sq("undo", false, v -> { if (!draft.isEmpty()) { draft.remove(draft.size() - 1); measured = false; moved(); refreshCard(); map.invalidate(); } }), new LinearLayout.LayoutParams(ui.dp(50), ui.dp(48)));
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ui.dp(50), ui.dp(48)); dl.setMarginStart(ui.dp(8)); r.addView(sq("check", false, v -> done()), dl);
         card.addView(r);
+        Button add = btn(ui.t("Add point", "إضافة نقطة"), true, v -> addVertex()); add.setMinimumHeight(ui.dp(48));   // full width under the icons, same fix as Draw (Basem, Dec 12)
+        card.addView(add, ui.lp(-1, -2, 0, 8, 0, 0));
     }
 
     private void shapeCard() {
@@ -2745,11 +2773,9 @@ final class CadUi {
         if (cornerStage == 0) msg = cornerOp == 2 ? ui.t("Fillet: tap the first object", "تقويس: المس العنصر الأول") : cornerOp == 1 ? ui.t("Chamfer: tap the first object", "شطبة: المس العنصر الأول") : cornerOp == 3 ? ui.t("Trim: tap the line to trim", "قص: المس الخط المراد قصه") : ui.t("Extend: tap the line to extend", "تمديد: المس الخط المراد تمديده");
         else if (cornerStage == 1) msg = cornerOp <= 2 ? ui.t("Tap the second object", "المس العنصر الثاني") : cornerOp == 3 ? ui.t("Tap the cutting edge", "المس حد القص") : ui.t("Tap the boundary to extend to", "المس حد التمديد");
         else msg = ui.t("Review the preview, then confirm", "راجع المعاينة ثم أكد");
-        LinearLayout pc = ui.hbox();
-        pc.addView(t(msg, 13, ui.primary, true), new LinearLayout.LayoutParams(0, -2, 1f));
-        if (cornerStage == 2) pc.addView(btn(ui.t("Confirm", "تأكيد"), true, v -> applyCorner2()), ui.lp(-2, ui.dp(38), 8, 0, 0, 0));
-        pc.addView(btn(ui.t("Cancel", "إلغاء"), false, v -> { cornerReset(); refreshCard(); map.invalidate(); }), ui.lp(-2, ui.dp(38), 8, 0, 0, 0));
-        card.addView(pc, ui.lp(-1, -2, 0, 8, 0, 0));
+        card.addView(t(msg, 13, ui.primary, true), ui.lp(-1, -2, 0, 23, 0, 8));   // full width beneath the floating close affordance
+        if (cornerStage == 2) actionRow(card, 46, 0, btn(ui.t("Confirm", "تأكيد"), true, v -> applyCorner2()), btn(ui.t("Cancel", "إلغاء"), false, v -> { cornerReset(); refreshCard(); map.invalidate(); }));
+        else card.addView(btn(ui.t("Cancel", "إلغاء"), false, v -> { cornerReset(); refreshCard(); map.invalidate(); }), new LinearLayout.LayoutParams(-1, -2));
     }
 
     private void textCard() {
@@ -2857,11 +2883,9 @@ final class CadUi {
     private void copyCard() {
         card.setVisibility(View.VISIBLE);
         card.addView(t(ui.t("Drag the copy to its place by the arrows handle.", "اسحب النسخة إلى مكانها من مقبض الأسهم."), 13, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 8));
-        LinearLayout r = ui.hbox();
         Button cancel = btn(ui.t("Cancel", "إلغاء"), false, v -> { copyShape = null; store.undo(); clearSel(); a.afterEdit(); updateUndo(); map.invalidate(); }); cancel.setTextSize(13);
         Button done = btn(ui.t("Done", "تم"), true, v -> { copyShape = null; store.edited(); changed(); }); done.setTextSize(13);
-        r.addView(cancel, new LinearLayout.LayoutParams(0, ui.dp(46), 1f)); r.addView(done, ui.lp(0, ui.dp(46), 8, 0, 0, 0)); ((LinearLayout.LayoutParams) done.getLayoutParams()).weight = 1;
-        card.addView(r);
+        actionRow(card, 46, 0, done, cancel);
     }
 
     /** Centre of a shape in its own CRS (circle centre, mean of the vertices otherwise). */
@@ -3038,15 +3062,12 @@ final class CadUi {
         String coords = vc.geographic ? String.format(java.util.Locale.US, "%.6f, %.6f", en[1], en[0]) : String.format(java.util.Locale.US, "E:%.3f · N:%.3f", en[0], en[1]);
         TextView cs = t(coords, 12, ui.sub, false); cs.setTextDirection(View.TEXT_DIRECTION_LTR); card.addView(cs, ui.lp(-2, -2, 0, 2, 0, 0));
         card.addView(t(ui.t("Drag a handle to move it. Tap + on any edge to add a vertex right there.", "اسحب مقبضًا لتحريكه. المس + على أي ضلع لإضافة رأس جديد في مكانه."), 12, ui.sub, false), ui.lp(-2, -2, 0, 6, 0, 0));
-        LinearLayout r = ui.hbox();
         Button ok = btn(ui.t("Done", "تم"), true, v -> { mode = SELECT; refreshBar(); moved(); refreshCard(); map.invalidate(); }); ok.setTextSize(13);
         // Insert after: new vertex exactly at the midpoint of the edge to the next vertex (wraps on closed shapes), selected and ready to drag.
         Button i = btn(ui.t("Insert after", "إدراج بعده"), false, v -> { store.pushUndo(); double[] cur = l.pts.get(vIdx), nxt = l.pts.get((vIdx + 1) % l.pts.size()); l.pts.add(vIdx + 1, midVertex(cur, nxt)); vIdx++; store.edited(); focusVertex(); changed(); }); i.setTextSize(13);
         Button d = btn(ui.t("Delete", "حذف"), false, v -> { int min = l.closed ? 3 : 2; if (l.pts.size() <= min) { Toast.makeText(a, ui.t("Shape needs at least ", "الشكل يحتاج ") + min + ui.t(" vertices", " رؤوس على الأقل"), Toast.LENGTH_SHORT).show(); return; } ui.confirmDelete(ui.t("Delete vertex", "حذف الرأس"), ui.t("Delete this vertex? You can undo until the project is closed.", "حذف الرأس؟ يمكن التراجع حتى إغلاق المشروع."), () -> { store.pushUndo(); l.pts.remove(vIdx); if (vIdx >= l.pts.size()) vIdx = l.pts.size() - 1; store.edited(); changed(); }); }); d.setTextSize(13); d.setTextColor(0xFFD64545); android.graphics.drawable.GradientDrawable dg = ui.round(ui.card, 12); dg.setStroke(ui.dp(2), 0xFFD64545); d.setBackground(dg);
         boolean canAfter = l.closed || vIdx < l.pts.size() - 1; i.setEnabled(canAfter); i.setAlpha(canAfter ? 1f : 0.4f);
-        r.addView(ok, new LinearLayout.LayoutParams(0, ui.dp(46), 1f)); r.addView(i, ui.lp(0, ui.dp(46), 6, 0, 0, 0)); r.addView(d, ui.lp(0, ui.dp(46), 6, 0, 0, 0));
-        ((LinearLayout.LayoutParams) i.getLayoutParams()).weight = 1; ((LinearLayout.LayoutParams) d.getLayoutParams()).weight = 1;
-        card.addView(r, ui.lp(-1, -2, 0, 8, 0, 0));
+        actionRow(card, 46, 8, ok, i, d);
     }
 
     // ------------------------------------------------------------ text
