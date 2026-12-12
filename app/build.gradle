@@ -7,8 +7,9 @@ android {
         applicationId 'com.bplus.advancedsurvey'
         minSdk 24
         targetSdk 34
-        versionCode 34
-        versionName '1.0.33'
+        versionCode 35
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        versionName '1.0.34'
     }
     buildFeatures { buildConfig true }
     testOptions { unitTests.includeAndroidResources = true }
@@ -18,6 +19,9 @@ android {
     lint { abortOnError false; checkReleaseBuilds false }
 }
 dependencies {
+    androidTestImplementation 'androidx.test.ext:junit:1.1.5'
+    androidTestImplementation 'androidx.test:runner:1.5.2'
+    androidTestImplementation 'androidx.test:rules:1.5.0'
     implementation 'org.osmdroid:osmdroid-android:6.1.18'
     implementation 'androidx.core:core:1.12.0'
     testImplementation 'junit:junit:4.13.2'
