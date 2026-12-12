@@ -202,6 +202,7 @@ public class Visual41Test {
         View sheet=layers.getWindow().getDecorView();android.view.WindowManager.LayoutParams lp=layers.getWindow().getAttributes();
         assertEquals(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL,lp.gravity);assertTrue(lp.y>=a.cad.zoomBaseMargin);
         assertEquals(viewportWidth-2*a.ui.dp(12),lp.width);
+        assertLayerWindowNotDimmed(lp);
         // Force the rail to overlap the centered dialog, then confirm the same controls return.
         View rail=a.mapRail();android.widget.FrameLayout.LayoutParams rp=(android.widget.FrameLayout.LayoutParams)rail.getLayoutParams();
         rp.gravity=Gravity.TOP|Gravity.LEFT;rp.leftMargin=(viewportWidth-rail.getWidth())/2;rp.topMargin=viewportHeight-lp.y-a.ui.dp(130);
@@ -213,9 +214,15 @@ public class Visual41Test {
         assertTrue(((View)layerName.getParent()).performClick());settle();
         android.app.Dialog options=latestDialog("layer-options");
         assertEquals(lp.width,options.getWindow().getAttributes().width);
+        assertLayerWindowNotDimmed(options.getWindow().getAttributes());
         overlayPreview(options.getWindow().getDecorView(),lp.width,0,"layer-options",true);
-        options.dismiss();settle();
+        options.onBackPressed();settle();assertFalse(options.isShowing());
         assertEquals(View.VISIBLE,covered.getVisibility());assertEquals(hidden,bounds(covered));
+    }
+    private void assertLayerWindowNotDimmed(android.view.WindowManager.LayoutParams lp) {
+        assertEquals(0,lp.flags & android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        assertEquals(0f,lp.dimAmount,0f);
+        assertEquals("the menu still owns touch while open",0,lp.flags & android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
     }
     private void shotMenu(String key,int count) throws Exception {
         settle();View panel=a.cad.toolPopup.getContentView();Rect r=new Rect(a.cad.menuBounds);
@@ -256,7 +263,11 @@ public class Visual41Test {
             }
         }
         Bitmap b=Bitmap.createBitmap(viewportWidth,viewportHeight,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);root.draw(c);
-        if(dialog)c.drawColor(0x73000000);
+        if(dialog) {
+            android.view.WindowManager.LayoutParams lp=a.openSheet.getWindow().getAttributes();
+            if((lp.flags & android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)!=0)
+                c.drawColor(Math.round(lp.dimAmount*255)<<24);
+        }
         c.translate(x,y);panel.draw(c);
         File dir=new File("/tmp/survey42-renders");dir.mkdirs();try(FileOutputStream f=new FileOutputStream(new File(dir,prefix+key+".png"))){b.compress(Bitmap.CompressFormat.PNG,100,f);}b.recycle();
     }
