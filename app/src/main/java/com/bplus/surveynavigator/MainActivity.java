@@ -535,7 +535,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         gb.addView(gCard, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout grow = ui.hbox();
         Button done = ui.button(ui.t("Done", "تمت"), true); done.setOnClickListener(v -> donePoint());
-        grow.addView(done, new LinearLayout.LayoutParams(0, ui.dp(48), 1f));   // Done alone, full width (Basem approved the marked screenshot, Dec 10): the Compass toggle above still reaches the stakeout screen
+        done.setMinimumHeight(ui.dp(48));   // wrap height, same size at normal font (Basem, Dec 12)
+        grow.addView(done, new LinearLayout.LayoutParams(0, -2, 1f));   // Done alone, full width (Basem approved the marked screenshot, Dec 10): the Compass toggle above still reaches the stakeout screen
         gb.addView(grow, ui.lp(-1, -2, 0, 8, 0, 0));
         FrameLayout.LayoutParams gbp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM); f.addView(gb, gbp); mapGuideBottom = gb;
         // guide-on-map controls, right edge opposite the zoom lenses: locate me (keeps zoom), guidance fit (frames me + target) - approved mockup v5, Dec 10
