@@ -52,13 +52,13 @@ public final class PtMarker {
 
     /** Settings glyph/preview tile: draws one marker centred in itself. */
     public static class Glyph extends View {
-        private final String shape; private final int size;
+        private final String shape; private final int size, color;
         private final Paint f = new Paint(Paint.ANTI_ALIAS_FLAG), s = new Paint(Paint.ANTI_ALIAS_FLAG), sh = new Paint(Paint.ANTI_ALIAS_FLAG);
-        public Glyph(Context c, String shape, int size) { super(c); this.shape = shape; this.size = size; }
-        static float glyphScale(int viewHpx, int size) { return viewHpx == 0 ? 1f : (viewHpx * 0.31f) / radius(size); }
+        public Glyph(Context c, String shape, int size, int color) { super(c); this.shape = shape; this.size = size; this.color = color; }
+        // Share one scale across sizes, so the preview preserves the real 10:13:16 radius ratios.
+        static float glyphScale(int diameterPx) { return diameterPx == 0 ? 1f : diameterPx * 0.31f / radius(1); }
         @Override protected void onDraw(Canvas cv) {
-            int color = "circle".equals(shape) ? 0xFF14532D : NORMAL_GREEN;
-            float k = glyphScale(getHeight(), size);   // fill the chip: map markers use raw px, a preview glyph must scale with its view (device feedback Dec 10: glyphs tiny and unclear)
+            float k = glyphScale(Math.min(getWidth(), getHeight()));
             cv.save(); cv.scale(k, k, getWidth() / 2f, getHeight() / 2f);
             PtMarker.draw(cv, f, s, sh, shape, size, getWidth() / 2f, getHeight() / 2f, color, false);
             cv.restore();
