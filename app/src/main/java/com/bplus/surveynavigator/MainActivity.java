@@ -267,7 +267,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         openSheet = d;
         if (preserveSelection) { selectionOwningSheet = d; cad.refreshBar(); cad.refreshCard(); updateSelCard(); }
         d.setOnDismissListener(x -> {
-            if (openSheet == d) openSheet = null;
+            if (openSheet == d) { if (d.getWindow().getDecorView().findViewWithTag("placesPanel") != null) stopPlaceSearch(); openSheet = null; }
             if (selectionOwningSheet == d) {
                 selectionOwningSheet = null;
                 map.post(() -> { if (openSheet == null) { cad.refreshBar(); cad.refreshCard(); updateSelCard(); } });
@@ -601,7 +601,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private Dialog selectionOwningSheet;
     boolean layerSheetOpen() { return selectionOwningSheet != null && selectionOwningSheet.isShowing(); }
     Dialog openSheet;   // the one open sheet, for the one-panel-at-a-time rule (Basem, Dec 10)
-    void dismissSheet() { Dialog d = openSheet; openSheet = null; if (d != null && d.isShowing()) d.dismiss(); }
+    void dismissSheet() { Dialog d = openSheet; openSheet = null; if (d != null && d.isShowing()) { if (d.getWindow().getDecorView().findViewWithTag("placesPanel") != null) stopPlaceSearch(); d.dismiss(); } }
     float railLeftPx() { return mapNormalFabs == null || mapNormalFabs.getWidth() == 0 ? -1 : mapNormalFabs.getLeft(); }
     float railRightPx() { return mapNormalFabs == null || mapNormalFabs.getWidth() == 0 ? -1 : mapNormalFabs.getRight(); }
     float railBottomPx() { return mapNormalFabs == null || mapNormalFabs.getHeight() == 0 ? -1 : mapNormalFabs.getBottom(); }
@@ -701,68 +701,162 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         else map.zoomToBoundingBox(bb.increaseByScale(1.3f), false);
     }
 
-    /** Search sheet (approved Dec 11): one entry - Points (his survey points) or Places (streets/neighborhoods via the relay, submit-only). */
+    private static final String PLACES_ENABLED = "placesSearchEnabled";
+    private final JeddahPlaces jeddahPlaces = new JeddahPlaces();
+    private Places.Request pendingPlaces;
+    private int placeGeneration;
+    private boolean placesEnabled() { return store.prefs.getBoolean(PLACES_ENABLED, false); }
+    private void stopPlaceSearch() {
+        placeGeneration++;
+        if (pendingPlaces != null) { pendingPlaces.cancel(); pendingPlaces = null; }
+    }
+    private void setPlacesEnabled(boolean enabled) {
+        store.prefs.edit().putBoolean(PLACES_ENABLED, enabled).apply();
+        if (!enabled) {
+            stopPlaceSearch();
+            if (openSheet != null && openSheet.getWindow().getDecorView().findViewWithTag("placesPanel") != null) dismissSheet();
+            if (placeMarker != null) { map.getOverlays().remove(placeMarker); placeMarker = null; map.invalidate(); }
+        }
+        refreshSettingsView();
+    }
+    private LinearLayout searchModes(String[] labels, int active, IntCb action) {
+        LinearLayout row = ui.hbox(); row.setBackground(ui.round(ui.chip, 22)); row.setPadding(ui.dp(3),ui.dp(3),ui.dp(3),ui.dp(3));
+        for (int i=0;i<labels.length;i++) {
+            final int k=i; TextView t=ui.label(labels[i],13,i==active?Color.WHITE:ui.sub,true);
+            t.setGravity(Gravity.CENTER); t.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); t.setPadding(ui.dp(4),0,ui.dp(4),0);
+            if (i==active) t.setBackground(ui.round(ui.primary,19));
+            t.setOnClickListener(v->action.on(k)); row.addView(t,new LinearLayout.LayoutParams(0,ui.dp(40),1));
+        }
+        return row;
+    }
+    /** Points are always available; enable Places separately in Settings. */
     private void searchSheet() {
-        LinearLayout b = ui.vbox();
-        LinearLayout tg = ui.hbox(); tg.setBackground(ui.round(ui.chip, 24)); tg.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
-        TextView pt = ui.label(ui.t("Points", "النقط"), 14, ui.sub, true), pl = ui.label(ui.t("Places", "الأماكن"), 14, ui.sub, true);
-        pt.setGravity(Gravity.CENTER); pl.setGravity(Gravity.CENTER);
-        pt.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); pl.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);  // ui.label sets start alignment; centered pill labels (Basem Dec 11)
-        LinearLayout.LayoutParams ptl = new LinearLayout.LayoutParams(0, ui.dp(40), 1), pll = new LinearLayout.LayoutParams(0, ui.dp(40), 1);
-        ptl.setMargins(ui.dp(2), 0, ui.dp(2), 0); pll.setMargins(ui.dp(2), 0, ui.dp(2), 0);
-        tg.addView(pt, ptl); tg.addView(pl, pll);
-        LinearLayout body = ui.vbox();
-        b.addView(tg, ui.lp(-1, -2, 0, 0, 0, 8)); b.addView(body);
-        final Dialog[] d = new Dialog[1];
-        final EditText[] qf = new EditText[1];
-        Runnable seg = () -> {};
-        pt.setOnClickListener(v -> { pt.setTextColor(0xFFFFFFFF); pt.setBackground(ui.round(ui.primary, 20)); pl.setTextColor(ui.sub); pl.setBackground(null); searchPointsTab(body); });
-        pl.setOnClickListener(v -> { pl.setTextColor(0xFFFFFFFF); pl.setBackground(ui.round(ui.primary, 20)); pt.setTextColor(ui.sub); pt.setBackground(null); searchPlacesTab(body, qf, d[0]); });
-        d[0] = sheet(ui.t("Search", "بحث"), null, b, null, null);
-        pt.performClick();
+        stopPlaceSearch();
+        LinearLayout b=ui.vbox(), body=ui.vbox();
+        LinearLayout tabs=ui.vbox();
+        b.addView(tabs); b.addView(body);
+        Dialog host=sheet(ui.t("Search", "بحث"),null,b,null,null);
+        IntCb[] choose = new IntCb[1];
+        choose[0]=i->{
+            stopPlaceSearch(); tabs.removeAllViews(); body.removeAllViews();
+            if (placesEnabled()) tabs.addView(searchModes(new String[]{ui.t("Points","النقط"),ui.t("Places","الأماكن")},i,choose[0]),ui.lp(-1,-2,0,4,0,8));
+            if (i==1 && placesEnabled()) searchPlacesTab(body,host);
+            else searchPointsTab(body,PointSearch.NAME);
+        };
+        choose[0].on(0);
+        host.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
-    private void searchPointsTab(LinearLayout body) {
+    private void searchPointsTab(LinearLayout body, int mode) {
+        searchPointsTab(body,mode,PointSearch.BOTH,PointSearch.EXACT,"");
+    }
+    private void searchPointsTab(LinearLayout body, int mode, int axis, int match, String initial) {
         body.removeAllViews();
-        int n = Math.min(store.points.size(), 300);
-        if (n == 0) { body.addView(ui.label(ui.t("No points yet", "لا توجد نقاط بعد"), 14, ui.sub, false)); return; }
-        String[] names = new String[n];
-        for (int i = 0; i < n; i++) names[i] = store.points.get(i).name;
-        ListView lv = new ListView(this);
-        lv.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, names) {
-            @Override public View getView(int p, View v, android.view.ViewGroup g) { View r = super.getView(p, v, g); ((TextView) r.findViewById(android.R.id.text1)).setTextColor(ui.text); return r; }
+        body.setFocusableInTouchMode(true); body.requestFocus();
+        final Crs active=Crs.fromKey(store.crsKey());
+        body.addView(searchModes(new String[]{ui.t("Number or name","رقم أو اسم"),ui.t("Coordinates","الإحداثيات"),ui.t("Elevation","المنسوب")},mode,i->searchPointsTab(body,i)));
+        String east=active.geographic?ui.t("Longitude","خط الطول"):ui.t("Easting","الشرقي");
+        String north=active.geographic?ui.t("Latitude","خط العرض"):ui.t("Northing","الشمالي");
+        final EditText[] current=new EditText[1];
+        if(mode==PointSearch.COORD){
+            body.addView(searchModes(new String[]{ui.t("Both","الإحداثيان"),east,north},axis,
+                    i->searchPointsTab(body,mode,i,PointSearch.EXACT,i==axis?current[0].getText().toString():"")),ui.lp(-1,-2,0,5,0,0));
+            if(axis!=PointSearch.BOTH)body.addView(searchModes(new String[]{ui.t("Full number","الرقم كامل"),ui.t("Starts with","يبدأ بـ"),ui.t("Ends with","ينتهي بـ")},match,
+                    i->searchPointsTab(body,mode,axis,i,current[0].getText().toString())),ui.lp(-1,-2,0,5,0,0));
+        }
+        EditText q=edit(mode==PointSearch.NAME ? ui.t("Point number or name","رقم النقطة أو اسمها") : mode==PointSearch.Z ? ui.t("Elevation","المنسوب") : axis==PointSearch.BOTH ? ui.t("Coordinate pair","زوج الإحداثيات") : axis==PointSearch.EAST?east:north,false);
+        current[0]=q;
+        q.setTag("pointSearchQuery"); q.setSingleLine(true); q.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        if(mode!=PointSearch.NAME) q.setTextDirection(View.TEXT_DIRECTION_LTR);
+        q.setText(initial);
+        body.addView(q,ui.lp(-1,-2,0,5,0,4));
+        String hintText=ui.t("Current project only · works offline","داخل المشروع فقط · بدون إنترنت");
+        if(mode==PointSearch.COORD){
+            String label=axis==PointSearch.BOTH?(active.geographic?ui.t("Latitude then longitude","خط العرض ثم خط الطول"):ui.t("Easting then northing","الشرقي ثم الشمالي")):axis==PointSearch.EAST?east:north;
+            body.addView(ui.label(label+" · "+active.label,11,ui.sub,false));
+            hintText=axis==PointSearch.BOTH?ui.t("Separate with a space or semicolon.","افصل بمسافة أو فاصلة منقوطة.") : match==PointSearch.EXACT?ui.t("Match the full number.","مطابقة الرقم كاملًا.") : ui.t("Digits alone match before the decimal. Include the decimal mark for fractions.","الأرقام وحدها تطابق قبل العلامة العشرية. أضف العلامة للبحث بالكسور.");
+        }
+        TextView hint=ui.label(hintText,11,ui.sub,false);
+        body.addView(hint,ui.lp(-1,-2,0,3,0,4));
+        TextView count=ui.label("",12,ui.sub,false); body.addView(count,ui.lp(-1,-2,0,3,0,4));
+        ListView lv=new ListView(this); lv.setTag("pointSearchList"); lv.setNestedScrollingEnabled(true);
+        body.addView(lv,new LinearLayout.LayoutParams(-1,ui.dp(178)));
+        class Rows extends android.widget.BaseAdapter {
+            List<Store.SPoint> points=java.util.Collections.emptyList();
+            @Override public int getCount(){return points.size();}
+            @Override public Store.SPoint getItem(int i){return points.get(i);}
+            @Override public long getItemId(int i){return i;}
+            @Override public View getView(int i,View recycled,android.view.ViewGroup parent){
+                Store.SPoint p=getItem(i); double[] en=PointSearch.inProject(p,active);
+                String xy=active.geographic ? String.format(Locale.US,"Lat: %.7f   Lon: %.7f",en[1],en[0]) : String.format(Locale.US,"E: %1$."+(prec()+2)+"f   N: %2$."+(prec()+2)+"f",en[0],en[1]);
+                if(p.hasZ) xy+=String.format(Locale.US,"   Z: %.2f",p.z);
+                LinearLayout col=ui.vbox(); col.setPadding(ui.dp(7),ui.dp(6),ui.dp(7),ui.dp(8));
+                col.addView(ui.label(p.name,15,ui.text,true)); TextView pos=ui.label(xy,12,ui.sub,false); pos.setTextDirection(View.TEXT_DIRECTION_LTR); col.addView(pos); return col;
+            }
+        }
+        Rows rows=new Rows(); lv.setAdapter(rows);
+        lv.setOnItemClickListener((av,v,i,id)->{int point=store.points.indexOf(rows.getItem(i)); if(point>=0){dismissSheet();select(point);focusSelected();}});
+        Runnable apply=()->{
+            String search=q.getText().toString();
+            try {
+                rows.points=PointSearch.find(store.points,active,mode,search,prec()+2,axis,match);
+                int n=rows.points.size(); count.setText(n==0?(search.trim().isEmpty()?ui.t("No points yet","لا توجد نقاط بعد"):ui.t("No matching points","لا توجد نقاط مطابقة")):ui.t("Points: ","النقط: ")+n);
+            } catch(IllegalArgumentException ex) { rows.points=java.util.Collections.emptyList(); count.setText(mode==PointSearch.Z?ui.t("Enter an elevation","اكتب قيمة المنسوب"):axis==PointSearch.BOTH?ui.t("Enter two numbers","اكتب رقمين"):ui.t("Enter a valid number","اكتب رقمًا صحيح الصيغة")); }
+            rows.notifyDataSetChanged(); lv.setSelection(0);
+        };
+        q.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count0,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count0){apply.run();}
+            public void afterTextChanged(android.text.Editable s){}
         });
-        lv.setOnItemClickListener((av, v, p, id) -> { dismissSheet(); select(p); focusSelected(); });
-        body.addView(lv, new LinearLayout.LayoutParams(-1, ui.dp(260)));
+        apply.run();
     }
-    private void searchPlacesTab(LinearLayout body, EditText[] qf, Dialog host) {
-        body.removeAllViews();
+    private void searchPlacesTab(LinearLayout body, Dialog host) {
+        LinearLayout panel=ui.vbox(); panel.setTag("placesPanel"); body.addView(panel);
+        panel.setFocusableInTouchMode(true); panel.requestFocus();
         EditText q = edit(ui.t("Street or neighborhood", "شارع أو حي"), false);
-        q.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH); q.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
-        q.setTextDirection(View.TEXT_DIRECTION_LTR); q.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);  // explicit alignment: default-gravity fields can drop RTL hint paint
-        Button go = ui.button(ui.t("Search", "بحث"), true);
-        LinearLayout res = ui.vbox(); res.setTag("placesResults");
-        TextView attr = ui.label(ui.t("Search by Geoapify · © OpenStreetMap contributors", "البحث عبر Geoapify · © مساهمو OpenStreetMap"), 11, ui.sub, false);  // Geoapify attribution mandatory on Free plan
-        attr.setOnClickListener(v -> startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.geoapify.com/"))));  // their required follow-link, tappable
-        body.addView(q); body.addView(go, ui.lp(-1, -2, 0, 4, 0, 4)); body.addView(res); body.addView(attr, ui.lp(-1, -2, 0, 8, 0, 0));
-        Runnable fire = () -> placeSearch(q.getText().toString().trim(), res, host);
-        q.setOnEditorActionListener((v, act, ev) -> { fire.run(); return true; });
-        go.setOnClickListener(v -> fire.run());
+        q.setTag("placesQuery"); q.setSingleLine(true); q.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH); q.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        q.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG); q.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        Button go=ui.button(ui.t("Search","بحث"),true); go.setTag("placesSubmit");
+        LinearLayout res=ui.vbox(); res.setTag("placesResults");
+        LinearLayout scope=ui.vbox(); final boolean[] world={false};
+        TextView attr=ui.label("",11,ui.sub,false); attr.setTag("placesAttribution");
+        IntCb[] scopeClick=new IntCb[1];
+        scopeClick[0]=i->{
+            stopPlaceSearch(); world[0]=i==1; res.removeAllViews(); scope.removeAllViews();
+            scope.addView(searchModes(new String[]{ui.t("Jeddah · offline","جدة · بدون إنترنت"),ui.t("World · online","العالم · عبر الإنترنت")},i,scopeClick[0]));
+            attr.setText(world[0] ? ui.t("Search by Geoapify · © OpenStreetMap contributors","البحث عبر Geoapify · © مساهمو OpenStreetMap") : ui.t("Local data © OpenStreetMap contributors · ODbL","البيانات المحلية: مساهمو OpenStreetMap · ODbL"));
+        };
+        scopeClick[0].on(0);
+        attr.setOnClickListener(v->startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(world[0]?"https://www.geoapify.com/":"https://www.openstreetmap.org/copyright"))));
+        panel.addView(scope); panel.addView(q); panel.addView(go,ui.lp(-1,-2,0,4,0,4));
+        ScrollView results=new ScrollView(this); results.setNestedScrollingEnabled(true); results.setFillViewport(false); results.addView(res);
+        panel.addView(results, new LinearLayout.LayoutParams(-1,ui.dp(182))); panel.addView(attr,ui.lp(-1,-2,0,8,0,0));
+        Runnable fire=()->placeSearch(q.getText().toString().trim(),res,host,world[0]);
+        q.setOnEditorActionListener((v,action,event)->{
+            if(action==android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH || (event!=null && event.getKeyCode()==android.view.KeyEvent.KEYCODE_ENTER && event.getAction()==android.view.KeyEvent.ACTION_UP)){fire.run();return true;} return false;
+        });
+        go.setOnClickListener(v->fire.run());
     }
-    void placeSearch(String q, LinearLayout res, Dialog host) {
-        if (q.isEmpty()) return;
-        if (!Places.configured()) { Toast.makeText(this, ui.t("Search service is not set up yet", "خدمة البحث لم تُجهّز بعد"), Toast.LENGTH_LONG).show(); return; }
-        new Thread(() -> {
-            Places.Resp resp = Places.httpGet2(Places.url(Places.ENDPOINT, q, ui.ar ? "ar" : "en"));  // map-center bias stays OFF until the coordinates data-flow is reviewed (Dec 11)
-            final String body = resp == null ? null : resp.body;
-            final String err = resp != null && resp.code == 429 ? "busy" : Places.errorOf(body);
-            final java.util.List<Places.R> got = err == null ? Places.parse(body) : null;
-            runOnUiThread(() -> {
-                if ("busy".equals(err)) Toast.makeText(this, ui.t("Search is busy right now, try again in a moment", "البحث مشغول الآن، جرّب بعد قليل"), Toast.LENGTH_LONG).show();
-                else if ("daily_cap".equals(err)) Toast.makeText(this, ui.t("Daily search limit reached, try again tomorrow", "وصلنا لحد البحث اليوم، جرّب بكرة"), Toast.LENGTH_LONG).show();
-                else if (got == null) Toast.makeText(this, ui.t("Search unavailable right now", "البحث غير متاح الآن"), Toast.LENGTH_LONG).show();
-                else showPlaceResults(res, got, host);
+    private void placeSearch(String q, LinearLayout res, Dialog host, boolean world) {
+        if(!placesEnabled() || q.isEmpty() || q.length()>160 || !host.isShowing())return;
+        stopPlaceSearch(); final int generation=placeGeneration;
+        final String lang=ui.ar?"ar":"en"; final boolean ar=ui.ar;
+        final Places.Request request=world ? new Places.Request() : null;
+        pendingPlaces=request; res.removeAllViews(); res.addView(ui.label(ui.t("Searching…","جاري البحث…"),13,ui.sub,false));
+        new Thread(()->{
+            List<Places.R> hits=null; String error=null;
+            if(world){
+                Places.Resp r=request.get(Places.url(Places.ENDPOINT,q,lang));
+                if(r!=null){ error=Places.errorOf(r.code,r.body); if(r.code==200 && error==null)hits=Places.parse(r.body); }
+            } else try { hits=jeddahPlaces.search(getAssets(),q,ar); } catch(Exception ignored) { }
+            final String err=error; final List<Places.R> got=hits;
+            runOnUiThread(()->{
+                if(!placesEnabled() || generation!=placeGeneration || !host.isShowing() || !res.isAttachedToWindow())return;
+                pendingPlaces=null;
+                if(got!=null)showPlaceResults(res,got,host);
+                else { res.removeAllViews(); res.addView(ui.label("busy".equals(err)?ui.t("Search is busy right now","البحث مشغول الآن"):"daily_cap".equals(err)?ui.t("Daily search limit reached","وصلنا لحد البحث اليوم"):ui.t("Search unavailable right now","البحث غير متاح الآن"),13,ui.sub,false)); }
             });
-        }).start();
+        },"survey-place-search").start();
     }
     void showPlaceResults(LinearLayout res, java.util.List<Places.R> rs, Dialog host) {
         res.removeAllViews();
@@ -2876,6 +2970,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         c.addView(ui.divider());
         c.addView(alphaRow());
         c.addView(ui.divider());
+        c.addView(switchRow("search",ui.t("Places search","بحث الأماكن"),ui.t("Show the Places tab. Points search always works offline.","إظهار تبويب الأماكن. بحث النقط يعمل دائمًا بدون إنترنت."),placesEnabled(),v->setPlacesEnabled(!placesEnabled())));
+        c.addView(ui.divider());
         c.addView(settingRow("globe", ui.t("Coordinate system", "نظام الإحداثيات"), crsLabel(), v -> crsSheet(ui.t("Coordinate system", "نظام الإحداثيات"), store.crsKey(), cc -> { store.setCrs(cc.key); applySettingsChange(); })));
         c.addView(ui.divider());
         { int ci = java.util.Arrays.asList(CrsCatalog.COUNTRY_CODES).indexOf(country());
@@ -3131,6 +3227,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     @Override protected void onResume() { super.onResume(); map.onResume(); startLocation(); }
+    @Override protected void onDestroy() { stopPlaceSearch(); super.onDestroy(); }
     @Override protected void onPause() { super.onPause(); map.onPause(); try { lm.removeUpdates(this); } catch (Exception ignored) { } sm.unregisterListener(this); }
 
     private String declinedCountry = "";
