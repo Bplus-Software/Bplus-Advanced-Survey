@@ -112,6 +112,15 @@ public class ElevSourceTest {
         assertNotNull(Srtm.estimate(c, smp));   // cached tiles work with no network
         for (java.io.File f : dir.listFiles()) f.delete();
         assertNull(Srtm.estimate(c, smp));      // no cache + no network -> honest failure
+        java.util.concurrent.atomic.AtomicInteger attempts = new java.util.concurrent.atomic.AtomicInteger();
+        Srtm.fetcher = url -> { attempts.incrementAndGet(); return gzBytes; };
+        assertNull(Srtm.estimate(c, smp, false)); // offline-only route cannot fetch after cache eviction
+        assertEquals(0, attempts.get());
+        List<double[]> across = java.util.Arrays.asList(new double[]{0,24.7,46.999}, new double[]{20,24.7,47.001}, new double[]{40,24.7,46.999});
+        List<double[]> ordered = Srtm.estimate(c, across, true);
+        assertNotNull(ordered); assertEquals(3,ordered.size());
+        for (int i=0;i<3;i++) assertEquals(i*20,ordered.get(i)[0],0);
+        for (java.io.File f : dir.listFiles()) f.delete();
         List<double[]> wide = new ArrayList<>();   // beyond the 6-tile bound -> refuse, never a giant download
         for (int i = 0; i < 7; i++) wide.add(new double[]{i, 24.0 + i * 1.2, 46.5});
         assertNull(Srtm.estimate(c, wide));

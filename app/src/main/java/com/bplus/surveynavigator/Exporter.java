@@ -218,7 +218,7 @@ public final class Exporter {
         if (rgb != 0) { if (aci == 0) sb.append("\n62\n").append(Aci.nearest(rgb)); sb.append("\n420\n").append(rgb & 0xFFFFFF); }
     }
 
-    /** AC1018 (AutoCAD 2000) DXF with exact 24-bit true color (group 420) next to the nearest ACI (group 62).
+    /** AC1018 (AutoCAD 2004) DXF with exact 24-bit true color (group 420) next to the nearest ACI (group 62).
         R12 readers cannot open it; use dxf(...) for that. Tables section declares the used layers. */
     public static String dxf2000(List<Store.SPoint> pts, List<Store.SLine> lines, List<Store.SText> texts, Crs target, boolean withPoints, boolean withLines, int pdmode, double pdsize) {
         return dxf2000(pts, lines, texts, target, withPoints, withLines, pdmode, pdsize, new java.util.ArrayList<>());

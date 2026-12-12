@@ -118,6 +118,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (guiding) { setGuiding(false); return; }
         if (tab != 0) { showTab(0); return; }
         if (cad != null && cad.mode != CadUi.SELECT) { cad.setMode(CadUi.SELECT); return; }
+        if (cad != null && cad.cancelPendingEdit()) return;
         if (cad != null && cad.selKind != 0) { cad.clearSel(); return; }
         if (store.dirty) { leaveGuard(() -> finish()); return; }
         super.onBackPressed();
@@ -125,6 +126,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     /** If there are unsaved edits, asks Save / Don't save / Back, then runs next. */
     void leaveGuard(Runnable next) {
+        if(cad!=null) cad.cancelPendingEdit();
         if (!store.dirty) { next.run(); return; }
         cad.choice(ui.t("Save changes?", "حفظ التعديلات؟"),
                 ui.t("You have changes in the project \u201c", "عندك تعديلات في المشروع \u00ab") + store.projectName() + ui.t("\u201d. If you save, they stay in the project every time you open it.", "\u00bb. لو حفظت تبقى في المشروع كل ما تفتحه."),
@@ -401,6 +403,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); handleIncoming(i); }
 
     private void showTab(int t) {
+        if(t!=0 && cad!=null) cad.cancelPendingEdit();
         tab = t; guiding = false; applyMode();
         if (t == 0 && railResetPending) { railResetPending = false; map.post(this::applySavedRailPosition); }
         if (t == 1) refreshPoints();
@@ -1532,7 +1535,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             }
             if (cad != null && cad.mode == CadUi.VERTEX) return cad.pick(e);   // vertex edit owns taps; empty taps keep editing
             if (cad != null && cad.drawing()) return false;
-            if (cad != null && (cad.breakOp || cad.cornerOp != 0)) return cad.pick(e);   // a pending CAD op (break, fillet, trim...) owns taps, even near survey points (device feedback Dec 9)
+            if (cad != null && cad.ownsMapTaps()) return cad.pick(e);   // a pending CAD op (break, fillet, trim...) owns taps, even near survey points (device feedback Dec 9)
             Projection pr = mv.getProjection(); int best = -1; double bd = ui.dp(32);
             for (int i = 0; i < pts.size(); i++) {
                 if (store.hidden.contains(ptLayer(store.points.get(i)))) continue;
@@ -1939,9 +1942,12 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         body.addView(ui.label(ui.t("System: ", "النظام: ") + crs.label, 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 4));
         final EditText name = labeledEdit(body, ui.t("Name", "الاسم"), p.name, false);
         final EditText code = labeledEdit(body, ui.t("Code (optional)", "الكود (اختياري)"), p.code != null ? p.code : "", false);
-        final EditText ef = labeledEdit(body, crs.geographic ? "Longitude" : "Easting (E)", String.format(Locale.US, "%.3f", p.e), true);
-        final EditText nf = labeledEdit(body, crs.geographic ? "Latitude" : "Northing (N)", String.format(Locale.US, "%.3f", p.n), true);
-        final EditText zf = labeledEdit(body, ui.t("Elevation (optional)", "المنسوب (اختياري)"), p.hasZ ? String.format(Locale.US, "%.3f", p.z) : "", true);
+        final String eText = String.format(Locale.US, crs.geographic ? "%.7f" : "%.3f", p.e);
+        final String nText = String.format(Locale.US, crs.geographic ? "%.7f" : "%.3f", p.n);
+        final String zText = p.hasZ ? String.format(Locale.US, "%.3f", p.z) : "";
+        final EditText ef = labeledEdit(body, crs.geographic ? "Longitude" : "Easting (E)", eText, true);
+        final EditText nf = labeledEdit(body, crs.geographic ? "Latitude" : "Northing (N)", nText, true);
+        final EditText zf = labeledEdit(body, ui.t("Elevation (optional)", "المنسوب (اختياري)"), zText, true);
         LinearLayout chips = ui.hbox(); chips.setPadding(0, ui.dp(6), 0, 0);
         chips.addView(chipView(ui.t("On the map", "على الخريطة"), false, v -> { h[0].dismiss(); select(k); showTab(0); focusSelected(); }));
         chips.addView(chipView(ui.t("Guide me", "وجّهني"), false, v -> { h[0].dismiss(); select(k); setGuiding(true); }));
@@ -1950,17 +1956,18 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         Button save = ui.button(ui.t("Save", "حفظ"), true);
         save.setOnClickListener(v -> {
             try {
-                double ne = Double.parseDouble(ef.getText().toString().trim());
-                double nn = Double.parseDouble(nf.getText().toString().trim());
-                String zs = zf.getText().toString().trim();
-                double nz = zs.isEmpty() ? 0 : Double.parseDouble(zs);
+                String es = ef.getText().toString().trim(), ns = nf.getText().toString().trim(), zs = zf.getText().toString().trim();
+                double ne = es.equals(eText) ? p.e : SurveyInput.finite(es);
+                double nn = ns.equals(nText) ? p.n : SurveyInput.finite(ns);
+                double nz = zs.equals(zText) ? p.z : zs.isEmpty() ? 0 : SurveyInput.finite(zs);
                 Store.SPoint tmp = new Store.SPoint(); tmp.e = ne; tmp.n = nn; tmp.crs = p.crs;
                 double[] ll = tmp.latLon();
-                if (Double.isNaN(ll[0]) || Math.abs(ll[0]) > 90 || Math.abs(ll[1]) > 360) throw new NumberFormatException();
+                if (!Double.isFinite(ll[0]) || !Double.isFinite(ll[1]) || Math.abs(ll[0]) > 90 || Math.abs(ll[1]) > 180) throw new NumberFormatException();
                 store.pushUndo();
                 String nm = name.getText().toString().trim(); if (!nm.isEmpty()) p.name = nm;
                 p.code = code.getText().toString().trim().replaceAll("[\\r\\n,]", " ");
-                p.e = ne; p.n = nn; p.z = nz; p.hasZ = !zs.isEmpty(); p.zs = p.hasZ ? "manual" : "";
+                p.e = ne; p.n = nn; p.z = nz;
+                if (!zs.equals(zText)) { p.hasZ = !zs.isEmpty(); p.zs = p.hasZ ? "manual" : ""; p.zg = ""; }
                 store.edited(); h[0].dismiss(); afterEdit();
             } catch (NumberFormatException ex) { Toast.makeText(this, ui.t("Invalid coordinates", "إحداثيات غير صحيحة"), Toast.LENGTH_LONG).show(); }
         });
@@ -1986,13 +1993,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     try {
                         Store.SPoint p = new Store.SPoint();
                         p.name = name.getText().toString().trim().isEmpty() ? String.valueOf(store.points.size() + 1) : name.getText().toString().trim();
-                        p.e = Double.parseDouble(e.getText().toString().trim()); p.n = Double.parseDouble(n.getText().toString().trim());
-                        p.z = z.getText().toString().trim().isEmpty() ? 0 : Double.parseDouble(z.getText().toString().trim());
+                        p.e = SurveyInput.finite(e.getText().toString()); p.n = SurveyInput.finite(n.getText().toString());
+                        p.z = z.getText().toString().trim().isEmpty() ? 0 : SurveyInput.finite(z.getText().toString());
                         p.hasZ = !z.getText().toString().trim().isEmpty(); p.zs = p.hasZ ? "manual" : "";   /* hasZ was never set here: manual elevations used to vanish */
                         p.code = code.getText().toString().trim().replaceAll("[\\r\\n,]", " ");
                         p.crs = crs.key;
                         double[] ll = p.latLon();
-                        if (Double.isNaN(ll[0]) || Math.abs(ll[0]) > 90 || Math.abs(ll[1]) > 360) throw new NumberFormatException();
+                        if (!Double.isFinite(ll[0]) || !Double.isFinite(ll[1]) || Math.abs(ll[0]) > 90 || Math.abs(ll[1]) > 180) throw new NumberFormatException();
                         store.pushUndo(); store.points.add(p); store.edited(); fitted = false; afterEdit();
                     } catch (NumberFormatException ex) { Toast.makeText(this, ui.t("Invalid coordinates", "إحداثيات غير صحيحة"), Toast.LENGTH_LONG).show(); }
                 }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
@@ -2083,12 +2090,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
 
     private void cadExportChoice() {
-        if (store.points.isEmpty() && store.lines.isEmpty()) { Toast.makeText(this, ui.t("Nothing to export", "لا يوجد ما يُصدَّر"), Toast.LENGTH_SHORT).show(); return; }
-        final ExportCfg c = new ExportCfg(); c.format = "dxf"; c.crs = Crs.fromKey(store.crsKey()); c.name = exportBaseName();
+        if(cad!=null) cad.cancelPendingEdit();
+        if (store.points.isEmpty() && store.lines.isEmpty() && store.texts.isEmpty()) { Toast.makeText(this, ui.t("Nothing to export", "لا يوجد ما يُصدَّر"), Toast.LENGTH_SHORT).show(); return; }
+        final ExportCfg c = new ExportCfg(); c.format = "dxf"; c.crs = Crs.fromKey(store.crsKey()); c.name = exportBaseName(); c.withPoints = !store.points.isEmpty(); c.withLines = !store.lines.isEmpty() || !store.texts.isEmpty();
         final LinearLayout body = ui.vbox(); final Dialog[] h = new Dialog[1]; final Runnable[] draw = new Runnable[1];
         draw[0] = () -> {
             body.removeAllViews();
-            body.addView(ui.label(store.points.size() + ui.t(" points · ", " نقاط · ") + store.lines.size() + ui.t(" lines · ", " خطوط · ") + store.texts.size() + ui.t(" texts", " نصوص"), 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 6));
+            body.addView(ui.label(store.points.size() + ui.t(" points · ", " نقاط · ") + store.lines.size() + ui.t(" lines · ", " خطوط · ") + store.texts.size() + (store.texts.size() == 1 ? ui.t(" text", " نص") : ui.t(" texts", " نصوص")), 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 6));
             body.addView(valueRow(ui.t("File name", "اسم الملف"), exportFileName(c), v -> nameDialog(c, draw[0])));
             body.addView(ui.label(ui.t("Format", "الصيغة"), 12, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 0));
             LinearLayout f = ui.hbox();
@@ -2098,7 +2106,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             body.addView(ui.label(ui.t("CAD version", "إصدار أوتوكاد"), 12, ui.sub, false));
             LinearLayout vs = ui.hbox();
             if (c.format.equals("dxf")) {
-                final String[] vn = {"2000", "R12"}; final int[] vv = {0, -1};
+                final String[] vn = {"2004", "R12"}; final int[] vv = {0, -1};
                 for (int i = 0; i < 2; i++) { final int k = i; vs.addView(chipView(vn[i], c.ver == vv[k], v -> { c.ver = vv[k]; draw[0].run(); })); }
             } else {
                 final String[] vn = {"2018", "2010", "2000"}; final int[] vv = {2, 1, 0};
@@ -2109,9 +2117,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     ? ui.t("2000 opens in DWG FastView. 2010 and 2018 are experimental, not tested in AutoCAD.", "2000 يُفتح في DWG FastView. إصدارا 2010 و2018 تجريبيان ولم يُختبرا في أوتوكاد.")
                     : (c.ver == -1
                         ? ui.t("R12 (AC1009): the widest compatibility, colors as nearest ACI only.", "R12 (AC1009): أوسع توافق، الألوان بأقرب رقم ACI فقط.")
-                        : ui.t("2000 (AC1018): exact 24-bit colors. Opens in AutoCAD 2000 and newer.", "2000 (AC1018): ألوان 24-بت الدقيقة. يُفتح في أوتوكاد 2000 وأحدث.")), 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 8));
+                        : ui.t("2004 (AC1018): exact 24-bit colors. For AutoCAD 2004 or newer.", "2004 (AC1018): ألوان 24-بت دقيقة. لأوتوكاد 2004 أو أحدث.")), 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 8));
             body.addView(valueRow(ui.t("Coordinate system", "نظام الإحداثيات"), c.crs.label, v -> crsSheet(ui.t("Save coordinates in system", "حفظ الإحداثيات بنظام"), c.crs.key, cc -> { c.crs = cc; draw[0].run(); })));
-            body.addView(switchRow(ui.t("Export points", "تصدير النقاط"), ui.t("Points and their name labels", "النقاط مع أسمائها"), c.withPoints, () -> { c.withPoints = !c.withPoints; draw[0].run(); }));
+            if (!store.points.isEmpty()) body.addView(switchRow(ui.t("Export points", "تصدير النقاط"), ui.t("Points and their name labels", "النقاط مع أسمائها"), c.withPoints, () -> { c.withPoints = !c.withPoints; draw[0].run(); }));
             if (c.withPoints) {
                 body.addView(ui.label(ui.t("Point shape", "شكل النقطة"), 12, ui.sub, false));
                 LinearLayout shapes = ui.hbox();
@@ -2127,9 +2135,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 body.addView(valueRow(ui.t("Point size", "حجم النقطة"), (c.pdsize == (int) c.pdsize ? String.valueOf((int) c.pdsize) : String.valueOf(c.pdsize)) + ui.t(" m", " م"),
                         v -> optionSheet(ui.t("Point size", "حجم النقطة"), new String[]{"0.5", "1", "2", "3", "5"}, new String[]{"0.5 m", "1 m", "2 m", "3 m", "5 m"}, String.valueOf(c.pdsize == (int) c.pdsize ? (int) c.pdsize : c.pdsize), x -> { c.pdsize = Double.parseDouble(x); draw[0].run(); })));
             }
-            body.addView(switchRow(ui.t("Export lines and shapes", "تصدير الخطوط والأشكال"), ui.t("Lines, polylines, polygons, drawing texts", "خطوط، بوليلاين، مضلعات، نصوص الرسم"), c.withLines, () -> { c.withLines = !c.withLines; draw[0].run(); }));
+            if (!store.lines.isEmpty() || !store.texts.isEmpty()) body.addView(switchRow(ui.t("Export lines and shapes", "تصدير الخطوط والأشكال"), ui.t("Lines, polylines, polygons, drawing texts", "خطوط، بوليلاين، مضلعات، نصوص الرسم"), c.withLines, () -> { c.withLines = !c.withLines; draw[0].run(); }));
             body.addView(valueRow(ui.t("Save location", "مكان الحفظ"), ui.t("You choose it when saving", "تختاره عند الحفظ"), null));
             Button go = ui.button(ui.t("Export", "تصدير"), true);
+            go.setEnabled(c.withPoints || c.withLines);
             go.setOnClickListener(v -> { h[0].dismiss(); doExport(c); });
             body.addView(go, ui.lp(-1, ui.dp(50), 0, 8, 0, 0));
             body.addView(textButton(ui.t("Cancel", "إلغاء"), v -> h[0].dismiss()), new LinearLayout.LayoutParams(-1, -2));
@@ -2239,6 +2248,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     void exportSheet() {
+        if(cad!=null) cad.cancelPendingEdit();
         final boolean[] replace = {false}; final Dialog[] h = new Dialog[1]; final LinearLayout b = ui.vbox();
         Runnable[] draw = new Runnable[1];
         draw[0] = () -> {
@@ -2596,7 +2606,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         box.addView(l0); box.addView(k0); box.addView(fe); box.addView(fn);
         ui.dlg(this).setTitle(ui.t("Custom system", "نظام مخصص")).setView(box)
                 .setPositiveButton(ui.t("OK", "حسنًا"), (d, w) -> {
-                    try { cb.on(Crs.custom(Double.parseDouble(l0.getText().toString()), Double.parseDouble(k0.getText().toString()), Double.parseDouble(fe.getText().toString()), Double.parseDouble(fn.getText().toString()))); }
+                    try {
+                        double meridian = SurveyInput.finite(l0.getText().toString()), scale = SurveyInput.finite(k0.getText().toString());
+                        if (Math.abs(meridian) > 180 || scale <= 0) throw new NumberFormatException();
+                        cb.on(Crs.custom(meridian, scale, SurveyInput.finite(fe.getText().toString()), SurveyInput.finite(fn.getText().toString())));
+                    }
                     catch (Exception ex) { Toast.makeText(this, ui.t("Invalid values", "قيم غير صحيحة"), Toast.LENGTH_LONG).show(); }
                 }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
     }
@@ -2889,6 +2903,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     /** Layouts of the imported CAD file plus PDF print of the drawing. */
     private void layoutsSheet() {
+        if(cad!=null) cad.cancelPendingEdit();
         final LinearLayout b = ui.vbox(); final Dialog[] h = new Dialog[1];
         final int[] paper = {0}; final int[] scale = {0};   // scale index into SCALES, 0 = fit
         final int[] SCALES = {0, 500, 1000, 2000, 5000};

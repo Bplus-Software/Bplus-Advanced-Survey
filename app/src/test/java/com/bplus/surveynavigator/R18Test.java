@@ -85,10 +85,13 @@ public class R18Test {
         s.lines.add(line(crs, false, 553000, 2734100, 553010, 2734100));   // separate, untouched
         a.cad.selKind = 1; a.cad.selIdx = 1;
         a.cad.joinSelected();
+        assertEquals(4, s.lines.size());
+        a.cad.confirmJoin();
         assertEquals(2, s.lines.size());
         Store.SLine j = s.lines.get(0);
-        assertEquals(4, j.pts.size());
-        assertEquals(552990, j.pts.get(0)[0], 0.3); assertEquals(553020, j.pts.get(3)[0], 0.3);
+        assertEquals(6, j.pts.size()); // bridge small gaps; neither original endpoint moves
+        assertEquals(552990, Math.min(j.pts.get(0)[0],j.pts.get(5)[0]), 0.01);
+        assertEquals(553020, Math.max(j.pts.get(0)[0],j.pts.get(5)[0]), 0.01);
         assertTrue(s.undo());   // one undo restores all four lines
         assertEquals(4, s.lines.size());
     }

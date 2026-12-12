@@ -124,6 +124,7 @@ public final class Store {
 
     public final List<SPoint> points = new ArrayList<>();
     public final List<SLine> lines = new ArrayList<>();
+    SLine transientLine; // provisional copy is visible on the map but never saved or snapshotted
     public final List<SText> texts = new ArrayList<>();
     /** Layouts of the CAD file this project was imported from (view/print info only). */
     public final List<SLayout> layouts = new ArrayList<>();
@@ -239,7 +240,7 @@ public final class Store {
 
     /** Fills the in-memory project from JSON. */
     private void apply(JSONObject o) {
-        points.clear(); lines.clear(); texts.clear(); layouts.clear(); layers.clear(); blocks.clear(); inserts.clear(); hidden.clear(); srcUri = o.optString("srcUri", ""); srcName = o.optString("srcName", "");
+        points.clear(); lines.clear(); transientLine=null; texts.clear(); layouts.clear(); layers.clear(); blocks.clear(); inserts.clear(); hidden.clear(); srcUri = o.optString("srcUri", ""); srcName = o.optString("srcName", "");
         try {
             JSONArray ya = o.optJSONArray("layouts");
             for (int i = 0; ya != null && i < ya.length(); i++) { JSONObject j = ya.getJSONObject(i); SLayout lo = new SLayout();
@@ -336,6 +337,7 @@ public final class Store {
         }
         JSONArray la = new JSONArray();
         for (SLine l : lines) {
+            if (l == transientLine) continue;
             JSONObject j = new JSONObject(); JSONArray q = new JSONArray();
             for (double[] d : l.pts) q.put(d.length > 2 ? new JSONArray().put(d[0]).put(d[1]).put(d[2]) : new JSONArray().put(d[0]).put(d[1]));
             j.put("crs", l.crs).put("layer", l.layer).put("closed", l.closed).put("p", q);
