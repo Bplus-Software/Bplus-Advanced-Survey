@@ -30,7 +30,7 @@ public class PlanPdfDeviceTest {
 
         byte[] pdf = PlanPdf.build(ps, ls, ts, Crs.fromKey("UTM:38"), 297, 210, 0, "موقع العليا - Al Olaya site");
         assertTrue("pdf has real size", pdf.length > 8000);
-        assertEquals("%PDF", new String(new byte[]{pdf[0], pdf[1], pdf[2], pdf[3], pdf[4]}, "ISO-8859-1"));
+        assertEquals("%PDF-1.", new String(new byte[]{pdf[0], pdf[1], pdf[2], pdf[3], pdf[4], pdf[5], pdf[6]}, "ISO-8859-1"));   // pdfium writes %PDF-1.x
         Context c = ApplicationProvider.getApplicationContext();
         File out = new File(c.getExternalFilesDir(null), "device-arabic-plan.pdf");
         try (FileOutputStream o = new FileOutputStream(out)) { o.write(pdf); }
