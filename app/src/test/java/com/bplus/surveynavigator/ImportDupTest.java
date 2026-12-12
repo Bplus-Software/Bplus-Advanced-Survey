@@ -59,4 +59,43 @@ public class ImportDupTest {
         int c5 = 0, c12 = 0; for (Store.SPoint p : s.points) { if (p.name.equals("5")) c5++; if (p.name.equals("12")) c12++; }
         assertEquals(1, c5); assertEquals(1, c12);
     }
+    @Test public void longSurveyIdsAreKeptAndRangesDoNotOverflow() {
+        Store s = storeWith("2147483647", "1234567890123");
+        assertEquals(Integer.MAX_VALUE, ImportDup.maxNum(s.points));
+        assertEquals(1, ImportDup.existingNums(s.points).size());
+        assertFalse(ImportDup.validRange(Integer.MAX_VALUE, 2));
+        assertTrue(ImportDup.rangeCollides(Integer.MAX_VALUE, 1, ImportDup.existingNums(s.points)));
+        java.util.List<Importer.Pt> points = new ArrayList<>(Arrays.asList(pt("5"), pt("1234567890123")));
+        assertEquals(1, ImportDup.renumber(points, Integer.MAX_VALUE));
+        assertEquals("1234567890123", points.get(1).name);
+    }
+    @Test public void excludedOrInvalidPointsCannotDeleteExistingSurveyPoints() throws Exception {
+        MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
+        java.lang.reflect.Field f = MainActivity.class.getDeclaredField("store"); f.setAccessible(true);
+        Store s = (Store) f.get(a);
+        for (String n : new String[]{"5", "12"}) { Store.SPoint p = new Store.SPoint(); p.name = n; p.e = 1; p.n = 2; p.crs = "GEO"; s.points.add(p); }
+        Importer.Result r = new Importer.Result();
+        Importer.Pt excluded = pt("5"); excluded.layer = "Excluded";
+        Importer.Pt invalid = pt("12"); invalid.n = 91;
+        r.points.add(excluded); r.points.add(invalid);
+        Method m = MainActivity.class.getDeclaredMethod("finishImport", Importer.Result.class, String.class, java.util.Set.class, Crs.class, boolean.class, int.class, int.class, int.class);
+        m.setAccessible(true); m.invoke(a, r, "t.csv", java.util.Collections.singleton("0"), Crs.geo(), true, 0, 0, 0);
+        assertEquals(2, s.points.size());
+        assertEquals("5", s.points.get(0).name); assertEquals("12", s.points.get(1).name);
+    }
+    @Test public void onlyTheAcceptedDrawingBindsItsOriginalFile() throws Exception {
+        MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
+        java.lang.reflect.Field f = MainActivity.class.getDeclaredField("store"); f.setAccessible(true);
+        Store s = (Store) f.get(a);
+        Method m = MainActivity.class.getDeclaredMethod("finishImport", Importer.Result.class, String.class, java.util.Set.class, Crs.class);
+        m.setAccessible(true);
+        Importer.Result dxf = new Importer.Result(); dxf.originalUri = "content://test.invalid/drawing-a"; dxf.points.add(pt("7"));
+        m.invoke(a, dxf, "a.dxf", java.util.Collections.singleton("different"), Crs.fromKey("UTM:38"));
+        assertEquals("", s.srcUri);
+        m.invoke(a, dxf, "a.dxf", null, Crs.fromKey("UTM:38"));
+        assertEquals("content://test.invalid/drawing-a", s.srcUri); assertEquals("a.dxf", s.srcName);
+        Importer.Result csv = new Importer.Result(); csv.points.add(pt("8"));
+        m.invoke(a, csv, "points.csv", null, Crs.fromKey("UTM:38"));
+        assertEquals("content://test.invalid/drawing-a", s.srcUri); assertEquals("a.dxf", s.srcName);
+    }
 }

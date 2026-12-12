@@ -162,6 +162,15 @@ public class Visual41Test {
     @Test public void circleEnglishLowRight() throws Exception { circle(false); }
     @Test public void circleArabicLargeTextLowLeft() throws Exception { circle(true); }
     @Config(qualifiers="w320dp-h760dp-xxhdpi")
+    @Test public void mapStyleWordsStayIntactWithCreditsShown() throws Exception {
+        viewportWidth=960;setup("en",1.3f,false);
+        a.store.prefs.edit().putString("map","sat").commit(); a.rebuildStyleSeg(); settle();
+        TextView sat=(TextView)find(a.styleSeg,"Satellite"); assertNotNull(sat);
+        assertEquals(1,sat.getLineCount());
+        assertNotNull(a.styleSeg.findViewWithTag("attrSeg"));
+        shot("audit-map-styles");
+    }
+    @Config(qualifiers="w320dp-h760dp-xxhdpi")
     @Test public void circleEnglishNarrowViewport() throws Exception { circle(false,true); }
     @Config(qualifiers="w320dp-h760dp-xxhdpi")
     @Test public void circleArabicLargeTextNarrowViewport() throws Exception { circle(true,true); }
@@ -216,6 +225,7 @@ public class Visual41Test {
         assertEquals(lp.width,options.getWindow().getAttributes().width);
         assertLayerWindowNotDimmed(options.getWindow().getAttributes());
         overlayPreview(options.getWindow().getDecorView(),lp.width,0,"layer-options",true);
+        if (!ar) assertEquals(1, ((TextView)find(options.getWindow().getDecorView(),"Lineweight")).getLineCount());
         options.onBackPressed();settle();assertFalse(options.isShowing());
         assertEquals(View.VISIBLE,covered.getVisibility());assertEquals(hidden,bounds(covered));
     }

@@ -121,7 +121,8 @@ public class CornerSide39Test {
         assertTrue("crossing rendered in viewport, got " + center, center.x>0 && center.x<a.map.getWidth() && center.y>0 && center.y<a.map.getHeight());
         Bitmap bmp=Bitmap.createBitmap(v.getWidth(),v.getHeight(),Bitmap.Config.ARGB_8888);
         v.draw(new Canvas(bmp)); new File("/tmp/corner-shots").mkdirs();
-        try(FileOutputStream out=new FileOutputStream("/tmp/corner-shots/"+name+".png")) { bmp.compress(Bitmap.CompressFormat.PNG,100,out); }
+        File dir=new File(System.getProperty("shots",System.getProperty("java.io.tmpdir")),"corner-shots");dir.mkdirs();
+        try(FileOutputStream out=new FileOutputStream(new File(dir,name+".png"))) { bmp.compress(Bitmap.CompressFormat.PNG,100,out); }
         bmp.recycle();
     }
 }

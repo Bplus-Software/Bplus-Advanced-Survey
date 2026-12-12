@@ -68,6 +68,8 @@ public final class Importer {
         public List<Ins> inserts = new ArrayList<>();    // INSERT placements (approved Dec 9)
         public boolean geographic;   // KML: values are lon/lat
         public int skipped;
+        // Original-document association belongs to this parsed drawing, not to a global picker field.
+        String originalUri = "";
     }
 
     private static boolean isNum(String s) {

@@ -3520,7 +3520,7 @@ final class CadUi {
             if (hid) store.hidden.remove(key); else store.hidden.add(key); store.saveView(); changedLayers(); h[0].dismiss(); layerOpsSheet(name, key, expand); }, 26), new LinearLayout.LayoutParams(0, -2, 1f));
         strip.addView(iconCell("drop", null, ui.t("Color", "اللون"), ui.primary, true, v -> { h[0].dismiss(); layerOpsSheet(name, key, expand == 1 ? 0 : 1); }, 26), new LinearLayout.LayoutParams(0, -2, 1f));
         strip.addView(iconCell("dash", null, ui.t("Linetype", "نوع الخط"), ui.primary, true, v -> { h[0].dismiss(); layerOpsSheet(name, key, expand == 2 ? 0 : 2); }, 26), new LinearLayout.LayoutParams(0, -2, 1f));
-        strip.addView(iconCell("wt", null, ui.t("Lineweight", "السماكة"), ui.primary, true, v -> { h[0].dismiss(); layerOpsSheet(name, key, expand == 3 ? 0 : 3); }, 26), new LinearLayout.LayoutParams(0, -2, 1f));
+        strip.addView(iconCell("wt", null, ui.t("Lineweight", "السماكة"), ui.primary, true, v -> { h[0].dismiss(); layerOpsSheet(name, key, expand == 3 ? 0 : 3); }, 26), new LinearLayout.LayoutParams(0, -2, ui.ar ? 1f : 1.35f));
         uniformCaptions(strip);
         b.addView(strip, ui.lp(-1, -2, 0, 0, 0, 2));
         View ldiv = new View(a); ldiv.setBackgroundColor(ui.dark ? 0x59FFFFFF : ui.line); b.addView(ldiv, new LinearLayout.LayoutParams(-1, ui.dp(1)));
