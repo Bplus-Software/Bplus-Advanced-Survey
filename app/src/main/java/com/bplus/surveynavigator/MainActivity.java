@@ -38,6 +38,7 @@ import org.osmdroid.util.GeoPoint;
 import org.osmdroid.util.MapTileIndex;
 import org.osmdroid.views.MapView;
 import org.osmdroid.views.Projection;
+import org.osmdroid.views.overlay.Marker;
 import org.osmdroid.views.overlay.Overlay;
 import org.osmdroid.views.overlay.TilesOverlay;
 
@@ -471,7 +472,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         LinearLayout top = ui.vbox(); top.setPadding(ui.dp(12), ui.dp(28), ui.dp(12), 0);
         LinearLayout row = ui.hbox();
         row.addView(projectChip(true), new LinearLayout.LayoutParams(0, ui.dp(46), 1f));
-        row.addView(fab("search", false, 46, v -> pickPoint()), ui.lp(ui.dp(46), ui.dp(46), 8, 0, 0, 0));
+        row.addView(fab("search", false, 46, v -> searchSheet()), ui.lp(ui.dp(46), ui.dp(46), 8, 0, 0, 0));
         row.addView(fab("image", false, 46, v -> styleSeg.setVisibility(styleSeg.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE)), ui.lp(ui.dp(46), ui.dp(46), 8, 0, 0, 0));
         row.addView(fab("layers", false, 46, v -> cad.layersSheet(v)), ui.lp(ui.dp(46), ui.dp(46), 8, 0, 0, 0));
         top.addView(row);
@@ -698,6 +699,94 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (bb == null) { Toast.makeText(this, ui.t("Nothing to zoom to yet", "مفيش شغل لسه"), Toast.LENGTH_SHORT).show(); return; }
         if (workItems == 1) { map.getController().animateTo(new GeoPoint(bb.getLatNorth(), bb.getLonEast())); map.getController().setZoom(18.0); }
         else map.zoomToBoundingBox(bb.increaseByScale(1.3f), false);
+    }
+
+    /** Search sheet (approved Dec 11): one entry - Points (his survey points) or Places (streets/neighborhoods via the relay, submit-only). */
+    private void searchSheet() {
+        LinearLayout b = ui.vbox();
+        LinearLayout tg = ui.hbox(); tg.setBackground(ui.round(ui.chip, 24)); tg.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
+        TextView pt = ui.label(ui.t("Points", "النقط"), 14, ui.sub, true), pl = ui.label(ui.t("Places", "الأماكن"), 14, ui.sub, true);
+        pt.setGravity(Gravity.CENTER); pl.setGravity(Gravity.CENTER);
+        pt.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); pl.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);  // ui.label sets start alignment; centered pill labels (Basem Dec 11)
+        LinearLayout.LayoutParams ptl = new LinearLayout.LayoutParams(0, ui.dp(40), 1), pll = new LinearLayout.LayoutParams(0, ui.dp(40), 1);
+        ptl.setMargins(ui.dp(2), 0, ui.dp(2), 0); pll.setMargins(ui.dp(2), 0, ui.dp(2), 0);
+        tg.addView(pt, ptl); tg.addView(pl, pll);
+        LinearLayout body = ui.vbox();
+        b.addView(tg, ui.lp(-1, -2, 0, 0, 0, 8)); b.addView(body);
+        final Dialog[] d = new Dialog[1];
+        final EditText[] qf = new EditText[1];
+        Runnable seg = () -> {};
+        pt.setOnClickListener(v -> { pt.setTextColor(0xFFFFFFFF); pt.setBackground(ui.round(ui.primary, 20)); pl.setTextColor(ui.sub); pl.setBackground(null); searchPointsTab(body); });
+        pl.setOnClickListener(v -> { pl.setTextColor(0xFFFFFFFF); pl.setBackground(ui.round(ui.primary, 20)); pt.setTextColor(ui.sub); pt.setBackground(null); searchPlacesTab(body, qf, d[0]); });
+        d[0] = sheet(ui.t("Search", "بحث"), null, b, null, null);
+        pt.performClick();
+    }
+    private void searchPointsTab(LinearLayout body) {
+        body.removeAllViews();
+        int n = Math.min(store.points.size(), 300);
+        if (n == 0) { body.addView(ui.label(ui.t("No points yet", "لا توجد نقاط بعد"), 14, ui.sub, false)); return; }
+        String[] names = new String[n];
+        for (int i = 0; i < n; i++) names[i] = store.points.get(i).name;
+        ListView lv = new ListView(this);
+        lv.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, names) {
+            @Override public View getView(int p, View v, android.view.ViewGroup g) { View r = super.getView(p, v, g); ((TextView) r.findViewById(android.R.id.text1)).setTextColor(ui.text); return r; }
+        });
+        lv.setOnItemClickListener((av, v, p, id) -> { dismissSheet(); select(p); focusSelected(); });
+        body.addView(lv, new LinearLayout.LayoutParams(-1, ui.dp(260)));
+    }
+    private void searchPlacesTab(LinearLayout body, EditText[] qf, Dialog host) {
+        body.removeAllViews();
+        EditText q = edit(ui.t("Street or neighborhood", "شارع أو حي"), false);
+        q.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH); q.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        q.setTextDirection(View.TEXT_DIRECTION_LTR); q.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);  // explicit alignment: default-gravity fields can drop RTL hint paint
+        Button go = ui.button(ui.t("Search", "بحث"), true);
+        LinearLayout res = ui.vbox(); res.setTag("placesResults");
+        TextView attr = ui.label(ui.t("Search by Geoapify · © OpenStreetMap contributors", "البحث عبر Geoapify · © مساهمو OpenStreetMap"), 11, ui.sub, false);  // Geoapify attribution mandatory on Free plan
+        attr.setOnClickListener(v -> startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.geoapify.com/"))));  // their required follow-link, tappable
+        body.addView(q); body.addView(go, ui.lp(-1, -2, 0, 4, 0, 4)); body.addView(res); body.addView(attr, ui.lp(-1, -2, 0, 8, 0, 0));
+        Runnable fire = () -> placeSearch(q.getText().toString().trim(), res, host);
+        q.setOnEditorActionListener((v, act, ev) -> { fire.run(); return true; });
+        go.setOnClickListener(v -> fire.run());
+    }
+    void placeSearch(String q, LinearLayout res, Dialog host) {
+        if (q.isEmpty()) return;
+        if (!Places.configured()) { Toast.makeText(this, ui.t("Search service is not set up yet", "خدمة البحث لم تُجهّز بعد"), Toast.LENGTH_LONG).show(); return; }
+        new Thread(() -> {
+            Places.Resp resp = Places.httpGet2(Places.url(Places.ENDPOINT, q, ui.ar ? "ar" : "en"));  // map-center bias stays OFF until the coordinates data-flow is reviewed (Dec 11)
+            final String body = resp == null ? null : resp.body;
+            final String err = resp != null && resp.code == 429 ? "busy" : Places.errorOf(body);
+            final java.util.List<Places.R> got = err == null ? Places.parse(body) : null;
+            runOnUiThread(() -> {
+                if ("busy".equals(err)) Toast.makeText(this, ui.t("Search is busy right now, try again in a moment", "البحث مشغول الآن، جرّب بعد قليل"), Toast.LENGTH_LONG).show();
+                else if ("daily_cap".equals(err)) Toast.makeText(this, ui.t("Daily search limit reached, try again tomorrow", "وصلنا لحد البحث اليوم، جرّب بكرة"), Toast.LENGTH_LONG).show();
+                else if (got == null) Toast.makeText(this, ui.t("Search unavailable right now", "البحث غير متاح الآن"), Toast.LENGTH_LONG).show();
+                else showPlaceResults(res, got, host);
+            });
+        }).start();
+    }
+    void showPlaceResults(LinearLayout res, java.util.List<Places.R> rs, Dialog host) {
+        res.removeAllViews();
+        if (rs.isEmpty()) { res.addView(ui.label(ui.t("No matches", "لا توجد نتائج"), 13, ui.sub, false)); return; }
+        for (Places.R r : rs) {
+            LinearLayout row = ui.hbox(); row.setPadding(0, ui.dp(10), 0, ui.dp(10));
+            row.addView(icon("pin", 20, ui.primary));
+            LinearLayout col = ui.vbox(); col.setPaddingRelative(ui.dp(10), 0, 0, 0);
+            col.addView(ui.label(r.name, 15, ui.text, true));
+            if (!r.context.isEmpty()) col.addView(ui.label(r.context, 12, ui.sub, false));
+            row.addView(col); res.addView(row);
+            row.setOnClickListener(v -> { host.dismiss(); flyToPlace(r); });
+        }
+    }
+    private Marker placeMarker;
+    private void flyToPlace(Places.R r) {
+        if (placeMarker != null) map.getOverlays().remove(placeMarker);
+        placeMarker = new Marker(map); placeMarker.setPosition(new GeoPoint(r.lat, r.lon)); placeMarker.setTitle(r.name);
+        placeMarker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM);
+        map.getOverlays().add(placeMarker);
+        map.post(() -> {
+            if (r.bbox != null) map.zoomToBoundingBox(r.bbox.increaseByScale(1.4f), false);
+            else { map.getController().setZoom(17.0); map.getController().setCenter(new GeoPoint(r.lat, r.lon)); }
+        });
     }
 
     private void pickPoint() {
@@ -2697,7 +2786,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             Button go = ui.button(ui.t("Create PDF", "إنشاء PDF"), true);
             go.setOnClickListener(v -> {
                 h[0].dismiss();
-                byte[] pdf = PrintPdf.build(store.points, store.lines, store.texts, Crs.fromKey(store.crsKey()),
+                byte[] pdf = PlanPdf.build(store.points, store.lines, store.texts, Crs.fromKey(store.crsKey()),   // PlanPdf: Arabic-capable platform emission (approved Dec 12)
                         PrintPdf.PAPERS[paper[0]][0], PrintPdf.PAPERS[paper[0]][1], SCALES[scale[0]], store.projectName());
                 saveBytes(pdf, "application/pdf", exportBaseName() + ".pdf");
             });
