@@ -123,4 +123,29 @@ public class MockServiceLifecycleTest {
         service.onStartCommand(new Intent(),0,1);verifyStop(MockLocationService.State.FAILED);
         assertEquals(Arrays.asList(true,false),service.modes);assertTrue(service.fixes.isEmpty());
     }
+    @Test public void movingGoogleUsesHalfSecondTarget(){
+        service.google=true;launch(MockRoute.moving(Arrays.asList(p(0,0),p(0,1)),30));
+        waitMs(499);assertEquals(1,service.fixes.size());
+        waitMs(1);assertEquals(2,service.fixes.size());
+        waitMs(500);assertEquals(3,service.fixes.size());
+        for(int i=1;i<3;i++)assertEquals(500_000_000L,service.fusedFixes.get(i).getElapsedRealtimeNanos()-service.fusedFixes.get(i-1).getElapsedRealtimeNanos());
+    }
+    @Test public void googleBackpressureSkipsStaleSamplesAndAgeTracksAcknowledgement(){
+        service.google=true;service.holdFused=true;
+        MockRoute r=MockRoute.moving(Arrays.asList(p(0,0),p(0,1)),30);launch(r);
+        assertEquals(-1,MockLocationService.fusedAcceptedMs);waitMs(1700);assertEquals(1,service.fixes.size());
+        service.outstanding.done(true);assertEquals(android.os.SystemClock.elapsedRealtime(),MockLocationService.fusedAcceptedMs);
+        waitMs(1);assertEquals(2,service.fixes.size());
+        Location now=service.fixes.get(1);assertEquals(1_701_000_000L,now.getElapsedRealtimeNanos()-service.fixes.get(0).getElapsedRealtimeNanos());
+        assertEquals(r.at(1701).point().lon(),now.getLongitude(),1e-12);
+        service.onStartCommand(new Intent().setAction(MockLocationService.STOP),0,2);
+        assertFalse(MockLocationService.fusedActive);assertEquals(-1,MockLocationService.fusedAcceptedMs);
+        service.outstanding.done(true);verifyStop(MockLocationService.State.STOPPED);
+    }
+    @Test public void fixedGoogleKeepsOneSecondCadence(){
+        service.google=true;launch(MockRoute.fixed(p(0,0)));waitMs(999);assertEquals(1,service.fixes.size());waitMs(1);assertEquals(2,service.fixes.size());
+    }
+    @Test public void movingAndroidOnlyKeepsOneSecondCadence(){
+        launch(MockRoute.moving(Arrays.asList(p(0,0),p(0,1)),30));waitMs(999);assertEquals(1,service.fixes.size());waitMs(1);assertEquals(2,service.fixes.size());assertTrue(service.fusedFixes.isEmpty());
+    }
 }

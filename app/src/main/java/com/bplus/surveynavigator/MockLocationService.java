@@ -21,6 +21,8 @@ public class MockLocationService extends Service {
     // Service and UI run on the same main looper, with no exported entry points.
     static State state=State.OFF;
     static long generation, endedNs, startedMs;
+    static long fusedAcceptedMs=-1;
+    static boolean fusedActive;
     static MockRoute route;
     static MockRoute.Sample current;
     private static boolean arabic, stopping, recoveryPending;
@@ -30,6 +32,7 @@ public class MockLocationService extends Service {
     private final Runnable worker=this::tick;
     private boolean owns, closing, fused, pendingFused, resetStarted;
     private State ending;
+    private MockFused fusedClient;
     private final Runnable ipcTimeout=()->end(State.FAILED);
     private final Runnable cleanupTimeout=()->finishEnd(false);
     private final Runnable cap=()->end(route!=null&&route.completes(MockRoute.LIMIT_MS)?State.COMPLETED:State.TIMEOUT);
@@ -68,7 +71,7 @@ public class MockLocationService extends Service {
         recoveryPending=true;
         // Do not overlap another reset with an outstanding request: a late disable
         // could hit a new session. Retain the journal and field guard until confirmed.
-        MockFused.mode(app,false,ok->{
+        MockFused.recover(app,ok->{
             recoveryPending=false;
             boolean cleared=ok&&journal(app).edit().remove(FUSED_DIRTY).commit();
             if(cleared&&gpsCleared)recovered();else notifyField();
@@ -141,12 +144,15 @@ public class MockLocationService extends Service {
     }
     private void activate(){
         if(!allowed(this)||!notifications(this)){end(State.FAILED);return;}
-        startedMs=SystemClock.elapsedRealtime();state=State.ACTIVE;
+        startedMs=SystemClock.elapsedRealtime();fusedAcceptedMs=-1;fusedActive=fused;state=State.ACTIVE;
         handler.postDelayed(cap,MockRoute.LIMIT_MS);notifyField();tick();
     }
     MockFused.Availability fusedAvailability(){return MockFused.availability(this);}
-    void fusedMode(boolean enabled,MockFused.Result cb){MockFused.mode(this,enabled,cb);}
-    void fusedWrite(Location fix,MockFused.Result cb){MockFused.fix(this,fix,cb);}
+    private MockFused fusedClient(){if(fusedClient==null)fusedClient=new MockFused(this);return fusedClient;}
+    void fusedMode(boolean enabled,MockFused.Result cb){
+        try{fusedClient().mode(enabled,cb);}catch(RuntimeException denied){cb.done(false);}
+    }
+    void fusedWrite(Location fix,MockFused.Result cb){fusedClient().fix(fix,cb);}
     void addProvider(){
         LocationManager lm=getSystemService(LocationManager.class);
         lm.addTestProvider(GPS,false,true,false,false,false,true,true,Criteria.POWER_LOW,Criteria.ACCURACY_FINE);
@@ -183,7 +189,7 @@ public class MockLocationService extends Service {
             fusedWrite(new Location(l),ok->{
                 pendingFused=false;handler.removeCallbacks(ipcTimeout);
                 if(closing){resetOwned();return;}
-                if(ok)accepted(sample,elapsed);else end(State.FAILED);
+                if(ok){fusedAcceptedMs=SystemClock.elapsedRealtime();accepted(sample,elapsed);}else end(State.FAILED);
             });
         } catch(RuntimeException x){pendingFused=false;end(State.FAILED);}
     }
@@ -191,14 +197,17 @@ public class MockLocationService extends Service {
         current=sample;
         if(sentAt>=route.stopMs){end(State.COMPLETED);return;}
         long elapsed=SystemClock.elapsedRealtime()-startedMs;
-        handler.postDelayed(worker,Math.max(1,Math.min(1000+sentAt-elapsed,route.stopMs-elapsed)));
+        // Fast moving-route target while Google is responsive; if it stalls, re-sample
+        // at current elapsed time instead of queuing or replaying older locations.
+        long interval=fused&&route.moving()?500:1000;
+        handler.postDelayed(worker,Math.max(1,Math.min(interval+sentAt-elapsed,route.stopMs-elapsed)));
     }
     private boolean gpsCleared;
     private void end(State why) {
         if(closing)return;
         closing=true;stopping=true;ending=why;handler.removeCallbacks(worker);handler.removeCallbacks(ipcTimeout);handler.removeCallbacks(cap);
         gpsCleared=!owns||resetGps(this,this::removeProvider);
-        owns=false; route=null; current=null;
+        owns=false; route=null; current=null; fusedActive=false; fusedAcceptedMs=-1;
         // Do not clear a test provider until its outstanding Play services operation could
         // not arrive after that clear. Stop framework GPS now and keep field GPS blocked.
         endedNs=SystemClock.elapsedRealtimeNanos();state=State.RESET_NEEDED;notifyField();
