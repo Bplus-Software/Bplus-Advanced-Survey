@@ -37,20 +37,39 @@ public final class Updater {
         } finally { c.disconnect(); }
     }
 
-    public static void check(Activity a, Callback cb) {
+    public static void check(Activity a,boolean includeTests,Callback cb) {
         new Thread(() -> {
             try {
                 String json;
+                boolean atom=false;
                 try { json = new String(get("https://api.github.com/repos/" + REPO + "/releases?per_page=20", 4_000_000), "UTF-8"); }
                 catch (IOException apiErr) {   // API refused (403 rate limit on shared mobile IPs, 429): fall back to the public releases feed
+                    atom=true;
                     json = fromAtom(new String(get("https://github.com/" + REPO + "/releases.atom", 2_000_000), "UTF-8"));
                 }
-                UpdateRules.Offer o = UpdateRules.pick(json, BuildConfig.VERSION_NAME);
+                UpdateRules.Offer offer=UpdateRules.pick(json,BuildConfig.VERSION_NAME,includeTests);
+                if(atom&&offer!=null&&offer.test){
+                    // Atom is a tag list, not an asset manifest. Do not offer an inferred test APK
+                    // unless the corresponding checksum entry and an APK endpoint both exist.
+                    try{
+                        String sums=new String(get(offer.sumsUrl,100_000),java.nio.charset.StandardCharsets.UTF_8);
+                        if(UpdateRules.hashFor(sums,UpdateRules.apkName(offer.version,true))==null||!assetExists(offer.apkUrl))
+                            offer=UpdateRules.pick(json,BuildConfig.VERSION_NAME);
+                    }catch(IOException e){offer=UpdateRules.pick(json,BuildConfig.VERSION_NAME);}
+                }
+                final UpdateRules.Offer o=offer;
                 a.runOnUiThread(() -> cb.done(true, o == null ? "latest" : "available", o));
             } catch (Exception e) {
                 a.runOnUiThread(() -> cb.done(false, reason(e), null));
             }
         }).start();
+    }
+
+    private static boolean assetExists(String url)throws IOException{
+        HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
+        try{c.setRequestMethod("HEAD");c.setConnectTimeout(10000);c.setReadTimeout(10000);c.setInstanceFollowRedirects(true);
+            return c.getResponseCode()==200&&c.getContentLengthLong()<=MAX_APK_BYTES;
+        }finally{c.disconnect();}
     }
 
     /** Builds the same JSON shape UpdateRules.pick reads from the public releases.atom feed (no API quota). */
@@ -61,12 +80,15 @@ public final class Updater {
         try {
             org.json.JSONArray arr = new org.json.JSONArray();
             for (String tag : tags) {
-                String ver = UpdateRules.strip(tag);
+                boolean test=UpdateRules.testTag(tag);
+                if(!test&&!UpdateRules.plainTag(tag))continue;
+                String ver=UpdateRules.versionOf(tag);
                 String base = "https://github.com/" + REPO + "/releases/download/" + tag + "/";
+                String apk=UpdateRules.apkName(ver,test),sums=UpdateRules.sumsName(ver,test);
                 org.json.JSONArray assets = new org.json.JSONArray()
-                    .put(new org.json.JSONObject().put("name", UpdateRules.APK_PREFIX + ver + ".apk").put("browser_download_url", base + UpdateRules.APK_PREFIX + ver + ".apk"))
-                    .put(new org.json.JSONObject().put("name", "SHA256SUMS-" + ver + ".txt").put("browser_download_url", base + "SHA256SUMS-" + ver + ".txt"));
-                arr.put(new org.json.JSONObject().put("tag_name", tag).put("draft", false).put("body", "").put("assets", assets));
+                    .put(new org.json.JSONObject().put("name", apk).put("browser_download_url", base + apk))
+                    .put(new org.json.JSONObject().put("name", sums).put("browser_download_url", base + sums));
+                arr.put(new org.json.JSONObject().put("tag_name", tag).put("draft", false).put("prerelease",test).put("body", "").put("assets", assets));
             }
             return arr.toString();
         } catch (org.json.JSONException e) { throw new IOException("feed"); }
@@ -96,15 +118,15 @@ public final class Updater {
                 File[] cached = dir.listFiles();
                 if (cached != null) for (File f : cached) {
                     long age = System.currentTimeMillis() - f.lastModified();
-                    if (f.getName().endsWith(".part") || (f.getName().endsWith(".apk") && age > 86_400_000L)) f.delete();
+                    if ((f.getName().endsWith(".part")||f.getName().endsWith(".part.apk")) || (f.getName().endsWith(".apk") && age > 86_400_000L)) f.delete();
                 }
-                String name = UpdateRules.APK_PREFIX + o.version + ".apk";
+                String name=UpdateRules.apkName(o.version,o.test);
                 String sums = new String(get(o.sumsUrl, 100_000), "UTF-8");
                 String want = UpdateRules.hashFor(sums, name);
                 if (want == null) throw new IOException("checksum list has no entry for " + name);
                 // A unique path prevents a later download from deleting the file Android is still installing.
-                part = File.createTempFile("update-", ".part", dir);
-                File apk = new File(dir, part.getName().replace(".part", ".apk"));
+                part = File.createTempFile("update-", ".part.apk", dir);
+                File apk = new File(dir, part.getName().replace(".part.apk", ".apk"));
                 c = (HttpURLConnection) new URL(o.apkUrl).openConnection();
                 c.setConnectTimeout(15000); c.setReadTimeout(60000);
                 c.setRequestProperty("User-Agent", "BplusAdvancedSurvey/" + BuildConfig.VERSION_NAME);
@@ -126,6 +148,7 @@ public final class Updater {
                 StringBuilder hex = new StringBuilder();
                 for (byte x : md.digest()) hex.append(String.format("%02x", x));
                 if (!hex.toString().equals(want)) { part.delete(); throw new IOException("checksum mismatch"); }
+                verifyCandidate(a,part,o);
                 if (!part.renameTo(apk)) throw new IOException("could not save the file");
                 a.runOnUiThread(() -> finishDownload(a, () -> install(a, apk), o, cb));
             } catch (Exception e) {
@@ -135,6 +158,21 @@ public final class Updater {
                 if (c != null) c.disconnect();
             }
         }).start();
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void verifyCandidate(Activity a,File part,UpdateRules.Offer o)throws IOException{
+        android.content.pm.PackageManager pm=a.getPackageManager();
+        int flags=Build.VERSION.SDK_INT>=28?android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES:android.content.pm.PackageManager.GET_SIGNATURES;
+        android.content.pm.PackageInfo candidate=pm.getPackageArchiveInfo(part.getAbsolutePath(),flags), installed;
+        try{installed=pm.getPackageInfo(a.getPackageName(),flags);}catch(android.content.pm.PackageManager.NameNotFoundException e){throw new IOException("installed package not found");}
+        if(candidate==null||!a.getPackageName().equals(candidate.packageName)||!o.version.equals(candidate.versionName)
+            ||(Build.VERSION.SDK_INT>=28?candidate.getLongVersionCode()<=installed.getLongVersionCode():candidate.versionCode<=installed.versionCode))
+            throw new IOException("invalid update package or version");
+        android.content.pm.Signature[] expected=Build.VERSION.SDK_INT>=28&&installed.signingInfo!=null?installed.signingInfo.getApkContentsSigners():installed.signatures;
+        android.content.pm.Signature[] actual=Build.VERSION.SDK_INT>=28&&candidate.signingInfo!=null?candidate.signingInfo.getApkContentsSigners():candidate.signatures;
+        if(expected==null||actual==null||expected.length==0||!new java.util.HashSet<>(java.util.Arrays.asList(expected)).equals(new java.util.HashSet<>(java.util.Arrays.asList(actual))))
+            throw new IOException("update signing certificate mismatch");
     }
 
     static void finishDownload(Activity a, Runnable launch, UpdateRules.Offer offer, Callback cb) {

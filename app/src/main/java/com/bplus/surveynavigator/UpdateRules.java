@@ -12,9 +12,16 @@ public final class UpdateRules {
     public static final String APK_PREFIX = "bplus-advanced-survey-";
     private static final Pattern TAG = Pattern.compile("^advanced-v\\d+(\\.\\d+){1,3}$");
 
+    private static final String TEST_SUFFIX="-manual-test";
+    static boolean testTag(String tag){return tag!=null&&tag.endsWith(TEST_SUFFIX)&&plainTag(tag.substring(0,tag.length()-TEST_SUFFIX.length()));}
+    static String versionOf(String tag){return strip(testTag(tag)?tag.substring(0,tag.length()-TEST_SUFFIX.length()):tag);}
+    static String apkName(String version,boolean test){return APK_PREFIX+version+(test?TEST_SUFFIX:"")+".apk";}
+    static String sumsName(String version,boolean test){return "SHA256SUMS-"+(test?"manual-test-":"")+version+".txt";}
     public static final class Offer {
         public final String version, apkUrl, sumsUrl, notes;
-        Offer(String v, String a, String s, String n) { version = v; apkUrl = a; sumsUrl = s; notes = n; }
+        public final boolean test;
+        Offer(String v,String a,String s,String n){this(v,a,s,n,false);}
+        Offer(String v,String a,String s,String n,boolean test){version=v;apkUrl=a;sumsUrl=s;notes=n;this.test=test;}
     }
 
     public static boolean plainTag(String tag) { return tag != null && TAG.matcher(tag).matches(); }
@@ -33,7 +40,8 @@ public final class UpdateRules {
     }
 
     /** Best eligible release newer than current, or null. Looks at up to 20 releases. */
-    public static Offer pick(String releasesJson, String current) {
+    public static Offer pick(String releasesJson,String current){return pick(releasesJson,current,false);}
+    public static Offer pick(String releasesJson, String current,boolean includeTests) {
         try {
             JSONArray arr = new JSONArray(releasesJson);
             Offer best = null;
@@ -41,9 +49,10 @@ public final class UpdateRules {
                 JSONObject r = arr.optJSONObject(i);
                 if (r == null || r.optBoolean("draft")) continue;
                 String tag = r.optString("tag_name", "");
-                if (!plainTag(tag)) continue;
-                String ver = strip(tag);
-                String want = APK_PREFIX + ver + ".apk", wantSums = "SHA256SUMS-" + ver + ".txt";
+                boolean test=testTag(tag);
+                if(!plainTag(tag)&&!(includeTests&&test&&r.optBoolean("prerelease")))continue;
+                String ver=versionOf(tag);
+                String want=apkName(ver,test),wantSums=sumsName(ver,test);
                 String apk = null, sums = null;
                 JSONArray assets = r.optJSONArray("assets");
                 if (assets == null) continue;
@@ -57,7 +66,8 @@ public final class UpdateRules {
                 String base = RELEASE_BASE + tag + "/";
                 if (!(base + want).equals(apk) || !(base + wantSums).equals(sums)) continue;
                 if (compare(ver, current) <= 0) continue;
-                if (best == null || compare(ver, best.version) > 0) best = new Offer(ver, apk, sums, r.optString("body", ""));
+                if(best==null||compare(ver,best.version)>0||(compare(ver,best.version)==0&&best.test&&!test))
+                    best=new Offer(ver,apk,sums,r.optString("body",""),test);
             }
             return best;
         } catch (Exception e) { return null; }
