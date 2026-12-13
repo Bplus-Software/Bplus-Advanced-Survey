@@ -18,7 +18,13 @@ import static org.robolectric.Shadows.shadowOf;
 @Config(sdk=33)
 public class MockServiceLifecycleTest {
     public static class TestService extends MockLocationService {
-        int installed,removed; boolean show=true,failRemoval;
+        int installed,removed; boolean show=true,failRemoval,google,holdFused,failReset,holdStartup,failStartup;
+        MockFused.Result outstanding;
+        final List<Boolean> modes=new ArrayList<>();
+        final List<Location> fusedFixes=new ArrayList<>();
+        @Override MockFused.Availability fusedAvailability(){return google?MockFused.Availability.READY:MockFused.Availability.ABSENT;}
+        @Override void fusedMode(boolean enabled,MockFused.Result cb){modes.add(enabled);if(enabled&&holdStartup){outstanding=cb;return;}cb.done(enabled?!failStartup:!failReset);}
+        @Override void fusedWrite(Location l,MockFused.Result cb){fusedFixes.add(l);if(holdFused)outstanding=cb;else cb.done(true);}
         final List<Location> fixes=new ArrayList<>();
         @Override void addProvider(){installed++;}
         @Override void writeFix(Location l){fixes.add(l);}
@@ -67,5 +73,54 @@ public class MockServiceLifecycleTest {
         launch(MockRoute.fixed(p(0,0)));service.failRemoval=true;
         service.onStartCommand(new Intent().setAction(MockLocationService.STOP),0,2);verifyStop(MockLocationService.State.RESET_NEEDED);
         assertTrue(MockLocationService.blocks());assertTrue(service.getSharedPreferences("mock_test_recovery",0).getBoolean("possible_provider",false));
+    }
+    @Test public void googleReceivesSameFixAndResetsAfterStop(){
+        service.google=true;launch(MockRoute.fixed(p(24.5,46.1)));waitMs(2000);
+        assertEquals(service.fixes.size(),service.fusedFixes.size());
+        for(int i=0;i<service.fixes.size();i++){
+            Location gps=service.fixes.get(i),fused=service.fusedFixes.get(i);
+            assertEquals(gps.getLatitude(),fused.getLatitude(),0);
+            assertEquals(gps.getLongitude(),fused.getLongitude(),0);
+            assertEquals(gps.getElapsedRealtimeNanos(),fused.getElapsedRealtimeNanos());
+            if(i>0)assertTrue(fused.getElapsedRealtimeNanos()>service.fusedFixes.get(i-1).getElapsedRealtimeNanos());
+        }
+        service.onStartCommand(new Intent().setAction(MockLocationService.STOP),0,2);verifyStop(MockLocationService.State.STOPPED);
+        assertEquals(Arrays.asList(true,false),service.modes);
+        assertFalse(service.getSharedPreferences("mock_test_recovery",0).getBoolean(MockLocationService.FUSED_DIRTY,false));
+    }
+    @Test public void waitsForInFlightWriteBeforeDisablingGoogle(){
+        service.google=true;service.holdFused=true;launch(MockRoute.fixed(p(0,0)));
+        service.onStartCommand(new Intent().setAction(MockLocationService.STOP),0,2);
+        assertEquals(1,service.removed);assertEquals(Collections.singletonList(true),service.modes);assertTrue(MockLocationService.blocks());
+        service.outstanding.done(true);verifyStop(MockLocationService.State.STOPPED);assertEquals(Arrays.asList(true,false),service.modes);
+    }
+    @Test public void failedGoogleWriteStopsBoth(){
+        service.google=true;service.holdFused=true;launch(MockRoute.fixed(p(0,0)));
+        service.outstanding.done(false);verifyStop(MockLocationService.State.FAILED);assertEquals(Arrays.asList(true,false),service.modes);
+    }
+    @Test public void failedGoogleResetRetainsDurableFieldGuard(){
+        service.google=true;service.failReset=true;launch(MockRoute.fixed(p(0,0)));
+        service.onStartCommand(new Intent().setAction(MockLocationService.STOP),0,2);verifyStop(MockLocationService.State.RESET_NEEDED);
+        SharedPreferences p=service.getSharedPreferences("mock_test_recovery",0);
+        assertFalse(p.getBoolean(MockLocationService.GPS_DIRTY,false));assertTrue(p.getBoolean(MockLocationService.FUSED_DIRTY,false));
+        assertTrue(MockLocationService.blocks());
+    }
+    @Test public void lateEnableAfterStopIsFollowedByDisableWithoutAnyFix(){
+        service.google=true;service.holdStartup=true;
+        MockLocationService.state=MockLocationService.State.STARTING;MockLocationService.route=MockRoute.fixed(p(0,0));
+        service.onStartCommand(new Intent(),0,1);
+        assertEquals(MockLocationService.State.STARTING,MockLocationService.state);assertTrue(service.fixes.isEmpty());
+        service.onStartCommand(new Intent().setAction(MockLocationService.STOP),0,2);
+        assertTrue(MockLocationService.blocks());waitMs(4500);
+        assertEquals(MockLocationService.State.RESET_NEEDED,MockLocationService.state);
+        assertEquals(Collections.singletonList(true),service.modes);
+        service.outstanding.done(true);verifyStop(MockLocationService.State.STOPPED);assertEquals(Arrays.asList(true,false),service.modes);
+        assertTrue(service.fixes.isEmpty());
+    }
+    @Test public void refusedGoogleStartupDoesNotSilentlyUseAndroidOnly(){
+        service.google=true;service.failStartup=true;
+        MockLocationService.state=MockLocationService.State.STARTING;MockLocationService.route=MockRoute.fixed(p(0,0));
+        service.onStartCommand(new Intent(),0,1);verifyStop(MockLocationService.State.FAILED);
+        assertEquals(Arrays.asList(true,false),service.modes);assertTrue(service.fixes.isEmpty());
     }
 }

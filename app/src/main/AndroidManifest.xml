@@ -132,7 +132,7 @@
             </intent-filter>
         </activity>
         <service android:name=".MockLocationService" android:exported="false" android:foregroundServiceType="specialUse">
-            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started, time-limited Android mock GPS test with a visible Stop notification"/>
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started, time-limited mock location test with a visible Stop notification"/>
         </service>
         <provider android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider" android:exported="false"
