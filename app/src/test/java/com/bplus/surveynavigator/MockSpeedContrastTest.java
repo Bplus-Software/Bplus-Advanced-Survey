@@ -50,6 +50,24 @@ public class MockSpeedContrastTest {
         Canvas canvas=new Canvas(b);canvas.drawColor(0xff12171c);v.draw(canvas);
         try(FileOutputStream o=new FileOutputStream(new File(dir,name+".png"))){b.compress(Bitmap.CompressFormat.PNG,100,o);}
     }
+    @Test public void diagnosticsSheetRender()throws Exception{
+        prepare(true);
+        MockRoute r=MockRoute.moving(Arrays.asList(p(24.700,46.700),p(24.704,46.704),p(24.708,46.709)),20);
+        MockLocationService.state=MockLocationService.State.ACTIVE;MockLocationService.route=r;
+        MockLocationService.startedMs=android.os.SystemClock.elapsedRealtime()-65_000;
+        MockLocationService.current=r.at(65_000);
+        long nowMs=android.os.SystemClock.elapsedRealtime();
+        MockLocationService.lastSentMs=nowMs;
+        MockLocationService.maxSentGapMs=61_000;MockLocationService.maxAcceptGapMs=800;
+        MockLocationService.fusedActive=true;MockLocationService.fusedAcceptedMs=nowMs;
+        MockLocationUi ui=(MockLocationUi)field(a,"mockUi");ui.open();
+        set(ui,"shown",MockLocationService.State.ACTIVE);
+        call(ui,"update");
+        android.widget.TextView status=(android.widget.TextView)field(ui,"status");
+        String txt=status.getText().toString();
+        assertTrue(txt,txt.contains("أطول فاصل"));assertTrue(txt,txt.contains("أطول انتظار"));
+        shot(a.openSheet.getWindow().getDecorView(),"ar-dark-active-diagnostics");
+    }
     @Test public void sentIndicatorShownWhileActive()throws Exception{
         prepare(false);MockLocationUi ui=(MockLocationUi)field(a,"mockUi");ui.open();
         MockLocationService.state=MockLocationService.State.ACTIVE;
