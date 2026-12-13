@@ -71,6 +71,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private boolean fitted = false;
     int selected = -1; private Location loc; private float heading = 0; private boolean hasHeading = false;
     private LocationManager lm; private SensorManager sm;
+    private MockLocationUi mockUi;
+    private TextView fieldMapBanner;
+    private long fieldMockGeneration=-1, fieldMinFixNs;
+    private boolean foreignMock;
+    private final Runnable fieldMonitor=this::refreshFieldSimulation;
     private boolean arrivedNotified = false;
     private StakeView stakeView; private TextView stakeDist, stakeNE, stakeAcc, stakeName, stakeMsg; TextView stakeTarget, mapGuideTarget;   // package-visible for tests
     private LinearLayout pointsList; private String pointFilter = ""; private EditText filterBox;
@@ -91,6 +96,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         Configuration.getInstance().setOsmdroidBasePath(base);
         Configuration.getInstance().setOsmdroidTileCache(new File(base, "tiles"));
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+        MockLocationService.recover(this);
+        if(MockLocationService.awaitsFresh(this))fieldMinFixNs=android.os.SystemClock.elapsedRealtimeNanos();
+        mockUi=new MockLocationUi(this);
         sm = (SensorManager) getSystemService(SENSOR_SERVICE);
         getWindow().setStatusBarColor(ui.bg); getWindow().setNavigationBarColor(ui.dark ? ui.bg : ui.card);
         getWindow().getDecorView().setSystemUiVisibility(ui.dark ? 0 : (LIGHT_STATUS | (Build.VERSION.SDK_INT >= 26 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0)));
@@ -300,6 +308,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             cad.refreshBar(); cad.refreshCard(); updateSelCard();
         }
         d.setOnDismissListener(x -> {
+            if(mockUi!=null)mockUi.dismissed(d);
             if (openSheet == d) { if (d.getWindow().getDecorView().findViewWithTag("placesPanel") != null) stopPlaceSearch(); openSheet = null; }
             if (selectionOwningSheet == d) {
                 selectionOwningSheet = null;
@@ -512,6 +521,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         row.addView(fab("image", false, 46, v -> styleSeg.setVisibility(styleSeg.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE)), ui.lp(ui.dp(46), ui.dp(46), 8, 0, 0, 0));
         row.addView(fab("layers", false, 46, v -> cad.layersSheet(v)), ui.lp(ui.dp(46), ui.dp(46), 8, 0, 0, 0));
         top.addView(row);
+        fieldMapBanner=ui.label("",14,0xff633b00,true);
+        fieldMapBanner.setPadding(ui.dp(10),ui.dp(6),ui.dp(10),ui.dp(6));
+        fieldMapBanner.setBackground(ui.round(0xffffebba,9)); fieldMapBanner.setVisibility(View.GONE);
+        fieldMapBanner.setOnClickListener(v->mockUi.open());
+        top.addView(fieldMapBanner,ui.lp(-1,-2,0,5,0,0));
         styleSeg = new LinearLayout(this); styleSeg.setOrientation(LinearLayout.HORIZONTAL);
         top.addView(styleSeg, ui.lp(-1, -2, 0, 10, 0, 0));
         rebuildStyleSeg();
@@ -2992,6 +3006,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     private void donePoint() {
+        refreshFieldSimulation();
+        if(fieldBlocked()) { Toast.makeText(this,fieldMessage(),Toast.LENGTH_SHORT).show(); return; }
         if (selected < 0 || selected >= store.points.size()) return;
         store.points.get(selected).reached = true; store.saveView();
         if (guideMap) {   // Guide > Map Done = mark reached + close the guidance window, no auto-advance (Basem approved ✅ Dec 10)
@@ -3021,9 +3037,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         Store.SPoint p = store.points.get(selected);
         String title = p.name + "  ·  " + (selected + 1) + "/" + store.points.size();
         stakeName.setText(title); mapGuideTitle.setText(p.name);
-        if (loc == null) {
+        if (loc == null || fieldBlocked()) {
             stakeDist.setText("--"); stakeNE.setText(fmtCoord(p)); if (stakeTarget != null) stakeTarget.setText("");
             String off = lm != null && lm.isProviderEnabled(LocationManager.GPS_PROVIDER) ? ui.t("GPS: waiting for a fix", "GPS: في انتظار الإشارة") : ui.t("GPS is off. Turn on location.", "الـGPS مغلق. شغّل الموقع.");
+            if(fieldBlocked())off=fieldMessage();
             stakeAcc.setText(off); stakeMsg.setText(""); stakeView.set(heading, 0, false, false);
             mapDistChip.setText("--"); mapGuideInfo.setText(off); if (mapGuideTarget != null) mapGuideTarget.setText(fmtCoord(p)); return;
         }
@@ -3064,6 +3081,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         c.addView(toolRow("magnet", ui.t("Snap settings", "إعدادات الالتقاط"), ui.t("Choose which targets the snap catches", "اختر ما يلتقطه المغناطيس"), true, v -> { if (cad != null) cad.snapSheet(); }));
         c.addView(ui.divider());
         c.addView(toolRow("print", ui.t("Layouts and PDF print", "المخططات والطباعة PDF"), ui.t("Layouts of the imported drawing, print the map to PDF", "مخططات الرسم المستورد، وطباعة الخريطة PDF"), true, v -> layoutsSheet()));
+        c.addView(ui.divider());
+        c.addView(toolRow("pin",ui.t("Simulate location","محاكاة الموقع"),ui.t("Fixed point or moving route for testing","موقع ثابت أو مسار متحرك للاختبار"),false,v->mockUi.open()));
         return root;
     }
 
@@ -3503,7 +3522,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, this);
             else Toast.makeText(this, ui.t("Turn on location (GPS)", "شغّل الموقع (GPS)"), Toast.LENGTH_LONG).show();
             Location last = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
-            if (last != null && System.currentTimeMillis() - last.getTime() < 60000) loc = last;
+            if(last != null && isMockFix(last)) onLocationChanged(last);
+            else if (!fieldBlocked() && last != null && System.currentTimeMillis() - last.getTime() < 60000) loc = last;
         } catch (SecurityException ignored) { }
         Sensor rv = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
         if (rv != null) sm.registerListener(this, rv, SensorManager.SENSOR_DELAY_UI);
@@ -3513,9 +3533,34 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (rc == REQ_LOC) { if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) startLocation(); else Toast.makeText(this, ui.t("Location permission is needed for guidance", "إذن الموقع مطلوب للتوجيه"), Toast.LENGTH_LONG).show(); }
     }
 
-    @Override protected void onResume() { super.onResume(); map.onResume(); startLocation(); }
-    @Override protected void onDestroy() { stopPlaceSearch(); super.onDestroy(); }
-    @Override protected void onPause() { super.onPause(); map.onPause(); try { lm.removeUpdates(this); } catch (Exception ignored) { } sm.unregisterListener(this); }
+    @Override protected void onResume() { super.onResume(); map.onResume(); MockLocationService.fieldListener=fieldMonitor; refreshFieldSimulation(); startLocation(); }
+    @Override protected void onDestroy() { if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; if(mockUi!=null)mockUi.close(); stopPlaceSearch(); super.onDestroy(); }
+    @Override protected void onPause() { super.onPause(); if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; map.onPause(); try { lm.removeUpdates(this); } catch (Exception ignored) { } sm.unregisterListener(this); }
+
+    private static boolean isMockFix(Location l){ return Build.VERSION.SDK_INT>=31 ? l.isMock() : l.isFromMockProvider(); }
+    private boolean fieldBlocked(){return MockLocationService.blocks() || foreignMock || fieldMinFixNs!=0;}
+    private String fieldMessage(){
+        if(MockLocationService.state==MockLocationService.State.RESET_NEEDED)return ui.t("Simulation reset not confirmed. Field GPS paused.","لم يتأكد استعادة الموقع. العمل الميداني متوقف.");
+        if(MockLocationService.inFlight() || foreignMock)return ui.t("Simulated location. Field GPS paused.","موقع محاكى. العمل الميداني متوقف.");
+        return ui.t("Waiting for a fresh real GPS fix.","بانتظار قراءة موقع حقيقية جديدة.");
+    }
+    void refreshFieldSimulation(){
+        boolean was=loc!=null;
+        if(fieldMockGeneration!=MockLocationService.generation){
+            fieldMockGeneration=MockLocationService.generation;
+            if(fieldMockGeneration!=0)fieldMinFixNs=Math.max(fieldMinFixNs,MockLocationService.endedNs);
+        }
+        if(MockLocationService.endedNs>0 && MockLocationService.endedNs>lastHandledMockEnd){
+            fieldMinFixNs=Math.max(fieldMinFixNs,MockLocationService.endedNs);lastHandledMockEnd=MockLocationService.endedNs; foreignMock=false;
+        }
+        boolean block=fieldBlocked(); if(block)loc=null;
+        if(fieldMapBanner!=null){
+            fieldMapBanner.setVisibility(block?View.VISIBLE:View.GONE);
+            if(block && !fieldMessage().contentEquals(fieldMapBanner.getText()))fieldMapBanner.setText(fieldMessage());
+        }
+        if(was&&block){updateGuide();updateSelCard();if(map!=null)map.invalidate();}
+    }
+    private long lastHandledMockEnd;
 
     private String declinedCountry = "";
     private boolean askingCountry;
@@ -3533,6 +3578,15 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     @Override public void onLocationChanged(Location l) {
+        if(l==null)return;
+        refreshFieldSimulation();
+        if(isMockFix(l)){
+            if(MockLocationService.endedNs!=0 && l.getElapsedRealtimeNanos()<=MockLocationService.endedNs)return;
+            foreignMock=true;fieldMinFixNs=Math.max(fieldMinFixNs,android.os.SystemClock.elapsedRealtimeNanos());refreshFieldSimulation();
+            updateGuide();updateSelCard();if(map!=null)map.invalidate();return;
+        }
+        if(MockLocationService.blocks() || (fieldMinFixNs!=0 && l.getElapsedRealtimeNanos()<=fieldMinFixNs))return;
+        foreignMock=false;fieldMinFixNs=0;MockLocationService.freshReceived(this);refreshFieldSimulation();
         loc = l; maybeAutoCountry(l); updateGuide(); updateSelCard(); if (map != null) map.invalidate();
         if (map != null && followWantsRecenter()) map.getController().animateTo(new GeoPoint(l.getLatitude(), l.getLongitude()));   // follow: recenter, keep his zoom
     }
