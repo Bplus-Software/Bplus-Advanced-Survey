@@ -3373,8 +3373,28 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         cg.addView(settingRow("imp", ui.t("Import geoid file (.gra / .ggf)", "استيراد ملف جيود (.gra / .ggf)"), null, v -> openGeoidFile()));
         cg.addView(ui.divider());
         cg.addView(ui.label(ui.t("EGM-KSA 2.5 comes from a receiver grid file; its origin and terms are unverified (bundled at the owner's request). The official Saudi model is GEOSA's KSA-GEOID21, by email: info@geosa.gov.sa", "نموذج EGM-KSA 2.5 من ملف شبكة جهاز استقبال؛ مصدره وشروطه غير موثقة (أُدرج بطلب المالك). النموذج السعودي الرسمي هو KSA-GEOID21 من الهيئة العامة للمساحة بالبريد: info@geosa.gov.sa"), 12, ui.sub, false), ui.lp(-1, -2, 0, 8, 0, 6));
-        LinearLayout c2 = ui.cardBox(); col.addView(c2);
-        c2.addView(settingRow("upd", ui.t("Check for updates", "التحقق من التحديثات"), null, v -> checkUpdates()));
+        LinearLayout c2=ui.cardBox();col.addView(c2);c2.setTag("updateSettingsCard");
+        c2.setLayoutDirection(ui.ar?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);
+        c2.addView(ui.label(ui.t("Updates","التحديثات"),13,ui.sub,true));
+        c2.addView(settingRow("upd",ui.t("Check for updates","التحقق من التحديثات"),null,v->checkUpdates()));
+        c2.addView(ui.divider());
+        LinearLayout testRow=ui.hbox();testRow.setMinimumHeight(ui.dp(48));
+        String testTitle=ui.t("Show test versions","عرض النسخ التجريبية");
+        testRow.addView(ui.label(testTitle,15,ui.text,true),new LinearLayout.LayoutParams(0,-2,1f));
+        android.widget.Switch testSwitch=new android.widget.Switch(this);testSwitch.setTag("includeTestUpdates");
+        testSwitch.setContentDescription(testTitle);testSwitch.setChecked(store.prefs.getBoolean("includeTestUpdates",false));
+        testSwitch.setTrackTintList(new android.content.res.ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{ui.primary,ui.sub}));
+        testRow.addView(testSwitch);c2.addView(testRow);
+        c2.addView(ui.label(ui.t("Show newer test versions when you check for updates. You confirm download and installation.",
+            "عند تشغيله، تظهر الإصدارات التجريبية الأحدث عند التحقق. التنزيل والتثبيت بتأكيدك."),12,ui.sub,false));
+        TextView channel=ui.label("",12,ui.text,false);channel.setBackground(ui.round(ui.chip,8));
+        channel.setPadding(ui.dp(8),ui.dp(7),ui.dp(8),ui.dp(7));c2.addView(channel,ui.lp(-1,-2,0,8,0,8));
+        Runnable showChannel=()->channel.setText(testSwitch.isChecked()?
+            ui.t("Normal and test updates","تظهر التحديثات العادية والتجريبية"):
+            ui.t("Normal updates only · Default","تظهر التحديثات العادية فقط · الإعداد الافتراضي"));
+        showChannel.run();testSwitch.setOnCheckedChangeListener((b,on)->{
+            store.prefs.edit().putBoolean("includeTestUpdates",on).apply();showChannel.run();
+        });testRow.setOnClickListener(v->testSwitch.performClick());
         c2.addView(ui.divider());
         c2.addView(settingRow("info", ui.t("About", "حول"), null, v -> aboutDialog()));
         LinearLayout c3 = ui.cardBox(); col.addView(c3);
@@ -3494,7 +3514,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     private void checkUpdates() {
         Toast.makeText(this, ui.t("Checking for updates...", "جارٍ التحقق من التحديثات..."), Toast.LENGTH_SHORT).show();
-        Updater.check(this, (ok, msg, offer) -> {
+        boolean includeTests=store.prefs.getBoolean("includeTestUpdates",false);
+        Updater.check(this,includeTests,(ok,msg,offer)->{
+            if(isFinishing()||isDestroyed())return;
+            if(offer!=null&&offer.test&&!store.prefs.getBoolean("includeTestUpdates",false))return;
             if (!ok) { updateMessage(ui.t("Could not check for updates", "تعذر التحقق من التحديثات"), msg.equals("Network problem") ? ui.t("Network problem. Check your internet connection and try again.", "مشكلة في الشبكة. تأكد من الاتصال بالإنترنت وحاول مرة أخرى.") : msg); return; }
             if (offer == null) { updateMessage(ui.t("Up to date", "التطبيق محدّث"), ui.t("You have the latest version.", "لديك أحدث إصدار.")); return; }
             updateSheet(offer);
@@ -3509,8 +3532,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         draw[0] = () -> {
             body.removeAllViews();
             if (state[0].equals("available")) {
+                if(offer.test)body.addView(ui.label(ui.t("Experimental build. Back up your projects before installing.",
+                    "نسخة تجريبية. احتفظ بنسخة احتياطية من مشاريعك قبل التثبيت."),14,ui.text,false));
                 Button b = ui.button(ui.t("Download", "تنزيل"), true);
                 b.setOnClickListener(v -> {
+                    if(offer.test&&!store.prefs.getBoolean("includeTestUpdates",false)){h[0].dismiss();return;}
                     if (!Updater.canInstall(this)) { Toast.makeText(this, ui.t("Allow B+ Advanced Survey to install apps, then tap Check for updates again", "اسمح للتطبيق بتثبيت التطبيقات ثم اضغط التحقق من التحديثات مرة أخرى"), Toast.LENGTH_LONG).show(); return; }
                     if (Updater.busy()) return;
                     state[0] = "downloading"; pct[0] = 0; draw[0].run();
@@ -3537,7 +3563,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             }
         };
         draw[0].run();
-        h[0] = sheet(ui.t("Update available", "تحديث متاح"), "B+ Advanced Survey " + offer.version, body, null, null);
+        h[0]=sheet(offer.test?ui.t("Test version available","نسخة تجريبية متاحة"):ui.t("Update available","تحديث متاح"),
+            "B+ Advanced Survey "+offer.version,body,null,null);
     }
 
     // ---------------------------------------------------------------- location + sensors
