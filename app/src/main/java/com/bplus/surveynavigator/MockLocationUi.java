@@ -207,12 +207,15 @@ final class MockLocationUi {
                 String n=fmt(t("%d s left","متبقٍ %d ثانية"),(left+999)/1000);
                 status.setText(s==null?t("Starting…","جارٍ البدء…"):r.moving()?fmt(t("Active · Segment %d of %d\n%.0f m of %.0f m · %.1f km/h","نشطة: المقطع %d من %d\n%.0f م من %.0f م. %.1f كم/ساعة"),s.segment(),r.segments(),s.metres(),r.metres,r.speedKmh)+"\n"+n:t("Active · Fixed point","نشطة: موقع ثابت")+"\n"+n);
                 if(shown==MockLocationService.State.ACTIVE && MockLocationService.lastSentMs>=0)
-                    status.append("\n"+fmt(t("Sent a test fix %.1f s ago","أُرسلت قراءة تجريبية منذ %.1f ث"),Math.max(0,SystemClock.elapsedRealtime()-MockLocationService.lastSentMs)/1000.0));
+                    status.append("\n"+fmt(t("Sent a test fix %.1f s ago · longest gap %.1f s","أُرسلت قراءة تجريبية منذ %.1f ث · أطول فاصل %.1f ث"),
+                        Math.max(0,SystemClock.elapsedRealtime()-MockLocationService.lastSentMs)/1000.0,MockLocationService.maxSentGapMs/1000.0));
                 if(shown==MockLocationService.State.ACTIVE && r.moving() && MockLocationService.fusedActive){
                     long accepted=MockLocationService.fusedAcceptedMs;
                     status.append("\n"+(accepted<0?t("Waiting for Google to accept the first test fix","بانتظار قبول جوجل أول قراءة تجريبية"):
                         fmt(t("Google accepted a test fix %.1f s ago","آخر قراءة تجريبية قبلها جوجل منذ %.1f ث"),
                             Math.max(0,SystemClock.elapsedRealtime()-accepted)/1000.0)));
+                    if(MockLocationService.maxAcceptGapMs>0)
+                        status.append("\n"+fmt(t("Longest wait for Google %.1f s","أطول انتظار لجوجل %.1f ث"),MockLocationService.maxAcceptGapMs/1000.0));
                 }
             }
             cancelLoad();

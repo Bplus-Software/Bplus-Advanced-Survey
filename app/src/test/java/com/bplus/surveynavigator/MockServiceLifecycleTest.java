@@ -98,12 +98,25 @@ public class MockServiceLifecycleTest {
         service.google=true;service.holdFused=true;launch(MockRoute.fixed(p(0,0)));waitMs(3200);
         assertEquals(1,service.fusedFixes.size());assertTrue(service.fixes.size()>=3);
         assertEquals(MockLocationService.State.ACTIVE,MockLocationService.state);
+        assertTrue(MockLocationService.maxSentGapMs>=900&&MockLocationService.maxSentGapMs<=1200);
         service.outstanding.done(true);waitMs(1200);assertTrue(service.fusedFixes.size()>=2);
+        assertTrue(MockLocationService.maxAcceptGapMs>=3000);
         service.outstanding.done(true);
         service.onStartCommand(new Intent().setAction(MockLocationService.STOP),0,2);verifyStop(MockLocationService.State.STOPPED);
     }
+    @Test public void suspendedResumePreservesSendGapAndDoesNotTripStall(){
+        service.google=true;launch(MockRoute.fixed(p(0,0)));waitMs(1500);
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofSeconds(60));
+        waitMs(1500);
+        assertEquals(MockLocationService.State.ACTIVE,MockLocationService.state);
+        assertTrue("gap "+MockLocationService.maxSentGapMs,MockLocationService.maxSentGapMs>=59_000);
+        assertTrue(MockLocationService.maxAcceptGapMs<=2_000);
+        service.onStartCommand(new Intent().setAction(MockLocationService.STOP),0,2);verifyStop(MockLocationService.State.STOPPED);
+    }
     @Test public void silentGoogleWritesEndWithinBound(){
-        service.google=true;service.holdFused=true;launch(MockRoute.fixed(p(0,0)));waitMs(12000);
+        service.google=true;service.holdFused=true;launch(MockRoute.fixed(p(0,0)));waitMs(9500);
+        assertEquals(MockLocationService.State.ACTIVE,MockLocationService.state);
+        waitMs(2500);
         assertEquals(MockLocationService.State.RESET_NEEDED,MockLocationService.state);assertEquals(1,service.removed);
         assertEquals(1,service.fusedFixes.size());
         int writes=service.fixes.size();waitMs(1500);assertEquals(writes,service.fixes.size());
