@@ -132,6 +132,8 @@ final class MockLocationUi {
         }
         status=label(stateText(),15,true);rowView(body,status);
         addLabel(t("Some apps may ignore the test location. It does not change your IP address.","قد تتجاهل بعض التطبيقات الموقع التجريبي. لا يتغيّر عنوان الإنترنت."),13,false);
+        addLabel(t("On devices with Google Play services, simulation also affects all apps using Google's location service until stopped.",
+                   "على الأجهزة المزودة بخدمات Google Play، تؤثر المحاكاة أيضًا على كل التطبيقات التي تستخدم خدمة الموقع من جوجل حتى إيقافها."),13,false);
         if(!MockLocationService.allowed(a))settingsCard();else aboutFallback=false;
         if(!MockLocationService.notifications(a)){
             addLabel(t("Allow the Stop notification before starting.","اسمح بإشعار الإيقاف قبل البدء."),13,false);

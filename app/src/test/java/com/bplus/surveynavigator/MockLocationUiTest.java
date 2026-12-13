@@ -23,7 +23,7 @@ import static org.robolectric.Shadows.shadowOf;
 @Config(sdk=33,qualifiers="w320dp-h800dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class MockLocationUiTest {
-    private static final String OUT=System.getProperty("survey.mock.renders","/tmp/survey-combined-renders");
+    private static final String OUT=System.getProperty("survey.mock.renders","/tmp/survey-fused-renders");
     private org.robolectric.android.controller.ActivityController<MainActivity> c;
     private MainActivity a;
     private void prepare(boolean ar,boolean opt){

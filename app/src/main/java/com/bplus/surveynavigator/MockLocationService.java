@@ -10,23 +10,30 @@ import android.os.*;
 import android.service.notification.StatusBarNotification;
 
 
-/** Only uses the documented Android test GPS provider. Never removes the platform mock flag. */
+/** Uses documented Android and Google test APIs. Never removes the platform mock flag. */
 public class MockLocationService extends Service {
     static final String GPS=LocationManager.GPS_PROVIDER;
     static final String CHANNEL="location_test", STOP="stop-location-test";
     static final int NOTIFICATION=401;
+    static final String GPS_DIRTY="possible_provider", FUSED_DIRTY="possible_fused_provider";
+    private static final long IPC_LIMIT_MS=4000;
     enum State { OFF, STARTING, ACTIVE, COMPLETED, TIMEOUT, STOPPED, FAILED, RESET_NEEDED }
     // Service and UI run on the same main looper, with no exported entry points.
     static State state=State.OFF;
     static long generation, endedNs, startedMs;
     static MockRoute route;
     static MockRoute.Sample current;
-    private static boolean arabic, stopping;
+    private static boolean arabic, stopping, recoveryPending;
     static Runnable fieldListener;
     private static void notifyField(){ if(fieldListener!=null)fieldListener.run(); }
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable worker=this::tick;
-    private boolean owns, closing;
+    private boolean owns, closing, fused, pendingFused, resetStarted;
+    private State ending;
+    private final Runnable ipcTimeout=()->end(State.FAILED);
+    private final Runnable cleanupTimeout=()->finishEnd(false);
+    private final Runnable cap=()->end(route!=null&&route.completes(MockRoute.LIMIT_MS)?State.COMPLETED:State.TIMEOUT);
+    private static final Handler MAIN=new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wake;
 
     static boolean allowed(Context c) {
@@ -50,20 +57,33 @@ public class MockLocationService extends Service {
     static boolean awaitsFresh(Context c){ return journal(c).getBoolean("fresh_fix_needed",false); }
     static void freshReceived(Context c){ if(awaitsFresh(c))journal(c).edit().remove("fresh_fix_needed").apply(); }
     static void recover(Context c) {
-        if(!inFlight() && journal(c).getBoolean("possible_provider",false)) {
-            if (reset(c)) { generation++; endedNs=SystemClock.elapsedRealtimeNanos(); state=State.STOPPED; }
-            else state=State.RESET_NEEDED;
-        }
+        Context app=c.getApplicationContext();
+        SharedPreferences j=journal(app);
+        if(inFlight()||stopping||recoveryPending)return;
+        boolean gps=j.getBoolean(GPS_DIRTY,false), fused=j.getBoolean(FUSED_DIRTY,false);
+        if(!gps&&!fused)return;
+        state=State.RESET_NEEDED;
+        boolean gpsCleared=!gps||resetGps(app,()->app.getSystemService(LocationManager.class).removeTestProvider(GPS));
+        if(!fused){if(gpsCleared)recovered();return;}
+        recoveryPending=true;
+        // Do not overlap another reset with an outstanding request: a late disable
+        // could hit a new session. Retain the journal and field guard until confirmed.
+        MockFused.mode(app,false,ok->{
+            recoveryPending=false;
+            boolean cleared=ok&&journal(app).edit().remove(FUSED_DIRTY).commit();
+            if(cleared&&gpsCleared)recovered();else notifyField();
+        });
     }
-    private static boolean reset(Context c) { return reset(c,()->c.getSystemService(LocationManager.class).removeTestProvider(GPS)); }
-    private static boolean reset(Context c,Runnable remove) {
+    private static void recovered(){ generation++; endedNs=SystemClock.elapsedRealtimeNanos(); state=State.STOPPED; notifyField(); }
+    private static boolean resetGps(Context c,Runnable remove) {
         try { remove.run(); }
         catch (IllegalArgumentException absent) { /* No test provider to clear. */ }
         catch (RuntimeException denied) { return false; }
-        return journal(c).edit().remove("possible_provider").commit();
+        return journal(c).edit().remove(GPS_DIRTY).commit();
     }
     static void begin(Context c,MockRoute plan,boolean ar) {
-        if(stopping || blocks() || !allowed(c) || !notifications(c))return;
+        if(stopping||blocks()||!allowed(c)||!notifications(c))return;
+        if(journal(c).getBoolean(GPS_DIRTY,false)||journal(c).getBoolean(FUSED_DIRTY,false)){recover(c);return;}
         route=plan; arabic=ar; generation++; state=State.STARTING;
         try {
             Intent i=new Intent(c,MockLocationService.class);
@@ -92,23 +112,41 @@ public class MockLocationService extends Service {
     }
     @Override public int onStartCommand(Intent i,int flags,int id) {
         if(i!=null && STOP.equals(i.getAction())) {
+            if(closing)return START_NOT_STICKY;
             if(inFlight())end(State.STOPPED); else { recover(this); stopSelf(); }
             return START_NOT_STICKY;
         }
-        if (state==State.ACTIVE) return START_NOT_STICKY;
+        if(state==State.ACTIVE||pendingFused||closing)return START_NOT_STICKY;
         try {
-            // Promote before any provider changes. Do not run if Stop cannot be shown.
             startForeground(NOTIFICATION,notification());
-            if(state!=State.STARTING || route==null || !allowed(this)||!notifications(this)) { end(State.FAILED); return START_NOT_STICKY; }
-            if(!journal(this).edit().putBoolean("possible_provider",true).putBoolean("fresh_fix_needed",true).commit()) { end(State.FAILED); return START_NOT_STICKY; }
-            // Set ownership before the IPC; if an error is ambiguous, cleanup must still be attempted.
+            if(state!=State.STARTING||route==null||!allowed(this)||!notifications(this)){end(State.FAILED);return START_NOT_STICKY;}
+            MockFused.Availability mode=fusedAvailability();
+            if(mode==MockFused.Availability.UNAVAILABLE){end(State.FAILED);return START_NOT_STICKY;}
+            fused=mode==MockFused.Availability.READY;
+            SharedPreferences.Editor journal=journal(this).edit().putBoolean(GPS_DIRTY,true).putBoolean("fresh_fix_needed",true);
+            if(fused)journal.putBoolean(FUSED_DIRTY,true);
+            if(!journal.commit()){end(State.FAILED);return START_NOT_STICKY;}
             owns=true;
-            addProvider();
-            holdAwake();
-            startedMs=SystemClock.elapsedRealtime(); state=State.ACTIVE; notifyField(); tick();
-        } catch (RuntimeException x) { end(State.FAILED); }
+            addProvider(); holdAwake();
+            if(fused){
+                pendingFused=true;handler.postDelayed(ipcTimeout,IPC_LIMIT_MS);
+                fusedMode(true,ok->{
+                    pendingFused=false;handler.removeCallbacks(ipcTimeout);
+                    if(closing){resetOwned();return;}
+                    if(ok)activate();else end(State.FAILED);
+                });
+            }else activate();
+        } catch(RuntimeException x){pendingFused=false;end(State.FAILED);}
         return START_NOT_STICKY;
     }
+    private void activate(){
+        if(!allowed(this)||!notifications(this)){end(State.FAILED);return;}
+        startedMs=SystemClock.elapsedRealtime();state=State.ACTIVE;
+        handler.postDelayed(cap,MockRoute.LIMIT_MS);notifyField();tick();
+    }
+    MockFused.Availability fusedAvailability(){return MockFused.availability(this);}
+    void fusedMode(boolean enabled,MockFused.Result cb){MockFused.mode(this,enabled,cb);}
+    void fusedWrite(Location fix,MockFused.Result cb){MockFused.fix(this,fix,cb);}
     void addProvider(){
         LocationManager lm=getSystemService(LocationManager.class);
         lm.addTestProvider(GPS,false,true,false,false,false,true,true,Criteria.POWER_LOW,Criteria.ACCURACY_FINE);
@@ -118,7 +156,7 @@ public class MockLocationService extends Service {
     void removeProvider(){getSystemService(LocationManager.class).removeTestProvider(GPS);}
     void holdAwake(){
         wake=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,getPackageName()+":location-test");
-        wake.setReferenceCounted(false); wake.acquire(route.stopMs+1000);
+        wake.setReferenceCounted(false); wake.acquire(route.stopMs+2*IPC_LIMIT_MS+1000);
     }
     boolean stopVisible(){
         NotificationManager n=getSystemService(NotificationManager.class);
@@ -133,25 +171,60 @@ public class MockLocationService extends Service {
         if(elapsed>=route.stopMs && !route.completes(elapsed)) { end(State.TIMEOUT); return; }
         if(elapsed>MockRoute.LIMIT_MS) { end(State.TIMEOUT); return; }
         try {
-            current=route.at(elapsed);
+            MockRoute.Sample sample=route.at(elapsed);
             Location l=new Location(GPS);
-            l.setLatitude(current.point().lat()); l.setLongitude(current.point().lon());
+            l.setLatitude(sample.point().lat()); l.setLongitude(sample.point().lon());
             l.setAccuracy(5); l.setTime(System.currentTimeMillis()); l.setElapsedRealtimeNanos(SystemClock.elapsedRealtimeNanos());
-            l.setSpeed((float)(route.speedKmh/3.6)); if(route.moving())l.setBearing((float)current.bearing());
-            // Android flags all fixes emitted by the test provider as mock.
+            l.setSpeed((float)(route.speedKmh/3.6)); if(route.moving())l.setBearing((float)sample.bearing());
             writeFix(l);
-        } catch (RuntimeException x) { end(State.FAILED); return; }
-        if(elapsed>=route.stopMs) { end(State.COMPLETED); return; }
-        handler.postDelayed(worker,Math.max(1,Math.min(1000,route.stopMs-elapsed)));
+            if(!fused){accepted(sample,elapsed);return;}
+            // One fused write at a time. Both APIs mark the test fix; do not mask that flag.
+            pendingFused=true;handler.postDelayed(ipcTimeout,IPC_LIMIT_MS);
+            fusedWrite(new Location(l),ok->{
+                pendingFused=false;handler.removeCallbacks(ipcTimeout);
+                if(closing){resetOwned();return;}
+                if(ok)accepted(sample,elapsed);else end(State.FAILED);
+            });
+        } catch(RuntimeException x){pendingFused=false;end(State.FAILED);}
     }
+    private void accepted(MockRoute.Sample sample,long sentAt){
+        current=sample;
+        if(sentAt>=route.stopMs){end(State.COMPLETED);return;}
+        long elapsed=SystemClock.elapsedRealtime()-startedMs;
+        handler.postDelayed(worker,Math.max(1,Math.min(1000+sentAt-elapsed,route.stopMs-elapsed)));
+    }
+    private boolean gpsCleared;
     private void end(State why) {
         if(closing)return;
-        closing=true; stopping=true; handler.removeCallbacks(worker);
-        boolean cleared=!owns || reset(this,this::removeProvider);
-        if(wake!=null && wake.isHeld())wake.release();
+        closing=true;stopping=true;ending=why;handler.removeCallbacks(worker);handler.removeCallbacks(ipcTimeout);handler.removeCallbacks(cap);
+        gpsCleared=!owns||resetGps(this,this::removeProvider);
         owns=false; route=null; current=null;
-        endedNs=SystemClock.elapsedRealtimeNanos(); state=cleared?why:State.RESET_NEEDED;
-        notifyField(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf();
+        // Do not clear a test provider until its outstanding Play services operation could
+        // not arrive after that clear. Stop framework GPS now and keep field GPS blocked.
+        endedNs=SystemClock.elapsedRealtimeNanos();state=State.RESET_NEEDED;notifyField();
+        if(fused){handler.postDelayed(cleanupTimeout,IPC_LIMIT_MS);if(!pendingFused)resetOwned();}
+        else finishEnd(gpsCleared);
     }
-    @Override public void onDestroy(){ if(!closing)end(State.STOPPED); stopping=false; super.onDestroy(); }
+    private void resetOwned(){
+        if(resetStarted)return;
+        resetStarted=true;
+        fusedMode(false,ok->{
+            boolean clear=ok&&journal(this).edit().remove(FUSED_DIRTY).commit();
+            finishEnd(clear&&gpsCleared);
+            stopping=false;
+        });
+    }
+    private boolean finishedEnd;
+    private void finishEnd(boolean cleared){
+        handler.removeCallbacks(cleanupTimeout);
+        endedNs=SystemClock.elapsedRealtimeNanos();
+        state=cleared?ending:State.RESET_NEEDED;
+        // On a timeout retain the field guard and deny restarts until pending IPC settles.
+        if(!fused||resetStarted&&!pendingFused&&cleared)stopping=false;
+        if(wake!=null&&wake.isHeld())wake.release();
+        notifyField();
+        if(!finishedEnd){finishedEnd=true;stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();}
+    }
+
+    @Override public void onDestroy(){ if(!closing)end(State.STOPPED); super.onDestroy(); }
 }
