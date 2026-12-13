@@ -23,7 +23,7 @@ import static org.robolectric.Shadows.shadowOf;
 @Config(sdk=33,qualifiers="w320dp-h800dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class MockLocationUiTest {
-    private static final String OUT="/tmp/survey-mock-renders";
+    private static final String OUT="/tmp/survey-normal-map-renders";
     private org.robolectric.android.controller.ActivityController<MainActivity> c;
     private MainActivity a;
     private void prepare(boolean ar,boolean opt){
@@ -95,6 +95,56 @@ public class MockLocationUiTest {
     @Test public void notificationDisabledBlocksStart(){
         prepare(false,true);shadowOf(a.getSystemService(NotificationManager.class)).setNotificationsEnabled(false);
         MockLocationService.begin(a,MockRoute.fixed(p(24.7,46.7)),false);assertEquals(MockLocationService.State.OFF,MockLocationService.state);
+    }
+    @Test public void startsAtMainSatelliteLayerAndDeepZoomOffline()throws Exception{
+        prepare(false,true);a.store.prefs.edit().putString("map","sat").commit();a.applyStyle();
+        org.osmdroid.util.GeoPoint center=new org.osmdroid.util.GeoPoint(24.71,46.72);
+        a.map.getController().setCenter(center);a.map.getController().setZoom(21.0);
+        MockLocationUi ui=(MockLocationUi)field(a,"mockUi");set(ui,"moving",true);ui.open();
+        org.osmdroid.views.MapView picker=(org.osmdroid.views.MapView)field(ui,"preview");
+        assertNotSame(a.map.getTileProvider(),picker.getTileProvider());
+        assertEquals(a.map.getTileProvider().getTileSource().name(),picker.getTileProvider().getTileSource().name());
+        assertFalse(picker.getTileProvider().useDataConnection());
+        assertEquals(a.map.getZoomLevelDouble(),picker.getZoomLevelDouble(),0.01);
+        assertNotNull(field(ui,"loadMap"));
+        shot(a.openSheet.getWindow().getDecorView(),"en-satellite-setup");
+        a.openSheet.dismiss();assertTrue(a.map.getTileProvider().useDataConnection());
+    }
+    @Test public void oneDeveloperCardOffersAboutPhoneFallback()throws Exception{
+        prepare(true,false);MockLocationUi ui=(MockLocationUi)field(a,"mockUi"); ui.open();
+        View decor=a.openSheet.getWindow().getDecorView();
+        shot(decor,"ar-settings-initial");decor.findViewWithTag("mockDeveloperOther").performClick();
+        assertTrue(((Button)decor.findViewWithTag("mockDeveloperPrimary")).getText().toString().contains("حول الهاتف"));
+        shot(decor,"ar-settings-fallback");
+        assertFalse(((Button)field(ui,"start")).isEnabled());
+    }
+    @Test public void closingThePointCardOnlyDismissesItForThisProjectVisit()throws Exception{
+        prepare(false,false); assertTrue(a.emptyCardShown());
+        View close=a.findViewById(android.R.id.content).findViewWithTag("emptyPointCardClose"); assertNotNull(close);
+        shot((View)field(a,"emptyCard"),"en-point-card");
+        String original=a.store.currentId();close.performClick();a.updateEmptyCard();assertFalse(a.emptyCardShown());assertEquals(original,a.store.currentId());
+        assertTrue(a.store.points.isEmpty());assertTrue(a.store.lines.isEmpty());assertTrue(a.store.texts.isEmpty());
+        assertNotNull(a.store.create("Other", "WGS84"));call(a,"afterProjectChange");assertTrue(a.emptyCardShown());
+    }
+    @Test public void explicitBatchOnlyEnumeratesViewportAndHandlesDateLine(){
+        var b=new org.osmdroid.util.BoundingBox(10,-179,9,179);
+        var out=MockMapLoad.visible(b,6,0,19);assertFalse(out.isEmpty());
+        for(long id:out){assertEquals(6,org.osmdroid.util.MapTileIndex.getZoom(id));int x=org.osmdroid.util.MapTileIndex.getX(id);assertTrue(x==0 || x==63);}
+        assertTrue(MockMapLoad.visible(new org.osmdroid.util.BoundingBox(50,80,-50,-80),19,0,19).isEmpty());
+    }
+    @Test public void existingProjectDataRemainsByteIdenticalThroughOpeningAndClosingTool()throws Exception{
+        prepare(false,false);
+        Store.SPoint q=new Store.SPoint();q.name="Prior release sample";q.e=46.72;q.n=24.71;q.z=628;q.hasZ=true;q.crs="WGS84";a.store.points.add(q);assertTrue(a.store.save());
+        String id=a.store.currentId();File saved=new File(new File(a.getFilesDir(),"projects"),id+".json");byte[] before=java.nio.file.Files.readAllBytes(saved.toPath());
+        MockLocationUi ui=(MockLocationUi)field(a,"mockUi");ui.open();a.openSheet.dismiss();
+        assertArrayEquals(before,java.nio.file.Files.readAllBytes(saved.toPath()));
+        Store reopened=new Store(a);assertEquals(id,reopened.currentId());assertEquals(q.name,reopened.points.get(0).name);assertEquals(q.z,reopened.points.get(0).z,0);
+    }
+    @Test public void activeHybridNeverOffersNetworkLoading()throws Exception{
+        prepare(false,true);a.store.prefs.edit().putString("map","hybrid").commit();a.applyStyle();
+        MockLocationService.state=MockLocationService.State.ACTIVE;MockLocationService.route=MockRoute.fixed(p(24.7,46.7));MockLocationService.current=MockLocationService.route.at(0);
+        MockLocationUi ui=(MockLocationUi)field(a,"mockUi");ui.open();assertNull(field(ui,"loadMap"));assertNotNull(field(ui,"labels"));
+        var view=(org.osmdroid.views.MapView)field(ui,"preview");assertFalse(view.getTileProvider().useDataConnection());
     }
     private static Location fix(boolean mock,long ns){Location l=new Location("gps");l.setMock(mock);l.setLatitude(24.8);l.setLongitude(46.8);l.setElapsedRealtimeNanos(ns);l.setTime(System.currentTimeMillis());l.setAccuracy(3);return l;}
 }
