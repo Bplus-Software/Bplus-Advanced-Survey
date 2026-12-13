@@ -58,6 +58,10 @@ final class MockLocationUi {
         pickerCenter=new GeoPoint(c.getLatitude(),c.getLongitude()); pickerZoom=a.map.getZoomLevelDouble(); pickerStyle=a.store.mapStyle();
         body=ui.vbox(); render();
         dialog=a.sheet(t("Simulate location","محاكاة الموقع"),null,body,null,null);
+        if(body.getParent() instanceof ScrollView){
+            ScrollView scroll=(ScrollView)body.getParent();
+            scroll.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
+        }
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         handler.post(refresh);
     }
@@ -71,13 +75,20 @@ final class MockLocationUi {
         if(aboutFallback)render();
     }
     private void settingsCard(){
-        LinearLayout card=ui.vbox();card.setPadding(ui.dp(10),ui.dp(8),ui.dp(10),ui.dp(8));card.setBackground(ui.round(ui.card,10));
+        LinearLayout card=ui.vbox();card.setPadding(ui.dp(10),ui.dp(8),ui.dp(10),ui.dp(4));
+        android.graphics.drawable.GradientDrawable edge=ui.round(ui.card,11);
+        edge.setStroke(ui.dp(1),ui.dark?0xff435362:0xffd3dce5);card.setBackground(edge);
         rowView(card,label(aboutFallback?t("Enable Developer options","تفعيل خيارات المطوّر"):t("Developer options","خيارات المطوّر"),15,true));
         rowView(card,label(aboutFallback?t("In About phone, tap Build number seven times. On some phones it is under Software information.","في «حول الهاتف»، اضغط على «رقم الإصدار» سبع مرات. في بعض الأجهزة، يوجد ضمن «معلومات البرنامج»."):t("Choose Survey under Select mock location app, then return here. Android settings are changed manually.","اختر تطبيق المسح ضمن «اختيار تطبيق الموقع الوهمي»، ثم عد إلى هنا. تُعدّل إعدادات أندرويد يدويًا."),13,false));
         Button primary=aboutFallback?button("Open About phone","فتح «حول الهاتف»",true,()->{if(!trySettings(Settings.ACTION_DEVICE_INFO_SETTINGS))showSettings(Settings.ACTION_SETTINGS);}):button("Open Developer options","فتح خيارات المطوّر",true,this::developerSettings);
         primary.setTag("mockDeveloperPrimary");rowView(card,primary);
         Button other=aboutFallback?button("Try Developer options again","إعادة فتح خيارات المطوّر",false,()->{aboutFallback=false;render();developerSettings();}):button("Developer options not visible?","خيارات المطوّر غير ظاهرة؟",false,()->{aboutFallback=true;render();});
-        other.setTag("mockDeveloperOther");rowView(card,other);rowView(body,card);
+        other.setTag("mockDeveloperOther");
+        other.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x334c88c8),null,ui.round(0xffffffff,8)));
+        other.setTextColor(ui.dark?ui.text:0xff20527e);other.setTextSize(13);
+        other.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);other.setPaddingRelative(ui.dp(4),ui.dp(5),ui.dp(4),ui.dp(5));
+        card.addView(other,ui.lp(-1,-2,0,2,0,0));rowView(body,card);
     }
     private void rowView(LinearLayout box,View v){box.addView(v,ui.lp(-1,-2,0,7,0,0));}
     private TextView label(String s,int n,boolean b){return ui.label(s,n,b?ui.text:ui.sub,b);}
@@ -260,7 +271,10 @@ final class MockLocationUi {
                 if(s!=null && MockLocationService.inFlight()){Point xy=m.getProjection().toPixels(new GeoPoint(s.point().lat(),s.point().lon()),null);pen.setColor(0xffffffff);c.drawCircle(xy.x,xy.y,ui.dp(9),pen);pen.setColor(0xff336c9f);c.drawCircle(xy.x,xy.y,ui.dp(6),pen);}
             }
         });
-        body.addView(preview,ui.lp(-1,ui.dp(160),0,6,0,0));preview.onResume();
+        LinearLayout.LayoutParams mapBounds=ui.lp(-1,ui.dp(editable?240:160),0,6,0,0);
+        // A narrow strip outside the taller map still belongs to the sheet's ScrollView.
+        if(editable) mapBounds.setMarginEnd(ui.dp(12));
+        body.addView(preview,mapBounds);preview.onResume();
         mapStatus=label(noMap?t("No Map is selected on the main map.","خيار «بدون خريطة» محدد في الخريطة الرئيسية."):t("Checking saved map tiles…","جارٍ التحقق من أجزاء الخريطة المحفوظة…"),12,false);rowView(body,mapStatus);
         if(!noMap){
             addLabel("street".equals(pickerStyle)?t("© OpenStreetMap contributors","© مساهمو OpenStreetMap"):t("Imagery: Esri, Maxar, Earthstar Geographics","الصور: Esri وMaxar وEarthstar Geographics"),11,false);

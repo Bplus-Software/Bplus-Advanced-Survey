@@ -23,7 +23,7 @@ import static org.robolectric.Shadows.shadowOf;
 @Config(sdk=33,qualifiers="w320dp-h800dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class MockLocationUiTest {
-    private static final String OUT="/tmp/survey-normal-map-renders";
+    private static final String OUT=System.getProperty("survey.mock.renders","/tmp/survey-combined-renders");
     private org.robolectric.android.controller.ActivityController<MainActivity> c;
     private MainActivity a;
     private void prepare(boolean ar,boolean opt){
@@ -67,6 +67,62 @@ public class MockLocationUiTest {
         assertFalse(active,active.contains(String.format(loc,"%d",(MockLocationService.route.stopMs+999)/1000)));
         shot(a.openSheet.getWindow().getDecorView(),lang+"-active");
     }
+    private int dp(float size){return Math.round(size*a.getResources().getDisplayMetrics().density);}
+    private void layoutPhone(View v,int width,int height){
+        v.measure(View.MeasureSpec.makeMeasureSpec(dp(width),View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(dp(height),View.MeasureSpec.AT_MOST));
+        v.layout(0,0,v.getMeasuredWidth(),v.getMeasuredHeight());
+    }
+    private static void capture(View v,String name)throws Exception{
+        File dir=new File(OUT);assertTrue(dir.exists()||dir.mkdirs());
+        Bitmap b=Bitmap.createBitmap(v.getWidth(),v.getHeight(),Bitmap.Config.ARGB_8888);
+        Canvas canvas=new Canvas(b);canvas.drawColor(0xfff2f4f7);v.draw(canvas);
+        try(OutputStream o=new FileOutputStream(new File(dir,name+".png"))){b.compress(Bitmap.CompressFormat.PNG,100,o);}
+    }
+    private static void bringIntoView(ScrollView scroll,View v){
+        int top=0;
+        for(View at=v;at!=scroll;at=(View)at.getParent())top+=at.getTop();
+        int bottom=top+v.getHeight();
+        scroll.scrollTo(0,Math.max(0,bottom-scroll.getHeight()+dpFor(scroll,16)));
+        int offset=scroll.getScrollY();
+        assertTrue("child="+v+" top="+top+" bottom="+bottom+" scroll offset="+offset+" height="+scroll.getHeight(),
+                top>=offset && bottom<=offset+scroll.getHeight());
+    }
+    private static int dpFor(View view,int v){return Math.round(v*view.getResources().getDisplayMetrics().density);}
+    @Test public void tallerSetupMapKeepsRouteAndStartReachableOnShortArabicSheet()throws Exception{
+        prepare(true,true);
+        a.store.prefs.edit().putString("map","street").commit();a.applyStyle();
+        MockLocationUi ui=(MockLocationUi)field(a,"mockUi");set(ui,"moving",true);set(ui,"speedText","18");ui.open();
+        @SuppressWarnings("unchecked") java.util.List<MockRoute.Point> points=(java.util.List<MockRoute.Point>)field(ui,"points");
+        points.addAll(Arrays.asList(p(24.700,46.700),p(24.704,46.704),p(24.708,46.709)));
+        call(ui,"render");View decor=a.openSheet.getWindow().getDecorView();layoutPhone(decor,320,600);
+        View map=(View)field(ui,"preview");ScrollView scroll=(ScrollView)((View)field(ui,"body")).getParent();
+        assertEquals(dp(240),map.getHeight());assertTrue(((LinearLayout.LayoutParams)map.getLayoutParams()).getMarginEnd()>=dp(12));
+        capture(decor,"new-taller-before-scroll"); bringIntoView(scroll,map);capture(decor,"new-taller-route");
+        Button finish=(Button)field(ui,"finish"),start=(Button)field(ui,"start");
+        assertFalse(start.isEnabled());bringIntoView(scroll,finish);assertTrue(finish.performClick());assertTrue(start.isEnabled());
+        bringIntoView(scroll,start);assertTrue(start.getHeight()>=dp(44));
+        bringIntoView(scroll,(View)field(ui,"explain"));capture(decor,"new-taller-controls");
+        ((Button)field(ui,"undo")).performClick();assertFalse(start.isEnabled());
+        set(ui,"moving",false);set(ui,"pickFixed",true);call(ui,"render");layoutPhone(decor,320,600);
+        assertEquals(dp(240),((View)field(ui,"preview")).getHeight());bringIntoView(scroll,(View)field(ui,"start"));
+        MockLocationService.route=MockRoute.fixed(p(24.7,46.7));MockLocationService.state=MockLocationService.State.ACTIVE;
+        call(ui,"render");layoutPhone(decor,320,600);assertEquals(dp(160),((View)field(ui,"preview")).getHeight());
+    }
+    private void pointCloseGeometry(boolean ar)throws Exception{
+        prepare(ar,true);
+        View card=(View)field(a,"emptyCard");layoutPhone(card,290,600);
+        View close=card.findViewWithTag("emptyPointCardClose");LinearLayout header=(LinearLayout)close.getParent();View title=header.getChildAt(0);
+        assertEquals(dp(44),close.getWidth());assertEquals(dp(44),close.getHeight());
+        assertEquals(title.getTop()+title.getBottom(),close.getTop()+close.getBottom(),2);
+        assertTrue(ar?close.getRight()<=title.getLeft():title.getRight()<=close.getLeft());
+        capture(card,ar?"new-point-ar":"new-point-en");
+        String id=a.store.currentId();long t=SystemClock.uptimeMillis();
+        MotionEvent down=MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,dp(3),dp(3),0), up=MotionEvent.obtain(t,t+40,MotionEvent.ACTION_UP,dp(3),dp(3),0);
+        assertTrue(close.dispatchTouchEvent(down));assertTrue(close.dispatchTouchEvent(up));down.recycle();up.recycle();ShadowLooper.idleMainLooper();
+        assertFalse(a.emptyCardShown());assertEquals(id,a.store.currentId());assertTrue(a.store.points.isEmpty());
+    }
+    @Test public void pointCloseArabicNarrow()throws Exception{pointCloseGeometry(true);}
+    @Test public void pointCloseEnglishNarrow()throws Exception{pointCloseGeometry(false);}
     @Test public void mockCannotMarkReachedAndOldRealFixCannotResumeFieldUse()throws Exception{
         prepare(false,false);SystemClock.setCurrentTimeMillis(1_000_000); org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofSeconds(1));
         Store.SPoint first=new Store.SPoint();first.name="A";first.e=46.7;first.n=24.7;first.crs="WGS84";a.store.points.add(first);a.selected=0;
@@ -115,7 +171,7 @@ public class MockLocationUiTest {
         View decor=a.openSheet.getWindow().getDecorView();
         shot(decor,"ar-settings-initial");decor.findViewWithTag("mockDeveloperOther").performClick();
         assertTrue(((Button)decor.findViewWithTag("mockDeveloperPrimary")).getText().toString().contains("حول الهاتف"));
-        shot(decor,"ar-settings-fallback");
+        shot(decor,"ar-settings-fallback");assertTrue(decor.findViewWithTag("mockDeveloperOther").getHeight()>=dp(44));assertNull(decor.findViewWithTag("emptyPointCardClose"));
         assertFalse(((Button)field(ui,"start")).isEnabled());
     }
     @Test public void closingThePointCardOnlyDismissesItForThisProjectVisit()throws Exception{

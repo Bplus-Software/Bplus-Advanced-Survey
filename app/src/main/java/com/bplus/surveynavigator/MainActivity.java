@@ -597,17 +597,33 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         FrameLayout.LayoutParams gzp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL | Gravity.RIGHT); gzp.setMargins(ui.dp(12), 0, ui.dp(12), 0);
         f.addView(gz, gzp); mapGuideFabs = gz;
         // empty state
-        LinearLayout ec = ui.vbox(); ec.setBackground(ui.round(ui.card, 16)); ec.setElevation(ui.dp(4)); ec.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14));
+        LinearLayout ec = ui.vbox();
+        int border = ui.dark ? 0xff435362 : 0xffd3dce5;
+        android.graphics.drawable.GradientDrawable emptyBackground=ui.round(ui.card,16);
+        emptyBackground.setStroke(ui.dp(1),border);
+        ec.setBackground(emptyBackground); ec.setElevation(ui.dp(2));
+        ec.setPadding(ui.dp(14),ui.dp(8),ui.dp(14),ui.dp(12));
+        ec.setLayoutDirection(ui.ar?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);
         LinearLayout emptyHeader=ui.hbox(); emptyHeader.setGravity(Gravity.CENTER_VERTICAL);
-        emptyHeader.addView(ui.label(ui.t("No points yet", "لا توجد نقاط بعد"), 16, ui.text, true),new LinearLayout.LayoutParams(0,-2,1f));
-        TextView emptyClose=ui.label("×",24,ui.text,true); emptyClose.setGravity(Gravity.CENTER); emptyClose.setTag("emptyPointCardClose");
+        emptyHeader.addView(ui.label(ui.t("No points yet", "لا توجد نقاط بعد"),16,ui.text,true),new LinearLayout.LayoutParams(0,-2,1f));
+        ImageButton emptyClose=new ImageButton(this);
+        emptyClose.setTag("emptyPointCardClose"); emptyClose.setScaleType(ImageView.ScaleType.CENTER);
+        emptyClose.setImageResource(R.drawable.ic_empty_card_close); emptyClose.setColorFilter(ui.text);
+        emptyClose.setPadding(0,0,0,0); emptyClose.setMinimumWidth(0); emptyClose.setMinimumHeight(0);
+        emptyClose.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x334c88c8),
+                new android.graphics.drawable.InsetDrawable(ui.round(ui.chip,15),ui.dp(7)),ui.round(0xffffffff,22)));
         emptyClose.setContentDescription(ui.t("Close point-entry card", "إغلاق بطاقة إدخال النقاط"));
         emptyClose.setOnClickListener(v -> { emptyCardDismissed=true; updateEmptyCard(); });
         emptyHeader.addView(emptyClose,new LinearLayout.LayoutParams(ui.dp(44),ui.dp(44))); ec.addView(emptyHeader);
-        Button ib = ui.button(ui.t("Import CAD / points file", "استيراد ملف كاد / نقاط"), true); ib.setOnClickListener(v -> pickFile());
-        Button mb = ui.button(ui.t("Add point manually", "إدخال نقطة يدويًا"), false); mb.setOnClickListener(v -> addManual());
-        ec.addView(ib, ui.lp(-1, -2, 0, 8, 0, 0)); ec.addView(mb, ui.lp(-1, -2, 0, 6, 0, 0));
-        f.addView(ec, new FrameLayout.LayoutParams(ui.dp(290), -2, Gravity.CENTER)); emptyCard = ec;
+        Button ib=ui.button(ui.t("Import CAD / points file", "استيراد ملف كاد / نقاط"),true); ib.setOnClickListener(v -> pickFile());
+        Button mb=ui.button(ui.t("Add point manually", "إدخال نقطة يدويًا"),false); mb.setOnClickListener(v -> addManual());
+        android.graphics.drawable.GradientDrawable emptySecondary=ui.round(ui.chip,10);
+        emptySecondary.setStroke(ui.dp(1),ui.primary);
+        mb.setBackground(emptySecondary); mb.setTextColor(ui.dark?ui.text:0xff245882);
+        ib.setMinHeight(ui.dp(44)); mb.setMinHeight(ui.dp(44));
+        ec.addView(ib,ui.lp(-1,-2,0,6,0,0)); ec.addView(mb,ui.lp(-1,-2,0,6,0,0));
+        f.addView(ec,new FrameLayout.LayoutParams(ui.dp(290),-2,Gravity.CENTER)); emptyCard=ec;
         cad = new CadUi(this); cad.attach(f);
         installMapControlOcclusion(f, row);
         applyStyle();
