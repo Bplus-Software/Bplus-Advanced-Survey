@@ -16,6 +16,9 @@ import java.util.*;
 import org.osmdroid.util.GeoPoint;
 import org.osmdroid.views.MapView;
 import org.osmdroid.views.overlay.Overlay;
+import org.osmdroid.views.overlay.TilesOverlay;
+import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase;
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory;
 
 final class MockLocationUi {
     private final MainActivity a;
@@ -28,6 +31,15 @@ final class MockLocationUi {
     private TextView summary,status,explain;
     private Button start,undo,clear,finish;
     private MapView preview;
+    private GeoPoint pickerCenter;
+    private double pickerZoom;
+    private String pickerStyle;
+    private boolean aboutFallback;
+    private MockMapLoad mapLoad;
+    private TextView mapStatus;
+    private Button loadMap;
+    private boolean loadFailed;
+    private TilesOverlay labels;
     private MockLocationService.State shown;
     private String latText="",lonText="",speedText="";
     private final Handler handler=new Handler(Looper.getMainLooper());
@@ -41,6 +53,9 @@ final class MockLocationUi {
     void open(){
         if(dialog!=null && dialog.isShowing())return;
         MockLocationService.recover(a);
+        aboutFallback=false;loadFailed=false;
+        org.osmdroid.api.IGeoPoint c=a.map.getMapCenter();
+        pickerCenter=new GeoPoint(c.getLatitude(),c.getLongitude()); pickerZoom=a.map.getZoomLevelDouble(); pickerStyle=a.store.mapStyle();
         body=ui.vbox(); render();
         dialog=a.sheet(t("Simulate location","محاكاة الموقع"),null,body,null,null);
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -48,9 +63,24 @@ final class MockLocationUi {
     }
     void close(){ handler.removeCallbacks(refresh); if(dialog!=null)dialog.dismiss(); destroyMap(); }
     void dismissed(Dialog d){ if(d==dialog){handler.removeCallbacks(refresh);destroyMap();dialog=null;} }
-    private void destroyMap(){ if(preview!=null){preview.onPause();preview.onDetach();preview=null;} }
+    private void cancelLoad(){if(mapLoad!=null){mapLoad.cancel();mapLoad=null;}}
+    private void destroyMap(){cancelLoad();if(preview!=null){preview.onPause();preview.onDetach();preview=null;}labels=null;mapStatus=null;loadMap=null;}
+    private boolean trySettings(String action){try{a.startActivity(new Intent(action));return true;}catch(android.content.ActivityNotFoundException|SecurityException x){return false;}}
+    private void developerSettings(){
+        aboutFallback=!trySettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS);
+        if(aboutFallback)render();
+    }
+    private void settingsCard(){
+        LinearLayout card=ui.vbox();card.setPadding(ui.dp(10),ui.dp(8),ui.dp(10),ui.dp(8));card.setBackground(ui.round(ui.card,10));
+        rowView(card,label(aboutFallback?t("Enable Developer options","تفعيل خيارات المطوّر"):t("Developer options","خيارات المطوّر"),15,true));
+        rowView(card,label(aboutFallback?t("In About phone, tap Build number seven times. On some phones it is under Software information.","في «حول الهاتف»، اضغط على «رقم الإصدار» سبع مرات. في بعض الأجهزة، يوجد ضمن «معلومات البرنامج»."):t("Choose Survey under Select mock location app, then return here. Android settings are changed manually.","اختر تطبيق المسح ضمن «اختيار تطبيق الموقع الوهمي»، ثم عد إلى هنا. تُعدّل إعدادات أندرويد يدويًا."),13,false));
+        Button primary=aboutFallback?button("Open About phone","فتح «حول الهاتف»",true,()->{if(!trySettings(Settings.ACTION_DEVICE_INFO_SETTINGS))showSettings(Settings.ACTION_SETTINGS);}):button("Open Developer options","فتح خيارات المطوّر",true,this::developerSettings);
+        primary.setTag("mockDeveloperPrimary");rowView(card,primary);
+        Button other=aboutFallback?button("Try Developer options again","إعادة فتح خيارات المطوّر",false,()->{aboutFallback=false;render();developerSettings();}):button("Developer options not visible?","خيارات المطوّر غير ظاهرة؟",false,()->{aboutFallback=true;render();});
+        other.setTag("mockDeveloperOther");rowView(card,other);rowView(body,card);
+    }
     private void rowView(LinearLayout box,View v){box.addView(v,ui.lp(-1,-2,0,7,0,0));}
-    private TextView label(String s,int n,boolean b){return ui.label(s,n,b?ui.text:0xff48596a,b);}
+    private TextView label(String s,int n,boolean b){return ui.label(s,n,b?ui.text:ui.sub,b);}
     private Button button(String en,String ar,boolean primary,Runnable press){
         Button b=ui.button(t(en,ar),primary); b.setMinimumHeight(ui.dp(44)); b.setOnClickListener(v->press.run()); return b;
     }
@@ -70,6 +100,9 @@ final class MockLocationUi {
         }
     }
     private void render(){
+        if(preview!=null && shown!=MockLocationService.State.ACTIVE && shown!=MockLocationService.State.STARTING){
+            org.osmdroid.api.IGeoPoint c=preview.getMapCenter();pickerCenter=new GeoPoint(c.getLatitude(),c.getLongitude());pickerZoom=preview.getZoomLevelDouble();
+        }
         destroyMap(); body.removeAllViews(); start=null; undo=null; clear=null; finish=null; summary=null; status=null; explain=null; lat=null; lon=null; speed=null;
         shown=MockLocationService.state;
         if(shown==MockLocationService.State.RESET_NEEDED){
@@ -88,10 +121,7 @@ final class MockLocationUi {
         }
         status=label(stateText(),15,true);rowView(body,status);
         addLabel(t("Some apps may ignore the test location. It does not change your IP address.","قد تتجاهل بعض التطبيقات الموقع التجريبي. لا يتغيّر عنوان الإنترنت."),13,false);
-        if(!MockLocationService.allowed(a)){
-            addLabel(t("In Developer options, choose Survey under Select mock location app. This does not start a test.","من خيارات المطوّر، اختر هذا التطبيق ضمن «اختيار تطبيق الموقع الوهمي». الاختيار لا يبدأ المحاكاة."),14,false);
-            rowView(body,button("Open Developer options","فتح خيارات المطوّر",false,()->showSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)));
-        }
+        if(!MockLocationService.allowed(a))settingsCard();else aboutFallback=false;
         if(!MockLocationService.notifications(a)){
             addLabel(t("Allow the Stop notification before starting.","اسمح بإشعار الإيقاف قبل البدء."),13,false);
             rowView(body,button("Allow Stop notification","السماح بإشعار الإيقاف",false,this::notifications));
@@ -121,7 +151,7 @@ final class MockLocationUi {
         }
         start=button("Start simulation","بدء المحاكاة",true,()->{
             MockRoute r=plan();if(r==null || (moving&&!finished))return;
-            MockLocationService.begin(a,r,ui.ar);a.refreshFieldSimulation();render();
+            cancelLoad(); MockLocationService.begin(a,r,ui.ar);a.refreshFieldSimulation();render();
         });rowView(body,start);explain=label("",12,false);rowView(body,explain);update();
     }
     private interface Value { void accept(String s); }
@@ -162,6 +192,7 @@ final class MockLocationUi {
                 String n=fmt(t("%d s left","متبقٍ %d ثانية"),(left+999)/1000);
                 status.setText(s==null?t("Starting…","جارٍ البدء…"):r.moving()?fmt(t("Active · Segment %d of %d\n%.0f m of %.0f m · %.1f km/h","نشطة: المقطع %d من %d\n%.0f م من %.0f م. %.1f كم/ساعة"),s.segment(),r.segments(),s.metres(),r.metres,r.speedKmh)+"\n"+n:t("Active · Fixed point","نشطة: موقع ثابت")+"\n"+n);
             }
+            cancelLoad();
             if(preview!=null){ if(s!=null)preview.getController().setCenter(new GeoPoint(s.point().lat(),s.point().lon())); preview.invalidate(); }return;
         }
         boolean opt=MockLocationService.allowed(a),notif=MockLocationService.notifications(a);
@@ -181,10 +212,23 @@ final class MockLocationUi {
         if(moving)return points;MockRoute.Point p=fixed();return p==null?Collections.emptyList():Collections.singletonList(p);
     }
     private void insertMap(boolean editable){
-        preview=new MapView(a);preview.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);preview.setMultiTouchControls(true);
-        preview.setUseDataConnection(false); // Cached map only: never request tiles around the test location.
-        List<MockRoute.Point> p=drawn();GeoPoint centre=p.isEmpty()?a.map.getMapCenter() instanceof GeoPoint?(GeoPoint)a.map.getMapCenter():new GeoPoint(24.7,46.7):new GeoPoint(p.get(0).lat(),p.get(0).lon());
-        preview.getController().setZoom(p.isEmpty()?Math.max(5,Math.min(17,a.map.getZoomLevelDouble())):15.0); preview.getController().setCenter(centre);
+        boolean noMap="nomap".equals(pickerStyle), hybrid="hybrid".equals(pickerStyle);
+        OnlineTileSourceBase source=noMap || "street".equals(pickerStyle)?TileSourceFactory.MAPNIK:MainActivity.esri("EsriWorldImagery","World_Imagery",19);
+        preview=new MapView(a,a.approxProvider(source,false));preview.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);preview.setMultiTouchControls(true);
+        preview.setTilesScaleFactor(a.map.getTilesScaleFactor());preview.setMaxZoomLevel(a.map.getMaxZoomLevel());
+        preview.getZoomController().setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER);
+        preview.getMapOverlay().setEnabled(!noMap);preview.getMapOverlay().setLoadingBackgroundColor(ui.card);preview.getMapOverlay().setLoadingLineColor(ui.line);
+        preview.setBackgroundColor(ui.card);
+        List<OnlineTileSourceBase> sources=new ArrayList<>();if(!noMap)sources.add(source);
+        if(hybrid){OnlineTileSourceBase ls=MainActivity.esri("EsriLabels","Reference/World_Boundaries_and_Places",19);sources.add(ls);
+            labels=new TilesOverlay(a.approxProvider(ls,false),a);labels.setLoadingBackgroundColor(0);labels.setLoadingLineColor(0);preview.getOverlays().add(labels);}
+        preview.getController().setZoom(pickerZoom); preview.getController().setCenter(pickerCenter);
+        if(!noMap){
+            String layer="street".equals(pickerStyle)?t("Street","تخطيط"):hybrid?t("Hybrid","هجين"):t("Satellite","واقعي");
+            addLabel(t("Main map layer: ","طبقة الخريطة الرئيسية: ")+layer,12,false);
+            preview.getMapOverlay().getTileStates().getRunAfters().add(()->describeMap());
+            if(labels!=null)labels.getTileStates().getRunAfters().add(()->describeMap());
+        }
         preview.getOverlays().add(new Overlay(){
             private final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
             @Override public boolean onSingleTapConfirmed(MotionEvent e, MapView m){
@@ -217,6 +261,33 @@ final class MockLocationUi {
             }
         });
         body.addView(preview,ui.lp(-1,ui.dp(160),0,6,0,0));preview.onResume();
-        addLabel(t("Map uses cached tiles only.","تعرض الخريطة الخلفية المحفوظة فقط."),11,false);
+        mapStatus=label(noMap?t("No Map is selected on the main map.","خيار «بدون خريطة» محدد في الخريطة الرئيسية."):t("Checking saved map tiles…","جارٍ التحقق من أجزاء الخريطة المحفوظة…"),12,false);rowView(body,mapStatus);
+        if(!noMap){
+            addLabel("street".equals(pickerStyle)?t("© OpenStreetMap contributors","© مساهمو OpenStreetMap"):t("Imagery: Esri, Maxar, Earthstar Geographics","الصور: Esri وMaxar وEarthstar Geographics"),11,false);
+            if(editable){
+                loadMap=button("Load visible map for setup","تحميل الخريطة الظاهرة للإعداد",false,()->loadVisible(sources));rowView(body,loadMap);
+                addLabel(t("Loading requests tiles for this visible area from the map provider. No downloads during simulation.","يطلب التحميل أجزاء المنطقة الظاهرة من مزوّد الخريطة. لا يتم التحميل أثناء المحاكاة."),11,false);
+            }
+        }
     }
+    private void describeMap(){
+        if(preview==null || mapStatus==null || mapLoad!=null)return;
+        var ts=preview.getMapOverlay().getTileStates(); if(ts.getTotal()==0)return;
+        boolean none=ts.getNotFound()>=ts.getTotal();
+        boolean some=ts.getNotFound()>0 || (labels!=null && labels.getTileStates().getNotFound()>0);
+        String text=none?(loadFailed?t("No tiles loaded. Check your connection or zoom in.","لم تُحمَّل الخريطة. تحقّق من الاتصال أو قرّب العرض."):t("No saved map at this view.","لا توجد خريطة محفوظة في هذا العرض.")):some?t("Part of this map view is not saved.","جزء من هذا العرض غير محفوظ."):t("Showing saved tiles from the main map layer.","تُعرض الأجزاء المحفوظة من طبقة الخريطة الرئيسية.");
+        TextView target=mapStatus; if(!text.contentEquals(target.getText()))target.post(()->{if(mapStatus==target && mapLoad==null)target.setText(text);});
+    }
+    private void loadVisible(List<OnlineTileSourceBase> sources){
+        if(preview==null || !preview.isLaidOut() || loadMap==null || mapLoad!=null || MockLocationService.inFlight())return;
+        final MapView view=preview;loadFailed=false;
+        mapStatus.setText(t("Loading visible map tiles…","جارٍ تحميل الأجزاء الظاهرة من الخريطة…"));loadMap.setEnabled(false);
+        mapLoad=new MockMapLoad(handler,sources,view.getBoundingBox(),view.getZoomLevelDouble(),count->{
+            if(preview!=view || mapLoad==null || MockLocationService.inFlight())return;
+            mapLoad=null;loadFailed=count==0;loadMap.setEnabled(true);preview.getTileProvider().clearTileCache();
+            if(labels!=null) { /* Rebuild both offline layers to replace cached misses. */ render(); }
+            else {mapStatus.setText(count>0?t("Checking saved map tiles…","جارٍ التحقق من أجزاء الخريطة المحفوظة…"):t("No tiles loaded. Check your connection or zoom in.","لم تُحمَّل الخريطة. تحقّق من الاتصال أو قرّب العرض."));view.invalidate();}
+        });mapLoad.start();
+    }
+
 }

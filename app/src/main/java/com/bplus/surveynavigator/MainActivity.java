@@ -481,10 +481,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     /** "No points yet" card: only for a truly empty project (no points, shapes or text), never while a drawing tool is active or guiding. */
+    private boolean emptyCardDismissed;
     void updateEmptyCard() {
         if (emptyCard == null) return;
         boolean empty = store.points.isEmpty() && store.lines.isEmpty() && store.texts.isEmpty();
-        emptyCard.setVisibility(!guiding && empty && !(cad != null && cad.drawing()) && !(cad != null && cad.card != null && cad.card.getVisibility() == View.VISIBLE) ? View.VISIBLE : View.GONE);   // one panel at a time (Basem, Dec 10)
+        emptyCard.setVisibility(!emptyCardDismissed && !guiding && empty && !(cad != null && cad.drawing()) && !(cad != null && cad.card != null && cad.card.getVisibility() == View.VISIBLE) ? View.VISIBLE : View.GONE);   // one panel at a time (Basem, Dec 10)
     }
     boolean emptyCardShown() { return emptyCard != null && emptyCard.getVisibility() == View.VISIBLE; }
 
@@ -597,7 +598,12 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         f.addView(gz, gzp); mapGuideFabs = gz;
         // empty state
         LinearLayout ec = ui.vbox(); ec.setBackground(ui.round(ui.card, 16)); ec.setElevation(ui.dp(4)); ec.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14));
-        ec.addView(ui.label(ui.t("No points yet", "لا توجد نقاط بعد"), 16, ui.text, true));
+        LinearLayout emptyHeader=ui.hbox(); emptyHeader.setGravity(Gravity.CENTER_VERTICAL);
+        emptyHeader.addView(ui.label(ui.t("No points yet", "لا توجد نقاط بعد"), 16, ui.text, true),new LinearLayout.LayoutParams(0,-2,1f));
+        TextView emptyClose=ui.label("×",24,ui.text,true); emptyClose.setGravity(Gravity.CENTER); emptyClose.setTag("emptyPointCardClose");
+        emptyClose.setContentDescription(ui.t("Close point-entry card", "إغلاق بطاقة إدخال النقاط"));
+        emptyClose.setOnClickListener(v -> { emptyCardDismissed=true; updateEmptyCard(); });
+        emptyHeader.addView(emptyClose,new LinearLayout.LayoutParams(ui.dp(44),ui.dp(44))); ec.addView(emptyHeader);
         Button ib = ui.button(ui.t("Import CAD / points file", "استيراد ملف كاد / نقاط"), true); ib.setOnClickListener(v -> pickFile());
         Button mb = ui.button(ui.t("Add point manually", "إدخال نقطة يدويًا"), false); mb.setOnClickListener(v -> addManual());
         ec.addView(ib, ui.lp(-1, -2, 0, 8, 0, 0)); ec.addView(mb, ui.lp(-1, -2, 0, 6, 0, 0));
@@ -1120,7 +1126,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
         private static final String ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/";
-    private static OnlineTileSourceBase esri(String name, String path, int maxZ) {
+    static OnlineTileSourceBase esri(String name, String path, int maxZ) {
         return new OnlineTileSourceBase(name, 0, maxZ, 256, ".jpg", new String[]{ESRI + path + "/MapServer/tile/"}) {
             @Override public String getTileURLString(long idx) {
                 return getBaseUrl() + MapTileIndex.getZoom(idx) + "/" + MapTileIndex.getY(idx) + "/" + MapTileIndex.getX(idx);
@@ -1130,12 +1136,14 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     /** Tile chain with graceful over-zoom (device feedback Dec 9): past the source's deepest level the deepest
         real tiles are upscaled (approximated) instead of 404 gray, so the map zoom can stay at 21 everywhere. */
-    private MapTileProviderArray approxProvider(org.osmdroid.tileprovider.tilesource.ITileSource ts) {
+    MapTileProviderArray approxProvider(org.osmdroid.tileprovider.tilesource.ITileSource ts) { return approxProvider(ts,true); }
+    MapTileProviderArray approxProvider(org.osmdroid.tileprovider.tilesource.ITileSource ts,boolean online) {
         org.osmdroid.tileprovider.IRegisterReceiver rr = new org.osmdroid.tileprovider.util.SimpleRegisterReceiver(getApplicationContext());
         MapTileFilesystemProvider fs = new MapTileFilesystemProvider(rr, ts);
+        MapTileApproximater ap = new MapTileApproximater(); ap.addProvider(fs);
+        if(!online){MapTileProviderArray out=new MapTileProviderArray(ts,rr,new MapTileModuleProviderBase[]{fs,ap});out.setUseDataConnection(false);return out;}
         MapTileDownloader dl = new MapTileDownloader(ts, new TileWriter(), new NetworkAvailabliltyCheck(getApplicationContext()));
-        MapTileApproximater ap = new MapTileApproximater();
-        ap.addProvider(fs); ap.addProvider(dl);
+        ap.addProvider(dl);
         return new MapTileProviderArray(ts, rr, new MapTileModuleProviderBase[]{fs, dl, ap});
     }
 
@@ -1744,6 +1752,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private String crsShort(String key) { Crs c = Crs.fromKey(key); return c.geographic ? "WGS84" : c.label.split(" - ")[0].trim(); }
 
     private void afterProjectChange() {
+        emptyCardDismissed=false;
         if (cad != null) { cad.setMode(CadUi.SELECT); cad.clearSel(); cad.updateUndo(); }
         selected = -1; fitted = false; arrivedNotified = false; pointFilter = ""; if (filterBox != null) filterBox.setText("");
         updateChips(); refreshAll();
