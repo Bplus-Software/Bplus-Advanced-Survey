@@ -172,6 +172,8 @@ final class MockLocationUi {
         TextView l=label(title,12,false);rowView(parent,l);
         EditText e=new EditText(a);e.setId(View.generateViewId());l.setLabelFor(e.getId());e.setHint(title);
         e.setSingleLine(true);e.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);e.setTextSize(15);e.setTextColor(ui.text);e.setTextDirection(View.TEXT_DIRECTION_LTR);
+        e.setHintTextColor(ui.sub);e.setHighlightColor((ui.primary&0x00FFFFFF)|0x55000000);
+        e.setBackground(ui.round(ui.chip,10));e.setPadding(ui.dp(12),ui.dp(10),ui.dp(12),ui.dp(10));
         e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
         e.setText(initial);e.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int f){} public void onTextChanged(CharSequence s,int st,int before,int c){out.accept(s.toString());if(!writing)update();} public void afterTextChanged(Editable s){}});
         rowView(parent,e);return e;
@@ -204,6 +206,8 @@ final class MockLocationUi {
                 long left=shown==MockLocationService.State.ACTIVE?Math.max(0,r.stopMs-(SystemClock.elapsedRealtime()-MockLocationService.startedMs)):r.stopMs;
                 String n=fmt(t("%d s left","متبقٍ %d ثانية"),(left+999)/1000);
                 status.setText(s==null?t("Starting…","جارٍ البدء…"):r.moving()?fmt(t("Active · Segment %d of %d\n%.0f m of %.0f m · %.1f km/h","نشطة: المقطع %d من %d\n%.0f م من %.0f م. %.1f كم/ساعة"),s.segment(),r.segments(),s.metres(),r.metres,r.speedKmh)+"\n"+n:t("Active · Fixed point","نشطة: موقع ثابت")+"\n"+n);
+                if(shown==MockLocationService.State.ACTIVE && MockLocationService.lastSentMs>=0)
+                    status.append("\n"+fmt(t("Sent a test fix %.1f s ago","أُرسلت قراءة تجريبية منذ %.1f ث"),Math.max(0,SystemClock.elapsedRealtime()-MockLocationService.lastSentMs)/1000.0));
                 if(shown==MockLocationService.State.ACTIVE && r.moving() && MockLocationService.fusedActive){
                     long accepted=MockLocationService.fusedAcceptedMs;
                     status.append("\n"+(accepted<0?t("Waiting for Google to accept the first test fix","بانتظار قبول جوجل أول قراءة تجريبية"):

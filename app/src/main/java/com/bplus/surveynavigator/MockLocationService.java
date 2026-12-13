@@ -22,6 +22,8 @@ public class MockLocationService extends Service {
     static State state=State.OFF;
     static long generation, endedNs, startedMs;
     static long fusedAcceptedMs=-1;
+    static volatile long lastSentMs=-1;
+    private static final long STALL_LIMIT_MS=10_000;
     static boolean fusedActive;
     static MockRoute route;
     static MockRoute.Sample current;
@@ -144,7 +146,7 @@ public class MockLocationService extends Service {
     }
     private void activate(){
         if(!allowed(this)||!notifications(this)){end(State.FAILED);return;}
-        startedMs=SystemClock.elapsedRealtime();fusedAcceptedMs=-1;fusedActive=fused;state=State.ACTIVE;
+        startedMs=SystemClock.elapsedRealtime();fusedAcceptedMs=-1;lastSentMs=-1;nextTick=0;fusedActive=fused;state=State.ACTIVE;
         handler.postDelayed(cap,MockRoute.LIMIT_MS);notifyField();tick();
     }
     MockFused.Availability fusedAvailability(){return MockFused.availability(this);}
@@ -170,37 +172,40 @@ public class MockLocationService extends Service {
         for(StatusBarNotification x:n.getActiveNotifications())if(x.getId()==NOTIFICATION)return true;
         return false;
     }
+    private long nextTick;
     private void tick() {
         if(state!=State.ACTIVE)return;
-        long elapsed=SystemClock.elapsedRealtime()-startedMs;
+        long now=SystemClock.elapsedRealtime(),elapsed=now-startedMs;
         if(!allowed(this)||!notifications(this)||(elapsed>2000&&!stopVisible())) { end(State.FAILED); return; }
         if(elapsed>=route.stopMs && !route.completes(elapsed)) { end(State.TIMEOUT); return; }
         if(elapsed>MockRoute.LIMIT_MS) { end(State.TIMEOUT); return; }
+        // Bounded stall: never leave a session running while Google stays silent.
+        if(fused && now-(fusedAcceptedMs>=0?fusedAcceptedMs:startedMs)>STALL_LIMIT_MS) { end(State.FAILED); return; }
         try {
             MockRoute.Sample sample=route.at(elapsed);
             Location l=new Location(GPS);
             l.setLatitude(sample.point().lat()); l.setLongitude(sample.point().lon());
             l.setAccuracy(5); l.setTime(System.currentTimeMillis()); l.setElapsedRealtimeNanos(SystemClock.elapsedRealtimeNanos());
             l.setSpeed((float)(route.speedKmh/3.6)); if(route.moving())l.setBearing((float)sample.bearing());
-            writeFix(l);
-            if(!fused){accepted(sample,elapsed);return;}
-            // One fused write at a time. Both APIs mark the test fix; do not mask that flag.
-            pendingFused=true;handler.postDelayed(ipcTimeout,IPC_LIMIT_MS);
-            fusedWrite(new Location(l),ok->{
-                pendingFused=false;handler.removeCallbacks(ipcTimeout);
-                if(closing){resetOwned();return;}
-                if(ok){fusedAcceptedMs=SystemClock.elapsedRealtime();accepted(sample,elapsed);}else end(State.FAILED);
-            });
+            writeFix(l); lastSentMs=SystemClock.elapsedRealtime(); current=sample;
+            // One fused write at a time, fired on the clock rather than chaining off its
+            // callback: a stalled callback pauses fused writes but never the GPS write or
+            // the schedule. Both APIs mark the test fix; do not mask that flag.
+            if(fused&&!pendingFused){
+                pendingFused=true;
+                fusedWrite(new Location(l),ok->{
+                    pendingFused=false;
+                    if(closing){resetOwned();return;}
+                    if(ok)fusedAcceptedMs=SystemClock.elapsedRealtime();else end(State.FAILED);
+                });
+            }
+            if(elapsed>=route.stopMs){end(State.COMPLETED);return;}
+            // Absolute cadence: after any pause, sample at current elapsed time instead
+            // of queuing or replaying older locations.
+            long interval=fused&&route.moving()?500:1000;
+            nextTick=Math.max(nextTick+interval,elapsed+1);
+            handler.postDelayed(worker,Math.max(1,Math.min(nextTick-elapsed,route.stopMs-elapsed)));
         } catch(RuntimeException x){pendingFused=false;end(State.FAILED);}
-    }
-    private void accepted(MockRoute.Sample sample,long sentAt){
-        current=sample;
-        if(sentAt>=route.stopMs){end(State.COMPLETED);return;}
-        long elapsed=SystemClock.elapsedRealtime()-startedMs;
-        // Fast moving-route target while Google is responsive; if it stalls, re-sample
-        // at current elapsed time instead of queuing or replaying older locations.
-        long interval=fused&&route.moving()?500:1000;
-        handler.postDelayed(worker,Math.max(1,Math.min(interval+sentAt-elapsed,route.stopMs-elapsed)));
     }
     private boolean gpsCleared;
     private void end(State why) {

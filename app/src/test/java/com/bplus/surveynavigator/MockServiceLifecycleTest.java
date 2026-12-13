@@ -94,6 +94,20 @@ public class MockServiceLifecycleTest {
         assertEquals(1,service.removed);assertEquals(Collections.singletonList(true),service.modes);assertTrue(MockLocationService.blocks());
         service.outstanding.done(true);verifyStop(MockLocationService.State.STOPPED);assertEquals(Arrays.asList(true,false),service.modes);
     }
+    @Test public void heldGoogleWriteNeitherQueuesNorBlocksGps(){
+        service.google=true;service.holdFused=true;launch(MockRoute.fixed(p(0,0)));waitMs(3200);
+        assertEquals(1,service.fusedFixes.size());assertTrue(service.fixes.size()>=3);
+        assertEquals(MockLocationService.State.ACTIVE,MockLocationService.state);
+        service.outstanding.done(true);waitMs(1200);assertTrue(service.fusedFixes.size()>=2);
+        service.outstanding.done(true);
+        service.onStartCommand(new Intent().setAction(MockLocationService.STOP),0,2);verifyStop(MockLocationService.State.STOPPED);
+    }
+    @Test public void silentGoogleWritesEndWithinBound(){
+        service.google=true;service.holdFused=true;launch(MockRoute.fixed(p(0,0)));waitMs(12000);
+        assertEquals(MockLocationService.State.RESET_NEEDED,MockLocationService.state);assertEquals(1,service.removed);
+        assertEquals(1,service.fusedFixes.size());
+        int writes=service.fixes.size();waitMs(1500);assertEquals(writes,service.fixes.size());
+    }
     @Test public void failedGoogleWriteStopsBoth(){
         service.google=true;service.holdFused=true;launch(MockRoute.fixed(p(0,0)));
         service.outstanding.done(false);verifyStop(MockLocationService.State.FAILED);assertEquals(Arrays.asList(true,false),service.modes);
@@ -130,14 +144,13 @@ public class MockServiceLifecycleTest {
         waitMs(500);assertEquals(3,service.fixes.size());
         for(int i=1;i<3;i++)assertEquals(500_000_000L,service.fusedFixes.get(i).getElapsedRealtimeNanos()-service.fusedFixes.get(i-1).getElapsedRealtimeNanos());
     }
-    @Test public void googleBackpressureSkipsStaleSamplesAndAgeTracksAcknowledgement(){
+    @Test public void stalledGoogleWriteSkipsFusedWithoutPausingGps(){
         service.google=true;service.holdFused=true;
         MockRoute r=MockRoute.moving(Arrays.asList(p(0,0),p(0,1)),30);launch(r);
-        assertEquals(-1,MockLocationService.fusedAcceptedMs);waitMs(1700);assertEquals(1,service.fixes.size());
+        assertEquals(-1,MockLocationService.fusedAcceptedMs);waitMs(1700);
+        assertEquals(4,service.fixes.size());assertEquals(1,service.fusedFixes.size());
         service.outstanding.done(true);assertEquals(android.os.SystemClock.elapsedRealtime(),MockLocationService.fusedAcceptedMs);
-        waitMs(1);assertEquals(2,service.fixes.size());
-        Location now=service.fixes.get(1);assertEquals(1_701_000_000L,now.getElapsedRealtimeNanos()-service.fixes.get(0).getElapsedRealtimeNanos());
-        assertEquals(r.at(1701).point().lon(),now.getLongitude(),1e-12);
+        waitMs(600);assertTrue(service.fusedFixes.size()>=2);
         service.onStartCommand(new Intent().setAction(MockLocationService.STOP),0,2);
         assertFalse(MockLocationService.fusedActive);assertEquals(-1,MockLocationService.fusedAcceptedMs);
         service.outstanding.done(true);verifyStop(MockLocationService.State.STOPPED);
