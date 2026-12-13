@@ -23,7 +23,7 @@ import static org.robolectric.Shadows.shadowOf;
 @Config(sdk=33,qualifiers="w320dp-h800dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class MockLocationUiTest {
-    private static final String OUT=System.getProperty("survey.mock.renders","/tmp/survey-fused-renders");
+    private static final String OUT=System.getProperty("survey.mock.renders","/tmp/survey-cadence-renders");
     private org.robolectric.android.controller.ActivityController<MainActivity> c;
     private MainActivity a;
     private void prepare(boolean ar,boolean opt){
@@ -34,7 +34,7 @@ public class MockLocationUiTest {
         shadowOf(app.getSystemService(AppOpsManager.class)).setMode(AppOpsManager.OPSTR_MOCK_LOCATION,android.os.Process.myUid(),app.getPackageName(),opt?AppOpsManager.MODE_ALLOWED:AppOpsManager.MODE_IGNORED);
         c=Robolectric.buildActivity(MainActivity.class).setup();a=c.get();
     }
-    @After public void cleanup(){if(c!=null)c.pause().stop().destroy();MockLocationService.state=MockLocationService.State.OFF;MockLocationService.route=null;MockLocationService.current=null;MockLocationService.endedNs=0; MockLocationService.generation=0;}
+    @After public void cleanup(){if(c!=null)c.pause().stop().destroy();MockLocationService.state=MockLocationService.State.OFF;MockLocationService.route=null;MockLocationService.current=null;MockLocationService.endedNs=0; MockLocationService.generation=0; MockLocationService.fusedActive=false; MockLocationService.fusedAcceptedMs=-1;}
     private static void shot(View v,String name) throws Exception {
         File dir=new File(OUT); assertTrue(dir.exists()||dir.mkdirs());
         int w=960,max=2400;
@@ -65,6 +65,9 @@ public class MockLocationUiTest {
         String active=((TextView)field(ui,"status")).getText().toString();java.util.Locale loc=ar?new java.util.Locale("ar"):java.util.Locale.US;
         assertTrue(active,active.contains(String.format(loc,"%d",(MockLocationService.route.stopMs-100_000+999)/1000)));
         assertFalse(active,active.contains(String.format(loc,"%d",(MockLocationService.route.stopMs+999)/1000)));
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofSeconds(1));
+        MockLocationService.fusedActive=true;MockLocationService.fusedAcceptedMs=SystemClock.elapsedRealtime()-600;
+        call(ui,"update");assertTrue(((TextView)field(ui,"status")).getText().toString().contains(ar?"قبلها جوجل":"Google accepted"));
         shot(a.openSheet.getWindow().getDecorView(),lang+"-active");
     }
     private int dp(float size){return Math.round(size*a.getResources().getDisplayMetrics().density);}

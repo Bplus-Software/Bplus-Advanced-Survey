@@ -204,6 +204,12 @@ final class MockLocationUi {
                 long left=shown==MockLocationService.State.ACTIVE?Math.max(0,r.stopMs-(SystemClock.elapsedRealtime()-MockLocationService.startedMs)):r.stopMs;
                 String n=fmt(t("%d s left","متبقٍ %d ثانية"),(left+999)/1000);
                 status.setText(s==null?t("Starting…","جارٍ البدء…"):r.moving()?fmt(t("Active · Segment %d of %d\n%.0f m of %.0f m · %.1f km/h","نشطة: المقطع %d من %d\n%.0f م من %.0f م. %.1f كم/ساعة"),s.segment(),r.segments(),s.metres(),r.metres,r.speedKmh)+"\n"+n:t("Active · Fixed point","نشطة: موقع ثابت")+"\n"+n);
+                if(shown==MockLocationService.State.ACTIVE && r.moving() && MockLocationService.fusedActive){
+                    long accepted=MockLocationService.fusedAcceptedMs;
+                    status.append("\n"+(accepted<0?t("Waiting for Google to accept the first test fix","بانتظار قبول جوجل أول قراءة تجريبية"):
+                        fmt(t("Google accepted a test fix %.1f s ago","آخر قراءة تجريبية قبلها جوجل منذ %.1f ث"),
+                            Math.max(0,SystemClock.elapsedRealtime()-accepted)/1000.0)));
+                }
             }
             cancelLoad();
             if(preview!=null){ if(s!=null)preview.getController().setCenter(new GeoPoint(s.point().lat(),s.point().lon())); preview.invalidate(); }return;
