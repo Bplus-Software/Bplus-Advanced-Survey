@@ -810,7 +810,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     /** Follow recenters only in plain map view: never while guiding, on another tab, or mid-drawing. */
     boolean followWantsRecenter() { return following() && !guiding && tab == 0 && !mapTouched && !(cad != null && cad.drawing()); }   // never while his finger is on the map (device bug Dec 9)
     static final int FOLLOW_RED = 0xFFD63031;   // glyph color while follow is on (approved mockup, Dec 9): no pulse, button keeps its normal card background in both themes
+    /** Follow keeps the screen on while it is actually tracking; pausing or turning it off restores the normal timeout. */
+    void applyKeepScreenOn() {
+        if (following()) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
     void updateFollowButton() {
+        applyKeepScreenOn();
         if (locFab == null) return;
         boolean on = following();
         locFab.setBackground(ui.round(ui.card, 23f));
