@@ -5,6 +5,8 @@ import android.app.Dialog;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -25,10 +27,10 @@ final class EarthworkUi {
     final MainActivity a;
     final Ui u;
     final String crs;
-    static final int FILE=0,CODE=1,RANGE=2;
+    static final int FILE=0,CODE=1,RANGE=2,LEVEL=3;
     static final class Choice {
         int mode=RANGE;
-        String code="", from="", to="", fileName="";
+        String code="", from="", to="", fileName="", level="";
         EarthworkInputs.Selection file;
     }
     final Choice[] source={new Choice(),new Choice()};
@@ -42,6 +44,8 @@ final class EarthworkUi {
     private String cell="1";
     private FileReview file;
     private Earthwork.Result result;
+    private EarthworkPdf.Report report;
+    private Thread pdfJob;
     private static final class FileReview {
         final String name,text;
         final int slot;
@@ -82,9 +86,10 @@ final class EarthworkUi {
         w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
     }
     void close(){cancelJob();if(dialog!=null)dialog.dismiss();}
-    private void cancelJob(){if(job!=null)job.interrupt();job=null;busy=false;slot=-1;}
+    private void cancelJob(){if(job!=null)job.interrupt();if(pdfJob!=null)pdfJob.interrupt();pdfJob=null;job=null;busy=false;slot=-1;}
     private void hideKeyboard(){if(dialog!=null && dialog.getCurrentFocus()!=null){View v=dialog.getCurrentFocus();InputMethodManager im=(InputMethodManager)a.getSystemService(android.content.Context.INPUT_METHOD_SERVICE);if(im!=null)im.hideSoftInputFromWindow(v.getWindowToken(),0);v.clearFocus();}}
     private void back(){
+        if(pdfJob!=null){pdfJob.interrupt();pdfJob=null;}
         if(busy){cancelJob();renderSetup();return;}
         if(screen==3){renderResult();return;}
         if(screen!=0){file=null;renderSetup();return;}
@@ -118,6 +123,10 @@ final class EarthworkUi {
     private EditText field(LinearLayout box,String title,String value,boolean decimal,java.util.function.Consumer<String> edit){
         TextView l=note(title);add(box,l,0);
         EditText x=new EditText(a);x.setInputType(decimal?android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL:android.text.InputType.TYPE_CLASS_NUMBER);
+        if(decimal&&"earth-level".equals(box.getTag())){
+            x.setKeyListener(android.text.method.DigitsKeyListener.getInstance("0123456789٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹+−-.٫"));
+            x.setRawInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+        }
         x.setTextSize(16);x.setTextColor(u.text);x.setHintTextColor(secondary());x.setSingleLine();x.setText(value);x.setMinimumHeight(d(43));x.setContentDescription(title);
         x.setBackground(u.round(u.dark?0xff242f39:0xfff1f5f9,8));x.setPaddingRelative(d(9),0,d(9),0);x.setTextDirection(View.TEXT_DIRECTION_LTR);x.setGravity((u.ar?Gravity.RIGHT:Gravity.LEFT)|Gravity.CENTER_VERTICAL);x.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
         x.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int count,int after){} public void onTextChanged(CharSequence s,int st,int before,int count){edit.accept(s.toString());}public void afterTextChanged(Editable e){}});
@@ -127,10 +136,14 @@ final class EarthworkUi {
     private void confirm(String title,String msg,Runnable yes){u.dlg(a).setTitle(title).setMessage(msg).setPositiveButton(t("Confirm","تأكيد"),(v,w)->yes.run()).setNegativeButton(t("Cancel","إلغاء"),null).show();}
     private void say(String msg){u.dlg(a).setMessage(msg).setPositiveButton(t("OK","حسنًا"),null).show();}
     void renderSetup(){
-        if(dialog==null)return;screen=0;result=null;
+        if(dialog==null)return;screen=0;result=null;report=null;
         page(t("Cut and fill volumes","كميات الحفر والردم"),t("Calculate volumes","احسب الكميات"),this::calculate);
-        add(content,note(t("Choose points for each surface. Only the overlap is calculated.","اختر نقاط كل سطح. الحساب في منطقة التداخل فقط.")),0);
+        add(content,note(t("Choose a source for each surface. The elevation reference must match.","اختر مصدر كل سطح. يجب أن يتطابق مرجع المناسيب.")),0);
         for(int i=0;i<source.length;i++)surface(i);
+        if(bothLevels()){
+            LinearLayout warning=card();add(warning,label(t("A point surface is required","يلزم سطح نقاط لحساب الحجم"),15,true),0);
+            add(warning,note(error("footprint")),4);add(content,warning,9);
+        }
         LinearLayout opts=card();row(opts,t("Calculation settings","إعدادات الحساب"),t("Grid ","شبكة ")+(spacing()>0?n(spacing(),Math.abs(Math.rint(spacing())-spacing())<1e-9?0:2):cell)+" "+t("m","م"),()->{hideKeyboard();advanced=!advanced;renderSetup();});
         if(advanced){
             field(opts,t("Grid spacing (m)","حجم خلية الشبكة (م)"),cell,true,s->{cell=s;updateCounts();});
@@ -140,7 +153,7 @@ final class EarthworkUi {
     }
     private void surface(int i){
         Choice s=source[i];LinearLayout c=card();add(c,label((i==0?t("1  Base surface","١  السطح الأساسي"):t("2  Comparison surface","٢  سطح المقارنة")),16,true),0);
-        LinearLayout tabs=u.hbox();String[] names={t("Point file","ملف نقاط"),t("Code","كود"),t("Point range","مدى نقاط")};
+        LinearLayout tabs=u.hbox();String[] names={t("Point file","ملف نقاط"),t("Code","كود"),t("Point range","مدى نقاط"),t("Fixed level","منسوب ثابت")};
         for(int j=0;j<names.length;j++){final int pick=j;TextView b=chip(names[j],s.mode==j,()->{hideKeyboard();s.mode=pick;reference=false;renderSetup();});LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.setMarginEnd(j==names.length-1?0:d(4));tabs.addView(b,lp);}
         add(c,tabs,7);
         if(s.mode==RANGE){LinearLayout fields=u.hbox();LinearLayout from=u.vbox(),to=u.vbox();LinearLayout.LayoutParams p1=new LinearLayout.LayoutParams(0,-2,1);p1.setMarginEnd(d(7));fields.addView(from,p1);fields.addView(to,new LinearLayout.LayoutParams(0,-2,1));
@@ -148,10 +161,16 @@ final class EarthworkUi {
             field(to,t("To number","إلى رقم"),s.to,false,v->{s.to=v;reference=false;updateCounts();}).setTag("earth-to-"+i);add(c,fields,8);
         }else if(s.mode==CODE){
             row(c,s.code.isEmpty()?t("Choose project code","اختر كودًا من المشروع"):s.code,t("Code from the project","كود من المشروع"),()->pickCode(i)).setTag("earth-code-"+i);
+        }else if(s.mode==LEVEL){
+            LinearLayout level=u.vbox();level.setTag("earth-level");
+            field(level,t("Fixed elevation (m)","المنسوب الثابت (متر)"),s.level,true,v->{s.level=v;reference=false;updateCounts();}).setTag("earth-level-"+i);
+            add(c,level,7);
         }else row(c,s.file==null?t("Choose point file","اختر ملف نقاط"):s.fileName,t("CSV or TXT","CSV أو TXT"),()->pickFile(i)).setTag("earth-file-"+i);
         counts[i]=note("");add(c,counts[i],5);add(content,c,9);
     }
+    private boolean bothLevels(){return source[0].mode==LEVEL&&source[1].mode==LEVEL;}
     private EarthworkInputs.Selection selection(Choice s){
+        if(s.mode==LEVEL)return s.level.trim().isEmpty()?null:EarthworkInputs.level(s.level);
         if(s.mode==FILE)return s.file;
         if(s.mode==CODE&&s.code.isEmpty())return null;
         if(s.mode==RANGE&&(s.from.trim().isEmpty()||s.to.trim().isEmpty()))return null;
@@ -159,7 +178,8 @@ final class EarthworkUi {
     }
     private boolean status(int i){
         TextView count=counts[i];if(count==null)return false;count.setTextColor(secondary());
-        try{EarthworkInputs.Selection s=selection(source[i]);if(s==null){count.setText(t("No points selected","لم تُحدد نقاط بعد"));return false;}
+        try{EarthworkInputs.Selection s=selection(source[i]);if(s==null){count.setText(source[i].mode==LEVEL?error("level"):t("No points selected","لم تُحدد نقاط بعد"));return false;}
+            if(s.level!=null){count.setText(t("The point surface defines the calculation area.","يُحسب الحجم داخل تغطية سطح النقاط فقط."));return true;}
             if(s.crsConflict){count.setText(error("crs"));return false;}
             count.setText(summary(s));if(s.points.size()>=3)count.setTextColor(good());return s.points.size()>=3;
         }catch(Earthwork.Problem e){count.setText(error(e.code));return false;}
@@ -171,7 +191,7 @@ final class EarthworkUi {
         return text;
     }
     private double spacing(){StringBuilder s=new StringBuilder();for(char c:cell.toCharArray()){int v=Character.digit(c,10);if(v>=0)s.append(v);else s.append(c=='٫'||c==','?'.':c);}try{return Double.parseDouble(s.toString());}catch(NumberFormatException e){return -1;}}
-    private void updateCounts(){if(screen!=0||action==null)return;boolean ready=status(0)&status(1);double c=spacing();action.setEnabled(!busy && ready && c>=.01 && c<=1000);action.setAlpha(action.isEnabled()?1f:.47f);}
+    private void updateCounts(){if(screen!=0||action==null)return;boolean ready=status(0)&status(1);double c=spacing();action.setEnabled(!busy && !bothLevels() && ready && c>=.01 && c<=1000);action.setAlpha(action.isEnabled()?1f:.47f);}
     private void pickCode(int i){
         TreeSet<String> opts=new TreeSet<>();for(Store.SPoint p:a.store.points)if(p.code!=null&&!p.code.trim().isEmpty())opts.add(p.code);
         if(opts.isEmpty()){say(t("No project points have a code.","لا توجد نقاط بكود في المشروع."));return;}
@@ -259,13 +279,22 @@ final class EarthworkUi {
         if(busy)return;hideKeyboard();
         try{
             if(!projectCrsUsable())throw new Earthwork.Problem("projectcrs");
+            if(bothLevels())throw new Earthwork.Problem("footprint");
             EarthworkInputs.Selection ex=selection(source[0]),cmp=selection(source[1]);
-            if(ex==null||cmp==null||ex.points.size()<3||cmp.points.size()<3)throw new Earthwork.Problem("points");
+            if(ex==null||cmp==null||!ex.usable()||!cmp.usable())throw new Earthwork.Problem("points");
             if(ex.crsConflict||cmp.crsConflict)throw new Earthwork.Problem("crs");
             EarthworkInputs.sameReference(ex,cmp);
-            if(!reference){confirm(t("Check elevation references","راجع مرجع المناسيب"),t("The two surfaces must share an elevation reference. Continue only if that is true.","لازم السطحين يكونوا بنفس مرجع المنسوب. كمّل فقط لو ده صحيح."),()->{reference=true;calculate();});return;}
+            if(!reference){confirm(t("Check elevation references","راجع مرجع المناسيب"),t("The two surfaces must share an elevation reference. Continue only if that is true.","يجب أن يتطابق مرجع المناسيب للسطحين. أكّد فقط إذا كان المرجع واحدًا."),()->{reference=true;calculate();});return;}
             double grid=spacing();if(grid<.01||grid>1000)throw new Earthwork.Problem("cell");
-            run(t("Calculating cut and fill…","جارٍ حساب الحفر والردم…"),()->Earthwork.compute(ex.points,cmp.points,grid),r->{result=r;details=false;renderResult();},"data");
+            final String project=a.store.projectName(), base=sourceLabel(source[0],ex), comparison=sourceLabel(source[1],cmp);
+            TreeSet<String> refs=new TreeSet<>(ex.refs);refs.addAll(cmp.refs);
+            String ref=refs.isEmpty()?t("Same reference confirmed; name not recorded","أكّد المستخدم تطابق المرجع؛ الاسم غير مسجّل"):refs.first();
+            boolean oneLevel=ex.level!=null||cmp.level!=null;
+            run(t("Calculating cut and fill…","جارٍ حساب الحفر والردم…"),()->Earthwork.compute(ex.points,ex.level,cmp.points,cmp.level,grid),r->{
+                result=r;details=false;
+                report=new EarthworkPdf.Report(u.ar,project,base,comparison,projectLabel(),ref,oneLevel,r,gridDigits(r.cell));
+                renderResult();
+            },"data");
         }catch(Earthwork.Problem e){say(error(e.code));}
     }
     interface Work<T>{T get() throws Exception;}
@@ -275,17 +304,50 @@ final class EarthworkUi {
             catch(Exception e){Thread th=Thread.currentThread();String code=e instanceof Earthwork.Problem?((Earthwork.Problem)e).code:fallback;
                 a.runOnUiThread(()->{if(job!=th||dialog==null)return;job=null;busy=false;renderSetup();say(error(code));});}},"survey-earthwork");job.start();
     }
+    private String sourceLabel(Choice s,EarthworkInputs.Selection v){
+        if(s.mode==LEVEL)return t("Fixed elevation: ","منسوب ثابت: ")+"\u2068"+s.level.trim()+"\u2069 "+t("m","متر");
+        if(s.mode==FILE)return t("Point file: ","ملف نقاط: ")+s.fileName;
+        if(s.mode==CODE)return t("Project code: ","كود من المشروع: ")+s.code;
+        return t("Point range: ","مدى النقاط: ")+s.from+t(" to "," إلى ")+s.to;
+    }
+    private void exportReport(Button button){
+        if(pdfJob!=null||report==null)return;
+        EarthworkPdf.Report snapshot=report;Dialog target=dialog;
+        Bitmap preview=Bitmap.createBitmap(900,300,Bitmap.Config.ARGB_8888);
+        EarthworkMesh printMesh=new EarthworkMesh(a,u,result,false,false);
+        printMesh.layout(0,0,900,300);printMesh.draw(new Canvas(preview));
+        button.setEnabled(false);
+        pdfJob=new Thread(()->{
+            byte[] data=null;
+            try{data=EarthworkPdf.build(snapshot,preview);}catch(IOException|RuntimeException ignored){}finally{preview.recycle();}
+            byte[] ready=data;Thread worker=Thread.currentThread();
+            a.runOnUiThread(()->{
+                if(pdfJob!=worker)return;
+                pdfJob=null;if(dialog!=target||screen!=2||report!=snapshot)return;
+                button.setEnabled(true);
+                if(ready==null){say(error("pdf"));return;}
+                try{a.saveBytes(ready,"application/pdf", "cut-fill-report.pdf");}catch(android.content.ActivityNotFoundException e){say(error("pdf"));}
+            });
+        },"survey-earthwork-pdf");pdfJob.start();
+    }
     private void renderResult(){
         if(result==null||dialog==null)return;screen=2;Earthwork.Result r=result;
-        page(t("Cut and fill result","نتيجة الحفر والردم"),t("Back to surfaces","رجوع للسطحين"),this::back);
+        page(t("Cut and fill result","نتيجة الحفر والردم"),t("Back to surfaces","العودة إلى السطحين"),this::back);
         LinearLayout totals=card(),pair=u.hbox();pair.setBaselineAligned(false);
         total(pair,t("Cut","الحفر"),r.cut,cut());total(pair,t("Fill","الردم"),r.fill,fill());add(totals,pair,0);add(totals,u.divider(),6);
         double net=r.cut-r.fill;String netLabel=Math.abs(net)<.05?t("Net: balanced","الصافي: متوازن"):net>=0?t("Net: surplus cut","الصافي: فائض حفر"):t("Net: fill needed","الصافي: ردم مطلوب");
         LinearLayout netRow=u.hbox();netRow.addView(label(netLabel,14,false),new LinearLayout.LayoutParams(0,-2,1));TextView v=label(num(Math.abs(net),1,t("m³","م³")),15,true);netRow.addView(v,new LinearLayout.LayoutParams(-2,-2));add(totals,netRow,6);add(content,totals,0);
+        if(report!=null&&report.oneLevel){
+            LinearLayout refs=card();add(refs,label(t("Surface sources","مصدر السطحين"),14,true),0);
+            add(refs,note(t("Base: ","الأساسي: ")+report.base),2);
+            add(refs,note(t("Comparison: ","المقارنة: ")+report.comparison),2);add(content,refs,9);
+        }
+        Button pdf=u.button(t("Save PDF report","حفظ تقرير PDF"),false);pdf.setMinHeight(d(46));
+        pdf.setOnClickListener(ignored->exportReport(pdf));add(content,pdf,8);
         LinearLayout map=card(),h=u.hbox();h.addView(label(t("3D elevation difference","فرق المناسيب ثلاثي الأبعاد"),16,true),new LinearLayout.LayoutParams(0,-2,1));h.addView(iconButton("earth-expand",t("Expand preview","تكبير المعاينة"),this::expand));add(map,h,0);
         EarthworkMesh m=new EarthworkMesh(a,u,r,false);m.setTag("earth-mesh");m.setOnClickListener(w->expand());map.addView(m,new LinearLayout.LayoutParams(-1,d(166)));
         legend(map);add(map,note(t("Height shows the difference, exaggerated for clarity.","ارتفاع الشكل يوضح الفرق، ومكبّر للتوضيح.")),3);add(content,map,9);
-        LinearLayout info=card();row(info,t("Calculated area: ","مساحة الحساب: ")+num(r.area(),1,t("m²","م²")),t("Overlap only · Estimated volumes · Grid ","التداخل فقط · أحجام تقديرية · شبكة ")+num(r.cell,gridDigits(r.cell),t("m","م")),()->{details=!details;renderResult();});
+        LinearLayout info=card();row(info,t("Calculated area: ","مساحة الحساب: ")+num(r.area(),1,t("m²","م²")),(report!=null&&report.oneLevel?t("Point coverage only · Estimated volumes · Grid ","تغطية سطح النقاط فقط · أحجام تقديرية · شبكة "):t("Overlap only · Estimated volumes · Grid ","التداخل فقط · أحجام تقديرية · شبكة "))+num(r.cell,gridDigits(r.cell),t("m","م")),()->{details=!details;renderResult();});
         if(r.cell>spacing()+1e-9)add(info,note(t("The grid was enlarged to limit the calculation size.","تم تكبير خلية الشبكة للحد من حجم الحساب.")),3);
         if(details){
             String m2=t("m²","م²"),metre=t("m","م");
@@ -302,6 +364,9 @@ final class EarthworkUi {
     private void expand(){screen=3;page(t("3D elevation difference","فرق المناسيب ثلاثي الأبعاد"),t("Back to result","رجوع للنتيجة"),this::back);LinearLayout c=card();
         c.addView(new EarthworkMesh(a,u,result,true),new LinearLayout.LayoutParams(-1,d(330)));legend(c);add(c,note(t("Drag to rotate. Height is exaggerated for clarity.","اسحب للتدوير. الارتفاع مكبّر للتوضيح.")),7);add(content,c,0);}
     private String error(String code){switch(code){
+        case "level":return t("Enter a valid fixed elevation in metres.","أدخل منسوبًا ثابتًا صالحًا بالمتر.");
+        case "footprint":return t("Two fixed elevations do not define an area. Select points for one surface.","منسوبان ثابتان لا يحددان مساحة للحساب. اختر نقاطًا لأحد السطحين.");
+        case "pdf":return t("Could not create the PDF report.","تعذر إنشاء تقرير PDF.");
         case "range":return t("Enter a valid start and end point number.","أدخل بداية ونهاية صحيحتين لمدى أرقام النقاط.");
         case "projectcrs":return t("Use a project with a projected coordinate system in metres, not latitude/longitude.","استخدم مشروعًا بنظام إحداثيات مسقط بالمتر، وليس خطوط طول وعرض.");
         case "crs":return t("Use points in the same coordinate system as the project.","استخدم نقاطًا بنفس نظام إحداثيات المشروع.");

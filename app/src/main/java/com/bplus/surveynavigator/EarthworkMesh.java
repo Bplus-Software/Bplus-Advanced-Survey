@@ -23,7 +23,10 @@ final class EarthworkMesh extends View {
     private final float zMax;
     private float angle=.57f,pitch=.55f,lastX,lastY,downX,downY;
     EarthworkMesh(Context c,Ui ui,Earthwork.Result result,boolean rotate){
-        super(c);r=result;this.rotate=rotate;dark=ui.dark;
+        this(c,ui,result,rotate,ui.dark);
+    }
+    EarthworkMesh(Context c,Ui ui,Earthwork.Result result,boolean rotate,boolean dark){
+        super(c);r=result;this.rotate=rotate;this.dark=dark;
         float max=0;for(float z:r.diff)if(Float.isFinite(z))max=Math.max(max,Math.abs(z));zMax=max;
         // Compress uniform full blocks; recursively split around the boundary and sign changes.
         // The outline and sign never borrow data from empty or oppositely signed cells.
