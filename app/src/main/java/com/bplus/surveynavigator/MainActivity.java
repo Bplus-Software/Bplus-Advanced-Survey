@@ -73,6 +73,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private LocationManager lm; private SensorManager sm;
     private MockLocationUi mockUi;
     private EarthworkUi earthwork;
+    private GradeUi gradeUi;
     private TextView fieldMapBanner;
     private long fieldMockGeneration=-1, fieldMinFixNs;
     private boolean foreignMock;
@@ -3113,6 +3114,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         c.addView(ui.divider());
         c.addView(toolRow("earth-volumes", ui.t("Cut and fill volumes", "كميات الحفر والردم"), ui.t("Compare two surfaces from points", "مقارنة سطحين من نقاط الرفع"), false, v -> { earthwork=new EarthworkUi(this);earthwork.open(); }));
         c.addView(ui.divider());
+        c.addView(toolRow("grade", ui.t("Grade calculator", "حساب الميول"), ui.t("Station elevations along a constant grade", "مناسيب المحطات على ميل ثابت"), false, v -> { gradeUi = new GradeUi(this); gradeUi.open(); }));
+        c.addView(ui.divider());
         c.addView(toolRow("magnet", ui.t("Snap settings", "إعدادات الالتقاط"), ui.t("Choose which targets the snap catches", "اختر ما يلتقطه المغناطيس"), true, v -> { if (cad != null) cad.snapSheet(); }));
         c.addView(ui.divider());
         c.addView(toolRow("print", ui.t("Layouts and PDF print", "المخططات والطباعة PDF"), ui.t("Layouts of the imported drawing, print the map to PDF", "مخططات الرسم المستورد، وطباعة الخريطة PDF"), true, v -> layoutsSheet()));
@@ -3569,7 +3572,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     @Override protected void onResume() { super.onResume(); map.onResume(); MockLocationService.fieldListener=fieldMonitor; refreshFieldSimulation(); startLocation(); }
-    @Override protected void onDestroy() { if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; if(mockUi!=null)mockUi.close(); if(earthwork!=null)earthwork.close(); stopPlaceSearch(); super.onDestroy(); }
+    @Override protected void onDestroy() { if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; if(mockUi!=null)mockUi.close(); if(earthwork!=null)earthwork.close(); if(gradeUi!=null)gradeUi.close(); stopPlaceSearch(); super.onDestroy(); }
     @Override protected void onPause() { super.onPause(); if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; map.onPause(); try { lm.removeUpdates(this); } catch (Exception ignored) { } sm.unregisterListener(this); }
 
     private static boolean isMockFix(Location l){ return Build.VERSION.SDK_INT>=31 ? l.isMock() : l.isFromMockProvider(); }

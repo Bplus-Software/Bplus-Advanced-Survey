@@ -77,7 +77,7 @@ public class EarthworkExportFlowTest {
             View baseCard=(View)root.findViewWithTag("earth-from-0").getParent().getParent().getParent();click(clickable(baseCard,fixed));set(root,"earth-level-0","10");
             assertFalse(find(root,calc).isEnabled());assertNotNull(find(root,ar?"يلزم سطح نقاط لحساب الحجم":"A point surface is required"));shot(root,lang,"both-fixed-blocked");
             d.onBackPressed();idle();Method about=MainActivity.class.getDeclaredMethod("aboutDialog");about.setAccessible(true);about.invoke(a);idle();
-            View aboutRoot=ShadowDialog.getLatestDialog().getWindow().getDecorView();assertNotNull(find(aboutRoot,"B+ Advanced Survey  1.0.56"));shot(aboutRoot,lang,"about");
+            View aboutRoot=ShadowDialog.getLatestDialog().getWindow().getDecorView();assertNotNull(find(aboutRoot,"B+ Advanced Survey  "+BuildConfig.VERSION_NAME));shot(aboutRoot,lang,"about");
         }
     }
 }

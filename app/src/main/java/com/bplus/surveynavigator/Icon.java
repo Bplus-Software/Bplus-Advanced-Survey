@@ -20,6 +20,7 @@ public final class Icon extends View {
         P.put("draw", "M12 19 L19 12 L22 15 L15 22 L12 19 Z M18 13 L16.5 5.5 L2 2 L5.5 16.5 L13 18 L18 13 Z M2 2 L9.586 9.586 " + c(11, 11, 2));   // pen nib: the Draw tool shows a pen, not a wrench (approved mockup drawsheet28, Dec 10)
         P.put("tools", "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z");
         P.put("swap", "M7 7H19 M16 4 L19 7 L16 10 M17 17H5 M8 14 L5 17 L8 20");
+        P.put("grade", "M4 19 H20 M4 19 L20 6 M20 6 V19 M7 16 L9 18 M11 13 L13 15 M15 10 L17 12");
         P.put("trav", "M4 18 L9 8 L14 15 L20 4 "+c(4,18,1.6)+c(9,8,1.6)+c(14,15,1.6)+c(20,4,1.6));
         P.put("layers", "M12 3 L2 8 L12 13 L22 8 Z M2 13 L12 18 L22 13");
         P.put("loc", c(12, 12, 3) + c(12, 12, 8) + "M12 1V4 M12 20V23 M1 12H4 M20 12H23");
