@@ -132,8 +132,8 @@ public final class PointsImport {
                 .replace('أ','ا').replace('إ','ا').replace('آ','ا').replace('ى','ي').replace('ة','ه');
         h = HEADER_SEPARATORS.matcher(h).replaceAll("");
         switch (h) {
-            case "name": case "point": case "id": case "pt": case "no": case "pointid": case "pointno":
-            case "pointnumber": case "pointname": case "رقم": case "الرقم": case "اسمالنقطه": case "رقمالنقطه": case "اسم": case "الاسم": return NAME;
+            case "name": case "point": case "id": case "p": case "pt": case "no": case "number": case "pointid": case "pointno":
+            case "ptid": case "ptno": case "ptnumber": case "ptname": case "pointnum": case "pointnumber": case "pointname": case "رقم": case "الرقم": case "اسمالنقطه": case "رقمالنقطه": case "اسم": case "الاسم": return NAME;
             case "e": case "east": case "easting": case "x": case "شرقي": case "الشرقي": case "شرقيات": case "الشرقيات": return EAST;
             case "n": case "north": case "northing": case "y": case "شمالي": case "الشمالي": case "شماليات": case "الشماليات": return NORTH;
             case "z": case "h": case "height": case "elev": case "elevation": case "منسوب": case "المنسوب": case "ارتفاع": case "الارتفاع": return HEIGHT;
