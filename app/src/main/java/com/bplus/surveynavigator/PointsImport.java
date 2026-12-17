@@ -3,6 +3,8 @@ package com.bplus.surveynavigator;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
 
 /** Delimited text (txt, csv) to points with a user-chosen column mapping. Pure Java. */
 public final class PointsImport {
@@ -16,14 +18,21 @@ public final class PointsImport {
     public int cols;
 
     public static String detectDelimiter(String text) {
-        int c = 0, s = 0, t = 0;
-        int lines = 0;
-        for (String l : text.split("\\r?\\n")) {
-            if (l.trim().isEmpty() || l.startsWith("#")) continue;
-            if (l.indexOf(',') >= 0) c++;
-            if (l.indexOf(';') >= 0) s++;
-            if (l.indexOf('\t') >= 0) t++;
-            if (++lines >= 20) break;
+        int c = 0, s = 0, t = 0, sampled = 0;
+        for (String raw : text.split("\\r?\\n")) {
+            String line = stripBom(raw);
+            if (line.trim().isEmpty() || line.trim().startsWith("#")) continue;
+            boolean quoted = false;
+            for (int i = 0; i < line.length(); i++) {
+                char ch = line.charAt(i);
+                if (ch == '"') quoted = !quoted; // Escaped double quotes toggle twice.
+                else if (!quoted) {
+                    if (ch == ',') c++;
+                    else if (ch == ';') s++;
+                    else if (ch == '\t') t++;
+                }
+            }
+            if (++sampled >= 20) break;
         }
         if (c >= s && c >= t && c > 0) return ",";
         if (s >= t && s > 0) return ";";
@@ -34,18 +43,52 @@ public final class PointsImport {
     public static PointsImport parse(String text, String delimiter) {
         PointsImport p = new PointsImport();
         p.delimiter = delimiter;
-        if (text.length() > 0 && text.charAt(0) == '\uFEFF') text = text.substring(1);
-        for (String raw : text.split("\\r?\\n")) {
+        for (String raw : stripBom(text).split("\\r?\\n")) {
             String line = raw.trim();
             if (line.isEmpty() || line.startsWith("#")) continue;
-            String[] c = " ".equals(delimiter) ? line.split("\\s+") : line.split(java.util.regex.Pattern.quote(delimiter), -1);
-            for (int i = 0; i < c.length; i++) c[i] = c[i].trim().replace("\"", "");
+            String[] c = " ".equals(delimiter) ? line.split("\\s+") : delimitedRow(raw, delimiter);
+            for (int i = 0; i < c.length; i++) c[i] = " ".equals(delimiter) ? c[i].trim().replace("\"", "") : c[i].trim();
             p.rows.add(c);
             p.cols = Math.max(p.cols, c.length);
         }
         p.header = !p.rows.isEmpty() && looksLikeHeader(p.rows.get(0));
         p.roles = guessRoles(p);
         return p;
+    }
+
+    private static String stripBom(String s) { return s.startsWith("\uFEFF") ? s.substring(1) : s; }
+
+    /** Keep empty columns, quoted separators and escaped quotes. A stray/unclosed quote stays literal. */
+    private static String[] delimitedRow(String row, String delim) {
+        if (row.indexOf('"') < 0 || delim.length() != 1) return row.split(Pattern.quote(delim), -1);
+        char d = delim.charAt(0);
+        List<String> cells = new ArrayList<>();
+        int start = 0;
+        while (start <= row.length()) {
+            int first = start;
+            while (first < row.length() && row.charAt(first) != d && Character.isWhitespace(row.charAt(first))) first++;
+            if (first < row.length() && row.charAt(first) == '"') {
+                StringBuilder field = new StringBuilder();
+                int end = first + 1;
+                for (; end < row.length(); end++) {
+                    char x = row.charAt(end);
+                    if (x != '"') { field.append(x); continue; }
+                    if (end + 1 < row.length() && row.charAt(end+1) == '"') { field.append('"'); end++; continue; }
+                    break;
+                }
+                if (end < row.length()) {
+                    int next = end + 1;
+                    while (next < row.length() && row.charAt(next) != d && Character.isWhitespace(row.charAt(next))) next++;
+                    if (next == row.length() || row.charAt(next) == d) {
+                        cells.add(field.toString()); start = next + 1; continue;
+                    }
+                }
+            }
+            int end = row.indexOf(d, start);
+            if (end < 0) end = row.length();
+            cells.add(row.substring(start, end)); start = end + 1;
+        }
+        return cells.toArray(new String[0]);
     }
 
     static boolean looksLikeHeader(String[] r) {
@@ -65,12 +108,7 @@ public final class PointsImport {
             String[] h = p.rows.get(0);
             int[] g = new int[p.cols];
             for (int i = 0; i < h.length && i < p.cols; i++) {
-                String s = h[i].toLowerCase(java.util.Locale.ROOT);
-                if (s.equals("name") || s.equals("point") || s.equals("id") || s.equals("pt") || s.equals("no")) g[i] = NAME;
-                else if (s.equals("e") || s.equals("east") || s.equals("easting") || s.equals("x")) g[i] = EAST;
-                else if (s.equals("n") || s.equals("north") || s.equals("northing") || s.equals("y")) g[i] = NORTH;
-                else if (s.equals("z") || s.equals("h") || s.equals("height") || s.equals("elev") || s.equals("elevation")) g[i] = HEIGHT;
-                else if (s.equals("code") || s.equals("codes") || s.equals("desc") || s.equals("description") || s.equals("d")) g[i] = CODE;
+                g[i] = headerRole(h[i]);
             }
             int known = 0; for (int v : g) if (v != IGNORE) known++;
             if (known >= 2) r = g;
@@ -85,6 +123,24 @@ public final class PointsImport {
             }
         }
         return r;
+    }
+
+    private static final Pattern HEADER_MARKS = Pattern.compile("[\\p{M}\\p{Cf}\u0640]");
+    private static final Pattern HEADER_SEPARATORS = Pattern.compile("[\\s\\p{Z}_\\-./#():]+");
+    private static int headerRole(String raw) {
+        String h = HEADER_MARKS.matcher(raw.toLowerCase(Locale.ROOT)).replaceAll("")
+                .replace('أ','ا').replace('إ','ا').replace('آ','ا').replace('ى','ي').replace('ة','ه');
+        h = HEADER_SEPARATORS.matcher(h).replaceAll("");
+        switch (h) {
+            case "name": case "point": case "id": case "pt": case "no": case "pointid": case "pointno":
+            case "pointnumber": case "pointname": case "رقم": case "الرقم": case "اسمالنقطه": case "رقمالنقطه": case "اسم": case "الاسم": return NAME;
+            case "e": case "east": case "easting": case "x": case "شرقي": case "الشرقي": case "شرقيات": case "الشرقيات": return EAST;
+            case "n": case "north": case "northing": case "y": case "شمالي": case "الشمالي": case "شماليات": case "الشماليات": return NORTH;
+            case "z": case "h": case "height": case "elev": case "elevation": case "منسوب": case "المنسوب": case "ارتفاع": case "الارتفاع": return HEIGHT;
+            case "code": case "codes": case "desc": case "description": case "d": case "pointcode":
+            case "كود": case "الكود": case "كودالنقطه": case "رمز": case "الرمز": case "وصف": case "الوصف": return CODE;
+            default: return IGNORE;
+        }
     }
 
     public static final class Result { public final List<Importer.Pt> points = new ArrayList<>(); public int skipped; }

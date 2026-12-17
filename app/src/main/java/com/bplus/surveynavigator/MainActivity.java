@@ -2711,23 +2711,29 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             PointsImport p = pi[0];
             PointsImport.Result res = p.build(feet[0] ? PointsImport.FOOT : 1);
             body.addView(ui.label(res.points.size() + ui.t(" points found", " نقطة تم العثور عليها") + (res.skipped > 0 ? " \u00B7 " + res.skipped + (res.skipped == 1 ? ui.t(" row skipped", " صف متخطى") : ui.t(" rows skipped", " صفوف متخطاة")) : ""), 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 8));
+            int codeCount = 0; for (Importer.Pt pt : res.points) if (pt.code != null && !pt.code.isEmpty()) codeCount++;
+            if (codeCount > 0) body.addView(ui.label(ui.t("Points with code: ", "نقاط لها كود: ") + codeCount, 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 4));
             // preview: first 3 rows, columns titled by role (tap a title to change it)
             String[] rn = {ui.t("Ignore", "تجاهل"), ui.t("Name", "الاسم"), "E", "N", ui.t("Height", "الارتفاع"), ui.t("Code", "كود")};
             TableLayout tl = new TableLayout(this); tl.setPadding(0, 0, 0, ui.dp(8)); tl.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
             TableRow hr = new TableRow(this);
             for (int c = 0; c < p.cols; c++) {
                 final int ci = c;
-                TextView h = ui.label(rn[p.roles[c]] + " \u25BE", 12, ui.primary, true); h.setPadding(ui.dp(4), ui.dp(4), ui.dp(14), ui.dp(4));
+                TextView h = ui.label(rn[p.roles[c]] + " \u25BE", 12, ui.primary, true); h.setPadding(ui.dp(4), ui.dp(4), ui.dp(5), ui.dp(4)); h.setSingleLine(true);
                 h.setOnClickListener(v -> ui.dlg(this).setItems(rn, (d2, w) -> { p.roles[ci] = w; draw[0].run(); }).show());
                 hr.addView(h);
             }
             tl.addView(hr);
             for (int r = p.header ? 1 : 0, shown = 0; r < p.rows.size() && shown < 3; r++, shown++) {
                 TableRow tr = new TableRow(this); String[] row = p.rows.get(r);
-                for (int c = 0; c < p.cols; c++) { TextView cell = ui.label(c < row.length ? row[c] : "", 13, ui.text, false); cell.setPadding(ui.dp(4), ui.dp(5), ui.dp(14), ui.dp(5)); cell.setTextDirection(View.TEXT_DIRECTION_LTR); tr.addView(cell); }
+                for (int c = 0; c < p.cols; c++) { TextView cell = ui.label(c < row.length ? row[c] : "", 13, ui.text, false); cell.setPadding(ui.dp(4), ui.dp(5), ui.dp(5), ui.dp(5)); cell.setSingleLine(true); cell.setTextDirection(View.TEXT_DIRECTION_LTR); tr.addView(cell); }
                 tl.addView(tr);
             }
-            HorizontalScrollView hs = new HorizontalScrollView(this); hs.addView(tl); body.addView(hs);
+            HorizontalScrollView hs = new HorizontalScrollView(this); hs.setHorizontalScrollBarEnabled(true); hs.setScrollbarFadingEnabled(false); hs.addView(tl); body.addView(hs);
+            TextView hint = ui.label(ui.t("Swipe the table to see all columns.", "اسحب الجدول لرؤية كل الأعمدة."), 11, ui.sub, false);
+            hint.setVisibility(View.GONE); body.addView(hint);
+            hs.addOnLayoutChangeListener((v, l, top, r, bottom, ol, ot, or, ob) ->
+                    hint.setVisibility(tl.getMeasuredWidth() > r - l ? View.VISIBLE : View.GONE));
             body.addView(valueRow(ui.t("Coordinate system", "نظام الإحداثيات"), Crs.fromKey(crsKey[0]).label, v -> crsSheet(ui.t("Coordinate system of this file", "نظام إحداثيات الملف"), crsKey[0], c -> { crsKey[0] = c.key; draw[0].run(); })));
             body.addView(valueRow(ui.t("Units", "الوحدة"), feet[0] ? ui.t("Feet (converted to metres)", "قدم (يتحول إلى متر)") : ui.t("Metres", "متر"), v -> unitsChooser(feet, draw[0])));
             TextView at = ui.label((adv[0] ? "\u25B4 " : "\u25BE ") + ui.t("Advanced: columns, separator, header", "متقدم: الأعمدة، الفاصل، العناوين"), 13, ui.primary, false); at.setPadding(0, ui.dp(6), 0, ui.dp(10));
