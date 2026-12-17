@@ -313,6 +313,7 @@ final class EarthworkUi {
     private void exportReport(Button button){
         if(pdfJob!=null||report==null)return;
         EarthworkPdf.Report snapshot=report;Dialog target=dialog;
+        String filename=SurveyReportName.now(SurveyReportName.Format.CUT_FILL_PDF);
         Bitmap preview=Bitmap.createBitmap(900,300,Bitmap.Config.ARGB_8888);
         EarthworkMesh printMesh=new EarthworkMesh(a,u,result,false,false);
         printMesh.layout(0,0,900,300);printMesh.draw(new Canvas(preview));
@@ -326,7 +327,7 @@ final class EarthworkUi {
                 pdfJob=null;if(dialog!=target||screen!=2||report!=snapshot)return;
                 button.setEnabled(true);
                 if(ready==null){say(error("pdf"));return;}
-                try{a.saveBytes(ready,"application/pdf", "cut-fill-report.pdf");}catch(android.content.ActivityNotFoundException e){say(error("pdf"));}
+                try{a.saveBytes(ready,"application/pdf", filename);}catch(android.content.ActivityNotFoundException e){say(error("pdf"));}
             });
         },"survey-earthwork-pdf");pdfJob.start();
     }
