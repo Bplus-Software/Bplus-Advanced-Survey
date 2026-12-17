@@ -67,6 +67,22 @@ public class PointsImportTest {
         Importer.Pt pt=p.build(1).points.get(0);
         assertEquals("130",pt.name); assertEquals(535700,pt.e,0); assertEquals(2370500,pt.n,0); assertEquals("FG",pt.code);
     }
+    @Test public void englishPointNumberAndCodeHeadersPreserveLiteralCodes() {
+        String data = "\n102,535640.123,2370620.456,98.233,007\n104,535650.321,2370630.654,97.720,\"BM,2\"\n";
+        for (String name : new String[]{"Name", "Point", "Point Number", "Point No.", "Point #", "Point_Name", "Point ID", "Pt No.", "Number", "P"}) {
+            for (String code : new String[]{"Code", "Point Code"}) {
+                String file = name + ",E,N,Height," + code + data;
+                PointsImport p = PointsImport.parse(file, PointsImport.detectDelimiter(file));
+                assertTrue(file,p.header);
+                assertArrayEquals(file,new int[]{1,2,3,4,5},p.roles);
+                PointsImport.Result r=p.build(1);
+                assertEquals(2,r.points.size());assertEquals(0,r.skipped);
+                assertEquals("102",r.points.get(0).name);assertEquals("007",r.points.get(0).code);
+                assertEquals("104",r.points.get(1).name);assertEquals("BM,2",r.points.get(1).code);
+            }
+        }
+    }
+
     @Test public void quotedAndEmptyCellsDoNotShiftColumns() {
         String file = "رقم\tE\tN\tHeight\tكود\n101\t535620\t2370600\t98.2\t\"BM,2; east\"\n205\t535625\t2370610\t\t\"Wall \"\"A\"\"\"\n306\t535640\t2370642\t97.6\t";
         assertEquals("\t", PointsImport.detectDelimiter(file));

@@ -24,7 +24,7 @@ import static org.junit.Assert.*;
 public class PointFileMappingFlowTest {
     private static final String DATA="\n102,535640.123,2370620.456,98.233,007\n104,535650.321,2370630.654,97.720,\"BM,2\"\n110,535655.213,2370640.765,97.603,ردم\n";
     @Test public void arabicHeadingsPreviewImportAndReopen() throws Exception { flow(true); }
-    @Test public void mixedHeadingsAndEnglishPreview() throws Exception { flow(false); }
+    @Test public void englishHeadingsPreviewImportAndReopen() throws Exception { flow(false); }
     private static void idle(){ Shadows.shadowOf(Looper.getMainLooper()).idle(); }
     private static TextView find(View v, String text){
         if(v instanceof TextView && text.contentEquals(((TextView)v).getText())) return (TextView)v;
@@ -53,7 +53,7 @@ public class PointFileMappingFlowTest {
             MainActivity a=ctl.get(); a.store.points.clear();a.store.setCrs("UTM:38");
             Method picker=MainActivity.class.getDeclaredMethod("pickFile");picker.setAccessible(true);picker.invoke(a);
             ShadowActivity.IntentForResult req=Shadows.shadowOf(a).getNextStartedActivityForResult();assertEquals(Intent.ACTION_OPEN_DOCUMENT,req.intent.getAction());
-            byte[] csv=((ar?"رقم,شرقي,شمالي,منسوب,كود":"رقم,E,N,Height,كود")+DATA).getBytes(StandardCharsets.UTF_8);
+            byte[] csv=((ar?"رقم,شرقي,شمالي,منسوب,كود":"Point Number,E,N,Height,Code")+(ar?DATA:DATA.replace("ردم","FILL"))).getBytes(StandardCharsets.UTF_8);
             EarthworkFlowTest.Fixture provider=new EarthworkFlowTest.Fixture();
             android.content.pm.ProviderInfo info=new android.content.pm.ProviderInfo();info.authority="point-import-fixture";info.exported=true;provider.attachInfo(a,info);
             ShadowContentResolver.registerProviderInternal(info.authority,provider);
@@ -67,19 +67,19 @@ public class PointFileMappingFlowTest {
             assertNotNull(find(root,"102"));assertNotNull(find(root,"007"));assertNotNull(find(root,"BM,2"));
             shot(root,ar?"ar-01-preview":"en-01-preview");
             TextView accept=find(root,ar?"استيراد 3 نقطة":"Import 3 points");assertNotNull(accept);assertTrue(accept.performClick());idle();
-            verify(a.store);
-            assertTrue(a.store.save()); verify(new Store(a));
+            verify(a.store,ar);
+            assertTrue(a.store.save()); verify(new Store(a),ar);
             Method tab=MainActivity.class.getDeclaredMethod("showTab",int.class);tab.setAccessible(true);tab.invoke(a,1);idle();
             View points=a.findViewById(android.R.id.content);
             assertNotNull(findPrefix(points,"007"));assertNotNull(findPrefix(points,"BM,2"));
             shot(points,ar?"ar-02-imported":"en-02-imported");
         }
     }
-    private static void verify(Store s){
+    private static void verify(Store s, boolean ar){
         assertEquals(3,s.points.size());
         assertEquals("102",s.points.get(0).name);assertEquals("007",s.points.get(0).code);
         assertEquals(535640.123,s.points.get(0).e,0);assertEquals(2370620.456,s.points.get(0).n,0);assertEquals(98.233,s.points.get(0).z,0);
         assertEquals("104",s.points.get(1).name);assertEquals("BM,2",s.points.get(1).code);
-        assertEquals("110",s.points.get(2).name);assertEquals("ردم",s.points.get(2).code);
+        assertEquals("110",s.points.get(2).name);assertEquals(ar?"ردم":"FILL",s.points.get(2).code);
     }
 }
