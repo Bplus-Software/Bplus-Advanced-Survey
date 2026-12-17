@@ -50,7 +50,7 @@ public class GradeExportFlowTest {
         while (!target.isClickable() && target.getParent() instanceof View) target = (View)target.getParent();
         assertTrue(target.performClick()); idle();
     }
-    private static File file(String name) { File dir = new File("/tmp/earthwork/grade-proof"); dir.mkdirs(); return new File(dir,name); }
+    private static File file(String name) { File dir = new File("/tmp/earthwork/reports-058-proof"); dir.mkdirs(); return new File(dir,name); }
     private static void shot(View root, String name, int width) throws Exception {
         int height = 2110;
         for (int i = 0; i < 3; i++) {
@@ -62,11 +62,12 @@ public class GradeExportFlowTest {
         b.recycle();
     }
     private static EditText field(View root, int i) { return root.findViewWithTag("grade-field-" + i); }
-    private static ShadowActivity.IntentForResult picker(MainActivity a, String mime, String extension) throws Exception {
+    private static ShadowActivity.IntentForResult picker(MainActivity a, String mime, String extension, long clicked) throws Exception {
         for (int i = 0; i < 430; i++) {
             idle(); ShadowActivity.IntentForResult pending = Shadows.shadowOf(a).getNextStartedActivityForResult();
             if (pending != null && Intent.ACTION_CREATE_DOCUMENT.equals(pending.intent.getAction())) {
-                assertEquals(mime,pending.intent.getType()); assertEquals("bplus-stations."+extension,pending.intent.getStringExtra(Intent.EXTRA_TITLE));
+                assertEquals(mime,pending.intent.getType()); SurveyReportNameTest.assertActualTitle(pending.intent.getStringExtra(Intent.EXTRA_TITLE),
+                        "pdf".equals(extension) ? SurveyReportName.Format.STATIONS_PDF : SurveyReportName.Format.STATIONS_CSV, clicked, System.currentTimeMillis());
                 assertTrue(pending.intent.hasCategory(Intent.CATEGORY_OPENABLE)); return pending;
             }
             Thread.sleep(20);
@@ -105,22 +106,25 @@ public class GradeExportFlowTest {
             assertNotNull(find(root,GradePdf.identifier(ar?"−١٫٢٠٪":"−1.20%")));
             ListView rows = root.findViewWithTag("grade-station-list"); assertNotNull(rows); assertEquals(8,rows.getCount());
             assertNotNull(find(root,GradePdf.identifier(ar?"٠+١٠٥":"0+105")));
-            tap(root.findViewWithTag("grade-csv")); ShadowActivity.IntentForResult csv=picker(a,"text/csv","csv");
+            long clickTime=System.currentTimeMillis(); tap(root.findViewWithTag("grade-csv")); ShadowActivity.IntentForResult csv=picker(a,"text/csv","csv",clickTime);
             a.onActivityResult(csv.requestCode,Activity.RESULT_CANCELED,null); idle();
-            tap(root.findViewWithTag("grade-csv")); csv=picker(a,"text/csv","csv");
+            clickTime=System.currentTimeMillis(); tap(root.findViewWithTag("grade-csv")); csv=picker(a,"text/csv","csv",clickTime);
             byte[] csvBytes=complete(a,csv,lang+"-csv");
             assertEquals("\ufeff"+(ar?"المحطة,المنسوب (م)":"Station,Elevation (m)")+"\r\n0+000,100.000\r\n0+025,99.700\r\n0+050,99.400\r\n0+075,99.100\r\n0+100,98.800\r\n0+105,98.740\r\n",new String(csvBytes,StandardCharsets.UTF_8));
             Files.write(file(lang+"-app.csv").toPath(),csvBytes);
-            tap(root.findViewWithTag("grade-pdf")); assertFalse(root.findViewWithTag("grade-pdf").isEnabled());
-            byte[] pdf=complete(a,picker(a,"application/pdf","pdf"),lang+"-pdf");
+            clickTime=System.currentTimeMillis(); tap(root.findViewWithTag("grade-pdf")); assertFalse(root.findViewWithTag("grade-pdf").isEnabled());
+            byte[] pdf=complete(a,picker(a,"application/pdf","pdf",clickTime),lang+"-pdf");
             assertTrue(pdf.length>10000); String structure=new String(pdf,StandardCharsets.ISO_8859_1);
             assertTrue(structure.startsWith("%PDF-1.4")); assertTrue(structure.contains("/Count 1 >>"));
+            assertTrue(structure.contains("/Annots [6 0 R]")); assertTrue(structure.contains("/URI (https://"+SurveyReportFooter.SITE+")"));
             Files.write(file(lang+"-app.pdf").toPath(),pdf);
             tap(find(root,ar?"العودة إلى المدخلات":"Back to inputs")); for(int i=0;i<4;i++) assertEquals(vals[i],field(root,i).getText().toString());
             if(!ar) {
-                field(root,3).setText("2"); tap(find(root,calc)); tap(root.findViewWithTag("grade-pdf"));
-                byte[] longPdf=complete(a,picker(a,"application/pdf","pdf"),"multipage");
-                assertTrue(new String(longPdf,StandardCharsets.ISO_8859_1).contains("/Count 3 >>"));
+                field(root,3).setText("2"); tap(find(root,calc)); clickTime=System.currentTimeMillis(); tap(root.findViewWithTag("grade-pdf"));
+                byte[] longPdf=complete(a,picker(a,"application/pdf","pdf",clickTime),"multipage");
+                String longStructure=new String(longPdf,StandardCharsets.ISO_8859_1);
+                assertTrue(longStructure.contains("/Count 3 >>")); assertEquals(1,longStructure.split("/Annots",-1).length-1);
+                assertTrue(longStructure.contains("/Contents 11 0 R /Annots [12 0 R]"));
                 Files.write(file("en-53-intervals-app.pdf").toPath(),longPdf);
                 tap(find(root,"Back to inputs")); assertEquals("2",field(root,3).getText().toString());
             }

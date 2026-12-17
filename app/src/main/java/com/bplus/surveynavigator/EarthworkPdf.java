@@ -78,6 +78,7 @@ final class EarthworkPdf {
                 r.t("Cell-centre estimates within valid overlap only.","تقدير عند مراكز الخلايا في منطقة التداخل الصالح فقط."),M,738,CW,11,SUB,false,2);
         text(c,r,r.t("Heights are exaggerated in the preview; review coverage before relying on the quantities.","فروق المناسيب مكبّرة في المعاينة. راجع التغطية قبل الاعتماد على الكميات."),M,760,CW,10,SUB,false,2);
         rect(c,p,LINE,M,792,CW,1);text(c,r,r.t("Page 1 of 1","صفحة ١ من ١"),M,800,CW,10,SUB,false,1);
+        SurveyReportFooter.draw(c,W,M);
     }
     static byte[] build(Report r,Bitmap mesh)throws IOException{
         Bitmap page=Bitmap.createBitmap(W*SCALE,H*SCALE,Bitmap.Config.ARGB_8888);
@@ -100,15 +101,16 @@ final class EarthworkPdf {
     private static byte[] wrap(byte[] pixels,int width,int height)throws IOException{
         ByteArrayOutputStream b=new ByteArrayOutputStream(pixels.length+1024);
         ascii(b,"%PDF-1.4\n");b.write(new byte[]{'%',(byte)0xe2,(byte)0xe3,(byte)0xcf,(byte)0xd3,'\n'});
-        int[] offset=new int[6];
+        int[] offset=new int[7];
         offset[1]=b.size();ascii(b,"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
         offset[2]=b.size();ascii(b,"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
-        offset[3]=b.size();ascii(b,"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+W+" "+H+"] /Resources << /XObject << /PageImage 4 0 R >> >> /Contents 5 0 R >>\nendobj\n");
+        offset[3]=b.size();ascii(b,"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+W+" "+H+"] /Resources << /XObject << /PageImage 4 0 R >> >> /Contents 5 0 R /Annots [6 0 R] >>\nendobj\n");
         offset[4]=b.size();ascii(b,"4 0 obj\n<< /Type /XObject /Subtype /Image /Width "+width+" /Height "+height+" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length "+pixels.length+" >>\nstream\n");b.write(pixels);ascii(b,"\nendstream\nendobj\n");
         String command="q "+W+" 0 0 "+H+" 0 0 cm /PageImage Do Q\n";
         offset[5]=b.size();ascii(b,"5 0 obj\n<< /Length "+command.length()+" >>\nstream\n"+command+"endstream\nendobj\n");
-        int start=b.size();ascii(b,"xref\n0 6\n0000000000 65535 f \n");
+        offset[6]=b.size();ascii(b,"6 0 obj\n"+SurveyReportFooter.annotation(W,H,M));
+        int start=b.size();ascii(b,"xref\n0 "+offset.length+"\n0000000000 65535 f \n");
         for(int i=1;i<offset.length;i++)ascii(b,String.format(Locale.ROOT,"%010d 00000 n \n",offset[i]));
-        ascii(b,"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n"+start+"\n%%EOF\n");return b.toByteArray();
+        ascii(b,"trailer\n<< /Size "+offset.length+" /Root 1 0 R >>\nstartxref\n"+start+"\n%%EOF\n");return b.toByteArray();
     }
 }

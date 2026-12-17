@@ -203,7 +203,7 @@ final class GradeUi {
         root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout foot = footer(root), actions = u.hbox();
         pdf = button(t("Save PDF", "حفظ PDF"), true, this::exportPdf); pdf.setTag("grade-pdf");
-        csv = button(t("Save CSV", "حفظ CSV"), false, () -> save(g.csv(u.ar), "text/csv", "bplus-stations.csv")); csv.setTag("grade-csv");
+        csv = button(t("Save CSV", "حفظ CSV"), false, () -> save(g.csv(u.ar), "text/csv", SurveyReportName.now(SurveyReportName.Format.STATIONS_CSV))); csv.setTag("grade-csv");
         LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, -2, 1); right.setMarginEnd(d(8));
         actions.addView(pdf, right); actions.addView(csv, new LinearLayout.LayoutParams(0, -2, 1)); add(foot, actions, 0);
         status = text("", 13, sub(), false); status.setVisibility(View.GONE); add(foot, status, 3);
@@ -230,6 +230,7 @@ final class GradeUi {
     private void exportPdf() {
         if (result == null || writer != null) return;
         GradeStations g = result;
+        String filename = SurveyReportName.now(SurveyReportName.Format.STATIONS_PDF);
         Dialog target = dialog;
         message(t("Preparing PDF…", "جارٍ تجهيز PDF…")); pdf.setEnabled(false); csv.setEnabled(false);
         writer = new Thread(() -> {
@@ -243,7 +244,7 @@ final class GradeUi {
                 if (dialog != target || result != g) return;
                 pdf.setEnabled(true); csv.setEnabled(true);
                 if (report == null) message(t("Could not prepare the PDF. Try again.", "تعذّر تجهيز PDF. حاول مرة أخرى."));
-                else { message(""); save(report, "application/pdf", "bplus-stations.pdf"); }
+                else { message(""); save(report, "application/pdf", filename); }
             });
         }, "survey-grade-pdf");
         writer.start();

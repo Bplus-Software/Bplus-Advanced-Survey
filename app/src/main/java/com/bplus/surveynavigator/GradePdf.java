@@ -111,13 +111,15 @@ final class GradePdf {
         text(t("Calculated elevations on a constant grade, not surveyed points.", "مناسيب محسوبة على ميل ثابت، وليست نقاطًا مرفوعة."), M, 770, WIDTH, 10, SUB, false, true);
         text(t("Page ", "صفحة ") + identifier(GradeStations.local(Integer.toString(index + 1), ar))
                 + t(" of ", " من ") + identifier(GradeStations.local(Integer.toString(count), ar)), M, 787, WIDTH, 10, SUB, false, false);
+        if (index == count - 1) SurveyReportFooter.draw(canvas, W, M);
     }
 
     static int pageCount(int rows) { return 1 + Math.max(0, rows - FIRST_ROWS + MORE_ROWS - 1) / MORE_ROWS; }
 
     static byte[] build(GradeStations grade, boolean ar) throws IOException {
         int count = pageCount(grade.size);
-        int[] offsets = new int[3 + 3 * count];
+        int linkId = 3 + 3 * count;
+        int[] offsets = new int[linkId + 1];
         ByteArrayOutputStream out = new ByteArrayOutputStream(200_000);
         ascii(out, "%PDF-1.4\n"); out.write(new byte[]{'%',(byte)0xe2,(byte)0xe3,(byte)0xcf,(byte)0xd3,'\n'});
         object(out, offsets, 1, "<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
@@ -133,13 +135,15 @@ final class GradePdf {
                 report.page(i, count);
                 byte[] pixels = compress(bitmap);
                 int p = 3 + 3 * i;
-                object(out, offsets, p, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + W + " " + H + "] /Resources << /XObject << /PageImage " + (p + 1) + " 0 R >> >> /Contents " + (p + 2) + " 0 R >>\nendobj\n");
+                String annots = i == count - 1 ? " /Annots [" + linkId + " 0 R]" : "";
+                object(out, offsets, p, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + W + " " + H + "] /Resources << /XObject << /PageImage " + (p + 1) + " 0 R >> >> /Contents " + (p + 2) + " 0 R" + annots + " >>\nendobj\n");
                 object(out, offsets, p + 1, "<< /Type /XObject /Subtype /Image /Width " + bitmap.getWidth() + " /Height " + bitmap.getHeight() + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length " + pixels.length + " >>\nstream\n");
                 out.write(pixels); ascii(out, "\nendstream\nendobj\n");
                 String command = "q " + W + " 0 0 " + H + " 0 0 cm /PageImage Do Q\n";
                 object(out, offsets, p + 2, "<< /Length " + command.length() + " >>\nstream\n" + command + "endstream\nendobj\n");
             }
         } finally { bitmap.recycle(); }
+        object(out, offsets, linkId, SurveyReportFooter.annotation(W,H,M));
         int xref = out.size();
         ascii(out, "xref\n0 " + offsets.length + "\n0000000000 65535 f \n");
         for (int i = 1; i < offsets.length; i++) ascii(out, String.format(Locale.ROOT, "%010d 00000 n \n", offsets[i]));
