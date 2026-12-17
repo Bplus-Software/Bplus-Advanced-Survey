@@ -48,14 +48,14 @@ public final class PointsImport {
         return p;
     }
 
-    private static boolean looksLikeHeader(String[] r) {
+    static boolean looksLikeHeader(String[] r) {
         int num = 0;
         for (String s : r) if (isNum(s)) num++;
         return num == 0 && r.length >= 2;
     }
 
     /** Default mapping: name, east, north, height (same order the app has always read). Header words decide when clear. */
-    private static int[] guessRoles(PointsImport p) {
+    static int[] guessRoles(PointsImport p) {
         int[] r = new int[p.cols];
         int idx = 0;
         if (p.cols >= 3) { r[0] = NAME; idx = 1; }

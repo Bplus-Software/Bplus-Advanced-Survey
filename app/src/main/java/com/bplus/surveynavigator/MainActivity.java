@@ -72,6 +72,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     int selected = -1; private Location loc; private float heading = 0; private boolean hasHeading = false;
     private LocationManager lm; private SensorManager sm;
     private MockLocationUi mockUi;
+    private EarthworkUi earthwork;
     private TextView fieldMapBanner;
     private long fieldMockGeneration=-1, fieldMinFixNs;
     private boolean foreignMock;
@@ -2497,6 +2498,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if(req==EarthworkUi.REQUEST_FILE){if(earthwork!=null)earthwork.onFile(res==RESULT_OK && data!=null ? data.getData() : null);return;}
         if (req == REQ_SAVE && res == RESULT_OK && data != null && data.getData() != null && pendingExport != null) { finishSave(data.getData()); return; }
         if (req == REQ_CONV_FILE && res == RESULT_OK && data != null && data.getData() != null) { if (activeConvert != null) activeConvert.onFile(data.getData()); return; }
         if (req == REQ_GEOID_FILE && res == RESULT_OK && data != null && data.getData() != null) { importGeoid(data.getData()); return; }
@@ -3103,6 +3105,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         c.addView(ui.divider());
         c.addView(toolRow("swap", ui.t("Coordinate conversion", "تحويل الاحداثيات"), ui.t("Convert points between two systems", "تحويل النقاط بين نظامين"), true, v -> new ConvertUi(this).open()));
         c.addView(ui.divider());
+        c.addView(toolRow("earth-volumes", ui.t("Cut and fill volumes", "كميات الحفر والردم"), ui.t("Compare two surfaces from points", "مقارنة سطحين من نقاط الرفع"), false, v -> { earthwork=new EarthworkUi(this);earthwork.open(); }));
+        c.addView(ui.divider());
         c.addView(toolRow("magnet", ui.t("Snap settings", "إعدادات الالتقاط"), ui.t("Choose which targets the snap catches", "اختر ما يلتقطه المغناطيس"), true, v -> { if (cad != null) cad.snapSheet(); }));
         c.addView(ui.divider());
         c.addView(toolRow("print", ui.t("Layouts and PDF print", "المخططات والطباعة PDF"), ui.t("Layouts of the imported drawing, print the map to PDF", "مخططات الرسم المستورد، وطباعة الخريطة PDF"), true, v -> layoutsSheet()));
@@ -3189,7 +3193,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         LinearLayout r = ui.hbox(); r.setGravity(Gravity.CENTER_VERTICAL); r.setPadding(0, ui.dp(13), 0, ui.dp(13));
         r.addView(icon(ic, 24, ui.primary));
         LinearLayout t = ui.vbox(); t.setPaddingRelative(ui.dp(14), 0, ui.dp(8), 0);
-        LinearLayout h = ui.hbox(); h.setGravity(Gravity.CENTER_VERTICAL); h.addView(ui.label(titleText, 15, ui.text, true));
+        LinearLayout h = ui.hbox(); h.setGravity(Gravity.CENTER_VERTICAL); h.addView(ui.label(titleText, 15, ui.text, true), new LinearLayout.LayoutParams(0, -2, 1));
         if (isNew) { TextView b = ui.label(ui.t("New", "جديد"), 10, Color.WHITE, true); b.setBackground(ui.round(ui.primary, 8)); b.setPadding(ui.dp(7), ui.dp(2), ui.dp(7), ui.dp(2)); h.addView(b, ui.lp(-2, -2, 8, 0, 8, 0)); }
         t.addView(h); t.addView(ui.label(sub, 12, ui.sub, false));
         r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f)); r.addView(chevron()); r.setOnClickListener(l); return r;
@@ -3559,7 +3563,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     @Override protected void onResume() { super.onResume(); map.onResume(); MockLocationService.fieldListener=fieldMonitor; refreshFieldSimulation(); startLocation(); }
-    @Override protected void onDestroy() { if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; if(mockUi!=null)mockUi.close(); stopPlaceSearch(); super.onDestroy(); }
+    @Override protected void onDestroy() { if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; if(mockUi!=null)mockUi.close(); if(earthwork!=null)earthwork.close(); stopPlaceSearch(); super.onDestroy(); }
     @Override protected void onPause() { super.onPause(); if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; map.onPause(); try { lm.removeUpdates(this); } catch (Exception ignored) { } sm.unregisterListener(this); }
 
     private static boolean isMockFix(Location l){ return Build.VERSION.SDK_INT>=31 ? l.isMock() : l.isFromMockProvider(); }
