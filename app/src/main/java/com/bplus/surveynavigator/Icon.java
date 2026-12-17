@@ -67,6 +67,10 @@ public final class Icon extends View {
         P.put("edit", "M4 20 H8 L19 9 L15 5 L4 16 Z M13 7 L17 11");
         P.put("copy", "M9 9 H20 V20 H9 Z M5 15 V4 H16");
         P.put("sims", "M4 4 H12 V12 H4 Z M9 9 H17 V17 H9 Z M14 14 H22 V22 H14 Z");   // select similar: cascading identical shapes (approved Dec 10)
+        P.put("earth-volumes", "M2 14 L8 8 L12 11 L16 4 L22 14 M2 18 H22 M4 21 H20");
+        P.put("earth-back", "M11 5 L4 12 L11 19 M4 12 H20");
+        P.put("earth-forward", "M7 5 L14 12 L7 19 M3 12 H19");
+        P.put("earth-expand", "M9 4 H4 V9 M15 4 H20 V9 M4 15 V20 H9 M15 20 H20 V15");
         P.put("profile", "M3 19 H21 M4 19 L8 8 L13 14 L17 6 L20 6");   // cross-section: baseline with the elevation profile over it (approved Dec 10)
         P.put("v2pts", "M4 19 L10 7 L16 13 L21 4 " + c(4, 19, 1.4) + c(10, 7, 1.4) + c(16, 13, 1.4) + c(21, 4, 1.4));   // polyline with a dot at every vertex (approved Dec 10)
         P.put("offset", "M4 20 V10 A6 6 0 0 1 10 4 H20 M10 20 V14 A2 2 0 0 1 12 12 H20");
