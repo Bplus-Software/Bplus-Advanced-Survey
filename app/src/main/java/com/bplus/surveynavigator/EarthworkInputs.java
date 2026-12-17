@@ -25,6 +25,19 @@ final class EarthworkInputs {
         final ArrayList<Earthwork.Point> points=new ArrayList<>();
         final Set<String> refs=new HashSet<>();
         int total,skipped,missing;boolean crsConflict;
+        Double level;
+        boolean usable(){return level!=null||points.size()>=3;}
+    }
+    static Selection level(String raw){
+        StringBuilder text=new StringBuilder();
+        for(char c:raw.trim().toCharArray()){
+            int d=Character.digit(c,10);
+            if(d>=0)text.append(d);else text.append(c=='٫'?'.':c=='−'?'-':c);
+        }
+        if(!text.toString().matches("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)"))throw new Earthwork.Problem("level");
+        double z=Double.parseDouble(text.toString());
+        if(!Double.isFinite(z)||Math.abs(z)>Float.MAX_VALUE)throw new Earthwork.Problem("level");
+        Selection s=new Selection();s.level=z==0?0:z;return s;
     }
     static Selection project(List<Store.SPoint> pts,Match filter,String crs){
         Selection s=new Selection();

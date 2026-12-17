@@ -21,6 +21,24 @@ public class EarthworkTest {
         assertEquals(864,c.cut,1e-7);assertEquals(384,c.fill,1e-7);assertEquals(480,c.cut-c.fill,1e-7);assertEquals(1200,c.area(),0);
         assertEquals(c.cut,d.fill,1e-9);assertEquals(c.fill,d.cut,1e-9);for(int i=0;i<c.diff.length;i++)assertEquals(-c.diff[i],d.diff[i],1e-6);
     }
+    @Test public void fixedElevationUsesTinCoverageAndSignedHeights(){
+        List<Earthwork.Point> sloped=box(524180,2373650,40,30,(x,y)->8.4+(x-524180)*.1);
+        Earthwork.Result a=Earthwork.compute(sloped,null,List.of(),10d,1), b=Earthwork.compute(List.of(),10d,sloped,null,1);
+        assertEquals(864,a.cut,1e-7);assertEquals(384,a.fill,1e-7);assertEquals(1200,a.area(),0);
+        assertEquals(a.cut,b.fill,1e-9);assertEquals(a.fill,b.cut,1e-9);
+        List<Earthwork.Point> tri=List.of(new Earthwork.Point(0,0,-2),new Earthwork.Point(10,0,-2),new Earthwork.Point(0,10,-2));
+        Earthwork.Result eq=Earthwork.compute(tri,null,List.of(),-2d,1);
+        assertEquals(55,eq.area(),0);assertEquals(0,eq.cut,0);assertEquals(0,eq.fill,0);assertTrue(Float.isNaN(eq.diff[99]));
+        assertEquals(110,Earthwork.compute(tri,null,List.of(),0d,1).fill,1e-7);
+        failCode("footprint",()->Earthwork.compute(List.of(),10d,List.of(),10d,1));
+        failCode("footprint",()->Earthwork.compute(List.of(),10d,List.of(),11d,1));
+        failCode("level",()->Earthwork.compute(sloped,null,List.of(),Double.NaN,1));
+        assertEquals(0,EarthworkInputs.level("٠").level,0);
+        assertEquals(-12.5,EarthworkInputs.level("−١٢٫٥").level,0);
+        assertEquals(.5,EarthworkInputs.level(".5").level,0);
+        for(String bad:new String[]{"","-","NaN","∞","3.1.2","1٬200","1,200"}) failCode("level",()->EarthworkInputs.level(bad));
+    }
+
     @Test public void zeroMissingBadPointsAndCoverage(){
         List<Earthwork.Point> a=box(0,0,10,10,(x,y)->0);a.add(new Earthwork.Point(12,20,Double.NaN));
         assertEquals(100,Earthwork.compute(a,a,1).used);assertEquals(0,Earthwork.compute(a,a,1).cut,0);assertEquals(0,Earthwork.compute(a,a,1).fill,0);

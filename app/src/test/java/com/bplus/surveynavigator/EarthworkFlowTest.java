@@ -78,7 +78,7 @@ public class EarthworkFlowTest {
             assertNotNull(root.findViewWithTag("earth-mesh"));
             assertNotNull(find(root,ar?"\u2068٨٦٤٫٠\u2069\u00a0م³":"\u2068864.0\u2069\u00a0m³"));
             assertNotNull(find(root,ar?"\u2068٣٨٤٫٠\u2069\u00a0م³":"\u2068384.0\u2069\u00a0m³"));shot(root,"04-result");
-            tap(root,ar?"رجوع للسطحين":"Back to surfaces");assertNotNull(find(root,"base_points.csv"));assertNotNull(find(root,"DES"));dlg.onBackPressed();
+            tap(root,ar?"العودة إلى السطحين":"Back to surfaces");assertNotNull(find(root,"base_points.csv"));assertNotNull(find(root,"DES"));dlg.onBackPressed();
             assertEquals(before,a.store.csv());assertArrayEquals(original,Files.readAllBytes(saved.toPath()));assertFalse(a.store.dirty);
             Store savedAgain=new Store(a);assertEquals(before,savedAgain.csv());
         }

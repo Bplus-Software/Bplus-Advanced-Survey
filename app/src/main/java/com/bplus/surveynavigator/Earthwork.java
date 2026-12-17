@@ -132,12 +132,20 @@ final class Earthwork {
         }
     }
     static Result compute(List<Point> base,List<Point> comp,double cell){
+        return compute(base,null,comp,null,cell);
+    }
+    /** A typed level uses only the other TIN's footprint; two levels alone have no area. */
+    static Result compute(List<Point> base,Double baseLevel,List<Point> comp,Double compLevel,double cell){
         if(!(cell>0)||!Double.isFinite(cell))throw new Problem("cell");
+        if(baseLevel!=null&&compLevel!=null)throw new Problem("footprint");
+        if((baseLevel!=null&&!Double.isFinite(baseLevel))||(compLevel!=null&&!Double.isFinite(compLevel)))throw new Problem("level");
         double ox=Double.POSITIVE_INFINITY,oy=Double.POSITIVE_INFINITY;
-        for(List<Point> set:Arrays.asList(base,comp))for(Point p:set)if(Double.isFinite(p.x)&&Double.isFinite(p.y)&&Double.isFinite(p.z)){ox=Math.min(ox,p.x);oy=Math.min(oy,p.y);}
-        Tin a=new Tin(prep(base,ox,oy)), b=new Tin(prep(comp,ox,oy));
-        double x=Math.max(a.minX,b.minX), y=Math.max(a.minY,b.minY);
-        double w=Math.min(a.maxX,b.maxX)-x,h=Math.min(a.maxY,b.maxY)-y;
+        for(List<Point> set:Arrays.asList(baseLevel==null?base:Collections.<Point>emptyList(),compLevel==null?comp:Collections.<Point>emptyList()))
+            for(Point p:set)if(Double.isFinite(p.x)&&Double.isFinite(p.y)&&Double.isFinite(p.z)){ox=Math.min(ox,p.x);oy=Math.min(oy,p.y);}
+        Tin a=baseLevel==null?new Tin(prep(base,ox,oy)):null, b=compLevel==null?new Tin(prep(comp,ox,oy)):null;
+        Tin f=a==null?b:a;
+        double x=a!=null&&b!=null?Math.max(a.minX,b.minX):f.minX, y=a!=null&&b!=null?Math.max(a.minY,b.minY):f.minY;
+        double w=(a!=null&&b!=null?Math.min(a.maxX,b.maxX):f.maxX)-x,h=(a!=null&&b!=null?Math.min(a.maxY,b.maxY):f.maxY)-y;
         if(!(w>0 && h>0))throw new Problem("overlap");
         while(Math.max(1,Math.ceil(w/cell))*Math.max(1,Math.ceil(h/cell))>MAX_CELLS){
             cell*=1.5;if(!Double.isFinite(cell)||cell*cell==Double.POSITIVE_INFINITY)throw new Problem("cell");
@@ -149,7 +157,7 @@ final class Earthwork {
             checkCancel();double sy=y+(j+.5)*cell;
             for(int i=0;i<nx;i++){
                 double sx=x+(i+.5)*cell;
-                double p=a.height(sx,sy),q=b.height(sx,sy);
+                double p=a==null?baseLevel:a.height(sx,sy),q=b==null?compLevel:b.height(sx,sy);
                 if(!Double.isFinite(p)||!Double.isFinite(q))continue;
                 double d=p-q;
                 if(Math.abs(d)<=1e-10)d=0;
