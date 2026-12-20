@@ -3,86 +3,103 @@ package com.bplus.surveynavigator;
 
 import android.graphics.*;
 import android.view.*;
-import java.util.ArrayList;
-import java.util.List;
+import org.osmdroid.util.BoundingBox;
+import org.osmdroid.util.GeoPoint;
+import org.osmdroid.views.*;
+import org.osmdroid.views.overlay.*;
+import java.util.*;
 
-/** Offline, north-up preview of the file only. It has no project/tile/location access. */
-final class KmzPreviewMap extends View {
+/** The normal Survey basemap in an isolated viewport, with file geometry only. */
+final class KmzPreviewMap extends MapView {
+    interface Selection { void changed(String pointName); }
     private final Ui ui;
-    private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final List<Path> paths=new ArrayList<>();
-    private final List<Boolean> closed=new ArrayList<>();
-    private final List<float[]> pins=new ArrayList<>();
-    private final List<String> names=new ArrayList<>();
-    private final RectF bounds=new RectF();
-    private final ScaleGestureDetector pinch;
-    private final GestureDetector drag;
-    private float zoom=1,panX,panY;
-    private double referenceLon,referenceLat,longitudeScale;
-    private boolean hasBounds;
+    private final FileGeometry geometry;
+    private final ArrayList<GeoPoint> fit=new ArrayList<>();
+    private final String sourceStyle;
+    private boolean detached;
 
-    KmzPreviewMap(MainActivity a,KmzViewLibrary.Scene scene) {
-        super(a);ui=a.ui;
-        double sx=0,sy=0,lat=0;int n=0;
-        for(Importer.Pt p:scene.points){sx+=Math.cos(Math.toRadians(p.e));sy+=Math.sin(Math.toRadians(p.e));lat+=p.n;n++;}
-        for(Importer.Line l:scene.lines)for(double[] p:l.pts){sx+=Math.cos(Math.toRadians(p[0]));sy+=Math.sin(Math.toRadians(p[0]));lat+=p[1];n++;}
-        referenceLon=Math.toDegrees(Math.atan2(sy,sx));referenceLat=lat/Math.max(1,n);
-        longitudeScale=Math.max(.025,Math.cos(Math.toRadians(referenceLat)));
-        for(Importer.Pt p:scene.points){pins.add(project(p.e,p.n));names.add(p.name);}
-        for(Importer.Line l:scene.lines){
-            Path path=new Path();boolean start=true;
-            for(double[] p:l.pts){float[] q=project(p[0],p[1]);if(start){path.moveTo(q[0],q[1]);start=false;}else path.lineTo(q[0],q[1]);}
-            if(l.closed)path.close();paths.add(path);closed.add(l.closed);
+    KmzPreviewMap(MainActivity a,KmzViewLibrary.Scene scene,Selection selection){
+        super(a,a.approxProvider(MainActivity.surveyBaseTileSource(a.store.mapStyle()),!"nomap".equals(a.store.mapStyle())));
+        ui=a.ui;sourceStyle=a.store.mapStyle();
+        setTag("kmz-survey-map");setMultiTouchControls(true);
+        getZoomController().setVisibility(CustomZoomButtonsController.Visibility.NEVER);
+        setTilesScaleFactor(Math.max(1f,getResources().getDisplayMetrics().density/2f));setMaxZoomLevel(22.0);
+        setBackgroundColor(ui.dark?0xff23272d:0xfff7f8f9);
+        if("nomap".equals(sourceStyle))getOverlayManager().getTilesOverlay().setEnabled(false);
+        else if("hybrid".equals(sourceStyle)){
+            TilesOverlay layer=new TilesOverlay(a.approxProvider(MainActivity.surveyLabelTileSource()),a);
+            layer.setLoadingBackgroundColor(Color.TRANSPARENT);layer.setLoadingLineColor(Color.TRANSPARENT);getOverlays().add(layer);
         }
-        setContentDescription(ui.t("Offline map preview of this file", "معاينة خريطة الملف بدون اتصال"));
-        pinch=new ScaleGestureDetector(a,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
-            @Override public boolean onScale(ScaleGestureDetector d){zoomBy(d.getScaleFactor(),d.getFocusX(),d.getFocusY());return true;}
-        });
-        drag=new GestureDetector(a,new GestureDetector.SimpleOnGestureListener(){
-            @Override public boolean onDown(MotionEvent e){return true;}
-            @Override public boolean onScroll(MotionEvent a,MotionEvent b,float dx,float dy){
-                if(!pinch.isInProgress()&&b.getPointerCount()==1){panX-=dx;panY-=dy;invalidate();}return true;
-            }
-            @Override public boolean onDoubleTap(MotionEvent e){zoomBy(1.6f,e.getX(),e.getY());return true;}
-        });
+        geometry=new FileGeometry(scene,selection);getOverlays().add(geometry);
+        setContentDescription(ui.t("Survey map with view-only geometry","خريطة Survey مع عناصر العرض فقط"));
+        if(!fit.isEmpty()){getController().setZoom(5.0);getController().setCenter(fit.get(0));}
+        addOnFirstLayoutListener((view,l,t,r,b)->reset());
     }
-    private float[] project(double lon,double lat) {
-        double delta=lon-referenceLon;
-        if(delta>180)delta-=360;if(delta< -180)delta+=360;
-        float x=(float)(delta*longitudeScale),y=(float)(referenceLat-lat);
-        if(!hasBounds){bounds.set(x,y,x,y);hasBounds=true;}
-        else bounds.set(Math.min(x,bounds.left),Math.min(y,bounds.top),Math.max(x,bounds.right),Math.max(y,bounds.bottom));
-        return new float[]{x,y};
-    }
-    @Override public boolean onTouchEvent(MotionEvent e){pinch.onTouchEvent(e);drag.onTouchEvent(e);return true;}
-    void changeZoom(float factor){zoomBy(factor,getWidth()/2f,getHeight()/2f);}
-    void reset(){zoom=1;panX=0;panY=0;invalidate();}
-    private void zoomBy(float f,float x,float y){
-        float next=Math.max(.5f,Math.min(64,zoom*f)),ratio=next/zoom;
-        float cx=getWidth()/2f,cy=getHeight()/2f;panX+=((cx+panX)-x)*(ratio-1);panY+=((cy+panY)-y)*(ratio-1);
-        zoom=next;invalidate();
-    }
-    @Override protected void onDraw(Canvas canvas){
-        super.onDraw(canvas);int w=getWidth(),h=getHeight();if(w<=0||h<=0)return;
-        canvas.drawColor(ui.chip);paint.setColor(ui.line);paint.setStrokeWidth(ui.dp(1));paint.setStyle(Paint.Style.STROKE);
-        int grid=ui.dp(34);for(int x=0;x<w;x+=grid)canvas.drawLine(x,0,x,h,paint);for(int y=0;y<h;y+=grid)canvas.drawLine(0,y,w,y,paint);
-        float scale=Math.min(w*.70f/Math.max(.00001f,bounds.width()),h*.70f/Math.max(.00001f,bounds.height()))*zoom;
-        float x0=w/2f+panX-bounds.centerX()*scale,y0=h/2f+panY-bounds.centerY()*scale;
-        canvas.save();canvas.translate(x0,y0);canvas.scale(scale,scale);paint.setStrokeJoin(Paint.Join.ROUND);
-        for(int i=0;i<paths.size();i++){
-            if(closed.get(i)){paint.setColor(ui.primary);paint.setAlpha(36);paint.setStyle(Paint.Style.FILL);canvas.drawPath(paths.get(i),paint);}
-            paint.setColor(ui.primary);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(ui.dp(2)/scale);canvas.drawPath(paths.get(i),paint);
+    String sourceLabel(){
+        switch(sourceStyle){
+            case "nomap":return ui.t("No map selected","لم تُختر خريطة أساس");
+            case "sat":return ui.t("Satellite · Esri","قمر صناعي · Esri");
+            case "hybrid":return ui.t("Hybrid · Esri","هجينة · Esri");
+            default:return ui.t("Streets · © OpenStreetMap contributors","الشوارع · © مساهمو OpenStreetMap");
         }
-        canvas.restore();paint.setStyle(Paint.Style.FILL);paint.setTextSize(ui.dp(12));
-        for(int i=0;i<pins.size();i++){
-            float[] p=pins.get(i);float x=x0+p[0]*scale,y=y0+p[1]*scale;if(x<0||x>w||y<0||y>h)continue;
-            paint.setColor(ui.card);canvas.drawCircle(x,y,ui.dp(5),paint);paint.setColor(ui.primary);canvas.drawCircle(x,y,ui.dp(3),paint);
-            if(pins.size()<=50&&!names.get(i).isEmpty()){
-                float tx=x+ui.dp(8),ty=y-ui.dp(6);String name=names.get(i);
-                paint.setColor(ui.card);
-                canvas.drawRoundRect(tx-ui.dp(3),ty-ui.dp(13),tx+paint.measureText(name)+ui.dp(3),ty+ui.dp(3),ui.dp(4),ui.dp(4),paint);
-                paint.setColor(ui.text);canvas.drawText(name,tx,ty,paint);
+    }
+    void changeZoom(float factor){getController().setZoom(Math.max(2.0,Math.min(22.0,getZoomLevelDouble()+Math.log(factor)/Math.log(2))));}
+    void reset(){
+        if(detached||fit.isEmpty()||getWidth()<=0||getHeight()<=0)return;
+        BoundingBox box=BoundingBox.fromGeoPoints(fit);
+        if(box.getLatNorth()-box.getLatSouth()<.00000001&&Math.abs(box.getLonEast()-box.getLonWest())<.00000001){
+            getController().setZoom(18.0);getController().setCenter(fit.get(0));
+        }else zoomToBoundingBox(box,false,ui.dp(24),20.0,null);
+        invalidate();
+    }
+    @Override public void onDetach(){if(!detached){detached=true;super.onDetach();}}
+    private GeoPoint vertex(double x,double y){
+        GeoPoint p=new GeoPoint(Math.max(-85.05112878,Math.min(85.05112878,y)),x);fit.add(p);return p;
+    }
+    private final class FileGeometry extends Overlay {
+        private final ArrayList<GeoPoint> points=new ArrayList<>();
+        private final ArrayList<String> names=new ArrayList<>();
+        private final ArrayList<List<GeoPoint>> lines=new ArrayList<>();
+        private final ArrayList<Boolean> closed=new ArrayList<>();
+        private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Point px=new Point();
+        private final Path path=new Path();
+        private final Selection selection;
+        private int selected=-1;
+        FileGeometry(KmzViewLibrary.Scene scene,Selection selection){
+            this.selection=selection;
+            for(Importer.Pt p:scene.points){points.add(vertex(p.e,p.n));names.add(p.name);}
+            for(Importer.Line line:scene.lines){
+                ArrayList<GeoPoint> coords=new ArrayList<>();for(double[] p:line.pts)coords.add(vertex(p[0],p[1]));
+                lines.add(coords);closed.add(line.closed);
             }
+        }
+        @Override public void draw(Canvas canvas,Projection projection){
+            paint.setStrokeJoin(Paint.Join.ROUND);paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStyle(Paint.Style.STROKE);
+            for(int i=0;i<lines.size();i++){
+                List<GeoPoint> line=lines.get(i);path.rewind();boolean first=true;
+                for(GeoPoint p:line){projection.toPixels(p,px);if(first){path.moveTo(px.x,px.y);first=false;}else path.lineTo(px.x,px.y);}
+                if(closed.get(i))path.close();
+                // Outline-only: an inner ring must never be filled as a solid parcel.
+                paint.setColor(0xB5233852);paint.setStrokeWidth(ui.dp(4));canvas.drawPath(path,paint);
+                paint.setColor(0xFF84CCFF);paint.setStrokeWidth(ui.dp(2));canvas.drawPath(path,paint);
+            }
+            paint.setStyle(Paint.Style.FILL);
+            for(int i=0;i<points.size();i++){
+                projection.toPixels(points.get(i),px);
+                paint.setColor(i==selected?Color.WHITE:0xFF142B40);canvas.drawCircle(px.x,px.y,ui.dp(i==selected?7:5),paint);
+                paint.setColor(0xFF6CB9FA);canvas.drawCircle(px.x,px.y,ui.dp(3),paint);
+            }
+        }
+        @Override public boolean onSingleTapConfirmed(MotionEvent event,MapView map){
+            int closest=-1;double max=ui.dp(22),best=max*max;Projection projection=map.getProjection();
+            for(int i=0;i<points.size();i++){
+                projection.toPixels(points.get(i),px);double dx=px.x-event.getX(),dy=px.y-event.getY(),d=dx*dx+dy*dy;
+                if(d<=best){closest=i;best=d;}
+            }
+            selected=closest;if(selection!=null)selection.changed(selected<0?null:names.get(selected));map.invalidate();
+            return closest>=0;
         }
     }
 }

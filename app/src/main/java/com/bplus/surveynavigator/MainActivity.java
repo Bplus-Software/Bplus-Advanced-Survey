@@ -1153,6 +1153,14 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         };
     }
 
+    static org.osmdroid.tileprovider.tilesource.ITileSource surveyBaseTileSource(String style) {
+        return "street".equals(style)||"nomap".equals(style) ? TileSourceFactory.MAPNIK
+                : esri("EsriWorldImagery", "World_Imagery", 19);
+    }
+    static org.osmdroid.tileprovider.tilesource.ITileSource surveyLabelTileSource() {
+        return esri("EsriLabels", "Reference/World_Boundaries_and_Places", 19);
+    }
+
     /** Tile chain with graceful over-zoom (device feedback Dec 9): past the source's deepest level the deepest
         real tiles are upscaled (approximated) instead of 404 gray, so the map zoom can stay at 21 everywhere. */
     MapTileProviderArray approxProvider(org.osmdroid.tileprovider.tilesource.ITileSource ts) { return approxProvider(ts,true); }
@@ -1179,10 +1187,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             map.getOverlayManager().getTilesOverlay().setEnabled(true);
             mapBg = Color.TRANSPARENT;
             map.setBackgroundColor(mapBg);
-            org.osmdroid.tileprovider.tilesource.ITileSource ts = s.equals("street") ? TileSourceFactory.MAPNIK : esri("EsriWorldImagery", "World_Imagery", 19);
+            org.osmdroid.tileprovider.tilesource.ITileSource ts = surveyBaseTileSource(s);
             map.setTileProvider(approxProvider(ts)); map.setTileSource(ts);
             if (!s.equals("street") && s.equals("hybrid")) {
-                MapTileProviderArray p = approxProvider(esri("EsriLabels", "Reference/World_Boundaries_and_Places", 19));
+                MapTileProviderArray p = approxProvider(surveyLabelTileSource());
                 labelOverlay = new TilesOverlay(p, this); labelOverlay.setLoadingBackgroundColor(Color.TRANSPARENT); labelOverlay.setLoadingLineColor(Color.TRANSPARENT);
                 map.getOverlays().add(0, labelOverlay);
             }
@@ -2632,13 +2640,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             LinearLayout body = ui.vbox();
             body.addView(ui.label(kmzViewer.counts(result.points.size(),result.lines.size()),15,ui.text,true));
             body.addView(ui.label(ui.t("WGS 84. Images, styles and external links are not shown.",
-                    "إحداثيات WGS 84. الصور والتنسيقات والروابط الخارجية مش بتظهر."), 13, ui.sub, false), ui.lp(-1, -2, 0, 8, 0, 8));
+                    "إحداثيات WGS 84. لا تُعرض الصور أو التنسيقات أو الروابط الخارجية."), 13, ui.sub, false), ui.lp(-1, -2, 0, 8, 0, 8));
             Dialog[] dialog = new Dialog[1];
             Button view = ui.button(ui.t("View only", "عرض فقط"), true);
             view.setOnClickListener(v -> { dialog[0].dismiss(); kmzViewer.saveAndOpen(cleanName,result); });
             body.addView(view, ui.lp(-1,-2,0,4,0,2));
             body.addView(ui.label(ui.t("Show on the map and keep a local preview. Nothing is added to the project.",
-                    "اعرضه على الخريطة واحفظ نسخة عرض على الموبايل، من غير إضافة للمشروع."),12,ui.sub,false),ui.lp(-1,-2,0,0,0,7));
+                    "اعرض الملف على الخريطة واحفظ معاينة محلية دون إضافته إلى المشروع."),12,ui.sub,false),ui.lp(-1,-2,0,0,0,7));
             Button add = ui.button(ui.t("Import to project", "استيراد للمشروع"), false);
             add.setOnClickListener(v -> {
                 dialog[0].dismiss();
@@ -2653,7 +2661,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private boolean sameKmzProject(String projectId) {
         if (Objects.equals(projectId, store.currentId())) return true;
         toast(ui.t("The project changed. Open the KMZ again to import it here.",
-                "اتغير المشروع. افتح ملف KMZ مرة تانية علشان تستورده هنا."));
+                "تغيّر المشروع. افتح ملف KMZ مجددًا لاستيراده إلى المشروع الحالي."));
         return false;
     }
 
@@ -3188,7 +3196,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         root.addView(title(ui.t("Tools", "الأدوات"), null), new LinearLayout.LayoutParams(-1, -2));
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         LinearLayout c = ui.cardBox(); col.addView(c);
-        c.addView(toolRow("layers", ui.t("View-only files", "ملفات العرض فقط"), ui.t("Reopen KMZ previews without importing", "افتح معاينات KMZ من غير استيراد"), false, v -> kmzViewer.list()));
+        c.addView(toolRow("layers", ui.t("View-only files", "ملفات العرض فقط"), ui.t("Reopen KMZ previews without importing", "أعد فتح معاينات KMZ دون استيراد"), false, v -> kmzViewer.list()));
         c.addView(ui.divider());
         c.addView(toolRow("pin", ui.t("Export points", "تصدير النقاط"), ui.t("CSV, TXT, GSI or SDR, in the system you choose", "CSV أو TXT أو GSI أو SDR بالنظام الذي تختاره"), false, v -> exportFlow()));
         c.addView(ui.divider());

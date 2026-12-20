@@ -8,7 +8,7 @@ import java.util.*;
 
 /** Local, no-backup preview geometry. Never holds provider URIs or project objects. */
 final class KmzViewLibrary {
-    private static final int MAGIC = 0x42564B31, MAX_ENTRIES = 50, MAX_VERTICES = 100_000;
+    private static final int OLD_MAGIC = 0x42564B31, MAGIC = 0x42564B32, MAX_ENTRIES = 50, MAX_VERTICES = 100_000;
     private static final long MAX_BYTES = 25_000_000L, MAX_ITEM = 4_000_000L;
     private final File dir;
     KmzViewLibrary(File privateDir) { dir = new File(privateDir,"kmz-views-v1"); }
@@ -16,7 +16,8 @@ final class KmzViewLibrary {
     static final class Entry {
         final String key,name;
         final int points,lines;
-        Entry(String key,String name,int points,int lines) {this.key=key;this.name=name;this.points=points;this.lines=lines;}
+        final boolean legacy;
+        Entry(String key,String name,int points,int lines,boolean legacy) {this.key=key;this.name=name;this.points=points;this.lines=lines;this.legacy=legacy;}
     }
     static final class Scene {
         final Entry info;
@@ -43,10 +44,10 @@ final class KmzViewLibrary {
     }
     private static String key(File f){return f.getName().substring(0,64);}
     private static Entry header(DataInputStream in,String key) throws IOException {
-        if(in.readInt()!=MAGIC)throw new IOException("Invalid preview");
+        int magic=in.readInt();if(magic!=MAGIC&&magic!=OLD_MAGIC)throw new IOException("Invalid preview");
         String name=in.readUTF();int points=in.readInt(),lines=in.readInt();
         if(points<0||lines<0||points>MAX_VERTICES||lines>MAX_VERTICES)throw new IOException("Invalid preview");
-        return new Entry(key,name,points,lines);
+        return new Entry(key,name,points,lines,magic==OLD_MAGIC);
     }
     synchronized List<Entry> list() {
         List<Entry> out=new ArrayList<>();File[] all=files();
@@ -87,7 +88,7 @@ final class KmzViewLibrary {
         if((!target.isFile()&&current.length>=MAX_ENTRIES)||used+bytes.length>MAX_BYTES)throw new Full();
         AtomicFile atomic=new AtomicFile(target); FileOutputStream out=atomic.startWrite();
         try{out.write(bytes);atomic.finishWrite(out);}catch(IOException e){atomic.failWrite(out);throw e;}
-        return new Scene(new Entry(key,name,points.size(),lines.size()),points,lines);
+        return new Scene(new Entry(key,name,points.size(),lines.size(),false),points,lines);
     }
     synchronized Scene read(String key) throws IOException {
         File f=file(key);if(f.length()>MAX_ITEM)throw new IOException("Invalid preview");

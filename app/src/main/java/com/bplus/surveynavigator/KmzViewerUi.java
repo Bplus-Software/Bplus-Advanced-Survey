@@ -32,14 +32,14 @@ final class KmzViewerUi {
     void list(){IO.execute(()->{List<KmzViewLibrary.Entry> entries=library.list();post(()->list(entries));});}
     private void list(List<KmzViewLibrary.Entry> entries){
         Ui u=ui();LinearLayout body=u.vbox();Dialog[] dialog=new Dialog[1];
-        TextView summary=u.label(u.t("Local copies for viewing only. Nothing is added to the project.","نسخ عرض على الموبايل فقط، من غير إضافة للمشروع."),13,u.sub,false);
+        TextView summary=u.label(u.t("Local copies for viewing only. Nothing is added to the project.","تُحفظ نسخ العرض على هذا الجهاز فقط ولا تُضاف إلى المشروع."),13,u.sub,false);
         body.addView(summary,u.lp(-1,-2,0,5,0,8));
-        if(entries.isEmpty())body.addView(u.label(u.t("No saved views yet", "مفيش ملفات للعرض لسه"),14,u.sub,false));
+        if(entries.isEmpty())body.addView(u.label(u.t("No saved views yet", "لا توجد معاينات محفوظة بعد"),14,u.sub,false));
         for(KmzViewLibrary.Entry entry:entries){
             LinearLayout row=u.hbox();row.setGravity(Gravity.CENTER_VERTICAL);row.setBackground(u.round(u.chip,12));
             LinearLayout label=u.vbox();label.setPaddingRelative(u.dp(10),u.dp(8),u.dp(5),u.dp(8));
             TextView title=u.label(entry.name,15,u.text,true);title.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);label.addView(title);
-            label.addView(u.label(counts(entry.points,entry.lines),12,u.sub,false));row.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+            label.addView(u.label(counts(entry.points,entry.lines)+(entry.legacy?u.t(" · Older preview"," · معاينة سابقة"):""),12,u.sub,false));row.addView(label,new LinearLayout.LayoutParams(0,-2,1));
             label.setOnClickListener(v->{dialog[0].dismiss();IO.execute(()->{
                 try {KmzViewLibrary.Scene scene=library.read(entry.key);post(()->open(scene));}
                 catch(IOException ex){message("Could not open this saved view", "تعذر فتح نسخة العرض");}
@@ -47,7 +47,7 @@ final class KmzViewerUi {
             TextView more=u.label("⋯",20,u.primary,true);more.setGravity(Gravity.CENTER);more.setContentDescription(u.t("Options for ","خيارات ")+entry.name);
             row.addView(more,new LinearLayout.LayoutParams(u.dp(48),u.dp(48)));
             more.setOnClickListener(v->u.dlg(activity).setTitle(u.t("Remove this view?", "إزالة نسخة العرض؟"))
-                .setMessage(u.t("Only the local preview will be removed. The original file and project will not change.","هتتمسح نسخة العرض بس. الملف الأصلي والمشروع مش هيتغيروا."))
+                .setMessage(u.t("Only the local preview will be removed. The original file and project will not change.","ستُزال نسخة العرض المحلية فقط، ولن يتغير الملف الأصلي أو المشروع."))
                 .setNegativeButton(u.t("Cancel", "إلغاء"),null).setPositiveButton(u.t("Remove view", "إزالة من القائمة"),(d,which)->{
                     dialog[0].dismiss();IO.execute(()->{try{library.remove(entry.key);}catch(IOException ex){message("Could not remove this view","تعذرت إزالة نسخة العرض");}list();});
                 }).show());
@@ -69,7 +69,19 @@ final class KmzViewerUi {
         bar.addView(titles,new LinearLayout.LayoutParams(0,-2,1));Button close=u.button(u.t("Close view", "إغلاق العرض"),false);
         close.setOnClickListener(v->dialog.dismiss());bar.addView(close);root.addView(bar,u.lp(-1,-2,0,0,0,10));
         FrameLayout surface=new FrameLayout(activity);surface.setBackground(u.round(u.chip,12));surface.setClipToOutline(true);
-        KmzPreviewMap map=new KmzPreviewMap(activity,scene);surface.addView(map,new FrameLayout.LayoutParams(-1,-1));
+        TextView selection=u.label("",14,u.text,true);selection.setVisibility(View.GONE);
+        KmzPreviewMap map=new KmzPreviewMap(activity,scene,name->{
+            selection.setVisibility(name==null?View.GONE:View.VISIBLE);
+            if(name!=null)selection.setText(u.t("Point name from file: ","اسم النقطة في الملف: ")+name);
+        });
+        TextView status=u.label(map.sourceLabel()+" · "+counts(scene.info.points,scene.info.lines),13,u.sub,false);
+        root.addView(status,u.lp(-1,-2,0,0,0,8));
+        if(scene.info.legacy||scene.info.lines==0){
+            String note=scene.info.legacy?u.t("Older preview. Open the original KMZ again to reread its geometry.","هذه معاينة سابقة. افتح ملف KMZ الأصلي مجددًا لإعادة قراءة عناصره.")
+                    :u.t("No lines or boundaries were read from this file.","لم تُقرأ خطوط أو حدود من هذا الملف.");
+            root.addView(u.label(note,13,u.sub,false),u.lp(-1,-2,0,0,0,7));
+        }
+        surface.addView(map,new FrameLayout.LayoutParams(-1,-1));
         LinearLayout controls=u.vbox();for(String symbol:new String[]{"+","−","⌂"}){
             TextView c=u.label(symbol,19,u.primary,true);c.setGravity(Gravity.CENTER);c.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);c.setBackground(u.round(u.card,8));
             c.setContentDescription(symbol.equals("+")?u.t("Zoom in","تكبير"):symbol.equals("−")?u.t("Zoom out","تصغير"):u.t("Fit file","ملاءمة الملف"));
@@ -78,8 +90,9 @@ final class KmzViewerUi {
         }
         FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-2,-2,Gravity.LEFT|Gravity.BOTTOM);cp.leftMargin=u.dp(8);cp.bottomMargin=u.dp(8);surface.addView(controls,cp);
         root.addView(surface,new LinearLayout.LayoutParams(-1,0,1));
-        root.addView(u.label(u.t("Offline geometry preview. The project is unchanged.","عرض هندسة الملف بدون اتصال. المشروع ما اتغيّرش."),13,u.sub,false),u.lp(-1,-2,0,9,0,0));
-        mapDialog=dialog;dialog.setOnDismissListener(d->{if(mapDialog==dialog)mapDialog=null;});
+        root.addView(selection,u.lp(-1,-2,0,6,0,0));
+        root.addView(u.label(u.t("Map tiles depend on availability. The project is unchanged.","تظهر خريطة الأساس حسب توفرها. لم يتغير المشروع."),13,u.sub,false),u.lp(-1,-2,0,9,0,0));
+        mapDialog=dialog;dialog.setOnDismissListener(d->{map.onDetach();if(mapDialog==dialog)mapDialog=null;});
         dialog.setContentView(root);Window w=dialog.getWindow();w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));dialog.show();w.setLayout(-1,-1);
     }
 }

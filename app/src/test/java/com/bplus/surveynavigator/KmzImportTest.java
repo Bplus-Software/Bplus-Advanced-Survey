@@ -51,6 +51,24 @@ public class KmzImportTest {
         rejects(KmzImport.Reason.MULTIPLE, archive("doc.kml",KML,"DOC.KML",KML));
         rejects(KmzImport.Reason.INVALID, "not a KMZ".getBytes(StandardCharsets.UTF_8));
     }
+    @Test public void readsEveryNamespacedGeometryAndPreservesNamesWithoutInventingHeights() throws Exception {
+        String xml="<k:kml xmlns:k='http://www.opengis.net/kml/2.2'><k:Folder><k:Placemark><k:MultiGeometry>"
+                +"<k:Point><k:coordinates>46.7,24.7</k:coordinates></k:Point>"
+                +"<k:Point><k:coordinates>46.72,24.75,0</k:coordinates></k:Point>"
+                +"<k:LineString><k:coordinates>46.7,24.7 46.8,24.7</k:coordinates></k:LineString>"
+                +"<k:Polygon><k:outerBoundaryIs><k:LinearRing><k:coordinates>46.7,24.7 46.8,24.7 46.8,24.8 46.7,24.7</k:coordinates></k:LinearRing></k:outerBoundaryIs>"
+                +"<k:innerBoundaryIs><k:LinearRing><k:coordinates>46.73,24.73 46.75,24.73 46.75,24.74 46.73,24.73</k:coordinates></k:LinearRing></k:innerBoundaryIs></k:Polygon>"
+                +"</k:MultiGeometry><k:name>1487.260 m²</k:name></k:Placemark></k:Folder></k:kml>";
+        Importer.Result result=read(archive("doc.kml",xml));
+        assertEquals(2,result.points.size());assertEquals(3,result.lines.size());assertEquals("1487.260 m²",result.points.get(0).name);
+        assertFalse(result.points.get(0).hz);assertTrue(result.points.get(1).hz);assertEquals(0,result.points.get(1).z,0);
+        assertFalse(result.lines.get(0).closed);assertTrue(result.lines.get(1).closed);assertTrue(result.lines.get(2).closed);
+    }
+    @Test public void declinesNonKmlAndDoesNotTurnInvalidCoordinatesIntoLines() throws Exception {
+        rejects(KmzImport.Reason.INVALID,archive("doc.kml","<html/>"));
+        Importer.Result result=read(archive("doc.kml","<kml><Placemark><LineString><coordinates>46,23 800,22 45,22</coordinates></LineString></Placemark></kml>"));
+        assertEquals(0,result.lines.size());assertEquals(1,result.skipped);
+    }
     @Test public void enforcesArchiveAndExpandedDocumentLimits() throws Exception {
         rejects(KmzImport.Reason.LIMIT, archive("doc.kml", " ".repeat(KmzImport.MAX_DOCUMENT + 1)));
         String[] many = new String[(KmzImport.MAX_ENTRIES + 1)*2];
