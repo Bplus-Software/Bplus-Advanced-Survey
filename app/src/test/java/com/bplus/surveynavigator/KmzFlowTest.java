@@ -146,6 +146,32 @@ public class KmzFlowTest {
             assertEquals(project,a.store.csv());viewer.close();
         }
     }
+    @Test public void closedLineAreaAndCrowdedNamesOnMap() throws Exception {
+        RuntimeEnvironment.getApplication().getSharedPreferences("sn",0).edit().clear().putString("lang","ar").putString("theme","dark").putString("map","nomap").commit();
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();String xml="<kml><Document><Placemark><name>Closed sample</name><LineString><coordinates>0,0 .004,0 .004,.004 0,.004 0,0</coordinates></LineString></Placemark>"
+                +"<Placemark><name>Open sample</name><LineString><coordinates>.001,.001 .002,.001</coordinates></LineString></Placemark>";
+            for(int i=0;i<4;i++)xml+="<Placemark><name>Marker-"+i+"</name><Point><coordinates>"+(.002+ (i%2)*.00016)+","+(.002+(i/2)*.00010)+"</coordinates></Point></Placemark>";
+            KmzViewLibrary library=new KmzViewLibrary(a.getNoBackupFilesDir());
+            String key=library.save("synthetic.kmz",KmzGeometry.read(xml+"</Document></kml>")).info.key;
+            KmzViewLibrary.Scene scene=library.read(key);String project=a.store.csv();
+            assertTrue(scene.features.get(0).closedLine);assertTrue(Double.isFinite(scene.features.get(0).area));
+            assertFalse(scene.features.get(1).closedLine);assertTrue(Double.isNaN(scene.features.get(1).area));
+            KmzViewerUi viewer=new KmzViewerUi(a);Method open=KmzViewerUi.class.getDeclaredMethod("open",KmzViewLibrary.Scene.class);open.setAccessible(true);open.invoke(viewer,scene);
+            View root=await("إغلاق العرض");shot(root,"ar-062-crowded");KmzPreviewMap map=root.findViewWithTag("kmz-survey-map");
+            int crowded=map.displayedLabels().size();assertTrue(map.displayedLabels().toString(),crowded>0&&crowded<4);assertDisjoint(map);
+            tapCoordinate(map,.004,.002);assertNotNull(find(root,"خصائص الخط المغلق"));assertNotNull(find(root,"المساحة الأفقية"));assertNotNull(find(root,"المحيط الأفقي"));shot(root,"ar-062-closed-line");
+            KmzPropertiesCard card=root.findViewWithTag("kmz-properties-card");clickDescription(card,"إغلاق الخصائص");
+            tapCoordinate(map,.001,.0015);assertNotNull(find(root,"الطول الأفقي"));assertNull(find(card,"المساحة الأفقية"));shot(root,"ar-062-open-line");clickDescription(card,"إغلاق الخصائص");
+            map.getController().setCenter(new org.osmdroid.util.GeoPoint(.00205,.00208));map.changeZoom(8f);shot(root,"ar-062-zoomed");
+            assertEquals(map.displayedLabels().toString(),4,map.displayedLabels().size());assertDisjoint(map);
+            assertEquals(project,a.store.csv());viewer.close();
+        }
+    }
+    private static void assertDisjoint(KmzPreviewMap map){
+        var boxes=map.displayedLabelBounds();
+        for(int i=0;i<boxes.size();i++)for(int j=i+1;j<boxes.size();j++)assertFalse(Rect.intersects(boxes.get(i),boxes.get(j)));
+    }
     private static void clickDescription(View v,String desc){
         if(desc.contentEquals(v.getContentDescription()==null?"":v.getContentDescription())){tap(v);return;}
         if(v instanceof ViewGroup){ViewGroup group=(ViewGroup)v;for(int i=0;i<group.getChildCount();i++)clickDescription(group.getChildAt(i),desc);}
@@ -201,7 +227,7 @@ public class KmzFlowTest {
             View map=await("إغلاق العرض");assertNotNull(find(map,"site-42.KMZ"));
             KmzPreviewMap geoMap=map.findViewWithTag("kmz-survey-map");assertNotNull(geoMap);assertNotSame(a.map,geoMap);
             assertFalse(geoMap.getOverlayManager().getTilesOverlay().isEnabled());
-            assertNull(find(map,"BM-42"));shot(map,"ar-view-only");
+            assertNull(find(map,"BM-42"));shot(map,"ar-view-only");assertTrue(geoMap.displayedLabels().contains("BM-42"));
             assertEquals(originalProject,a.store.csv());assertTrue(find(map,"إغلاق العرض").performClick());idle();
             assertArrayEquals(originalProjectFile,Files.readAllBytes(new File(new File(a.getFilesDir(),"projects"),a.store.currentId()+".json").toPath()));
             assertArrayEquals(source,Files.readAllBytes(provider.data.toPath()));
