@@ -3173,8 +3173,6 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         root.addView(title(ui.t("Tools", "الأدوات"), null), new LinearLayout.LayoutParams(-1, -2));
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         LinearLayout c = ui.cardBox(); col.addView(c);
-        c.addView(toolRow("layers", ui.t("View-only files", "ملفات العرض فقط"), ui.t("Reopen KMZ previews without importing", "أعد فتح معاينات KMZ دون استيراد"), false, v -> kmzViewer.list()));
-        c.addView(ui.divider());
         c.addView(toolRow("pin", ui.t("Export points", "تصدير النقاط"), ui.t("CSV, TXT, GSI or SDR, in the system you choose", "CSV أو TXT أو GSI أو SDR بالنظام الذي تختاره"), false, v -> exportFlow()));
         c.addView(ui.divider());
         c.addView(toolRow("layers", ui.t("Export CAD drawing", "تصدير رسم كاد"), ui.t("DXF or DWG", "DXF أو DWG"), false, v -> cadExportChoice()));

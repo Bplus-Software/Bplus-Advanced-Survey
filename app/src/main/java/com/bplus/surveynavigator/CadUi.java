@@ -137,7 +137,7 @@ final class CadUi {
         cw.addView(cardX, xp);
         // Saved KMZ files / undo / redo on the physical right, under any open card.
         LinearLayout ur = ui.vbox();
-        View files=a.fab("folder",false,46,v->a.openSavedKmzViews());files.setTag("map-view-files");
+        View files=a.fab("preview-panel",false,46,v->a.openSavedKmzViews());files.setTag("map-view-files");
         files.setContentDescription(ui.t("View-only files", "ملفات العرض فقط"));
         ur.setGravity(Gravity.CENTER_HORIZONTAL);ur.addView(files,ui.lp(ui.dp(46),ui.dp(46),0,0,0,9));
         undoB = a.fab("undo", false, 40, v -> { if (cancelPendingEdit()) return; if (store.undo()) { clearSel(); a.deselectPoint(); changed(); } });
