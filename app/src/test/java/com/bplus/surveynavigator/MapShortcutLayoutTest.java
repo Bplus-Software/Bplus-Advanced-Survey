@@ -6,6 +6,7 @@ import android.os.Looper;
 import android.view.*;
 import android.widget.TextView;
 import java.io.*;
+import java.nio.file.Files;
 import org.junit.Test;
 import static org.junit.Assert.*;
 import org.junit.runner.RunWith;
@@ -40,13 +41,26 @@ public class MapShortcutLayoutTest {
             View plus=root.findViewWithTag("map-add"); assertTrue(plus.performClick());Shadows.shadowOf(Looper.getMainLooper()).idle();assertTrue(a.addPopup.isShowing());a.addPopup.dismiss();
             if(withList){
                 Importer.Result scene=KmzGeometry.read("<kml><Placemark><name>Marker</name><Point><coordinates>4,4</coordinates></Point></Placemark></kml>");
-                new KmzViewLibrary(a.getNoBackupFilesDir()).save("sample-preview.kmz",scene);
+                KmzViewLibrary libraryStore=new KmzViewLibrary(a.getNoBackupFilesDir());
+                var saved=libraryStore.save("sample-preview.kmz",scene);
+                File viewFile=new File(a.getNoBackupFilesDir(),"kmz-views-v1/"+saved.info.key+".view");
+                byte[] savedBytes=Files.readAllBytes(viewFile.toPath());
+                var showTab=MainActivity.class.getDeclaredMethod("showTab",int.class);showTab.setAccessible(true);
+                showTab.invoke(a,2);settle(root,w,h);
+                assertTrue(find(root,"تصدير النقاط").isShown());
+                assertTrue(find(root,"تصدير رسم كاد").isShown());
+                assertNull(find(root,"ملفات العرض فقط"));
+                shot(root,w,h,"ar-tools-no-duplicate");
+                showTab.invoke(a,0);settle(root,w,h);
                 String project=a.store.csv();int lineCount=a.store.lines.size();double zoom=a.map.getZoomLevelDouble();var center=a.map.getMapCenter();
                 assertTrue(root.findViewWithTag("map-view-files").performClick());
                 View library=await("sample-preview.kmz");assertNotNull(find(library,"ملفات العرض فقط"));assertNotNull(find(library,"اختيار ملف للعرض"));
                 shot(library,w,h,"ar-files-shortcut");ShadowDialog.getLatestDialog().dismiss();settle(root,w,h);
                 assertEquals(project,a.store.csv());assertEquals(lineCount,a.store.lines.size());assertEquals(zoom,a.map.getZoomLevelDouble(),0);assertEquals(center.getLatitude(),a.map.getMapCenter().getLatitude(),0);
                 assertArrayEquals(left,layout(root,LEFT));assertArrayEquals(right,layout(root,RIGHT));
+                assertArrayEquals(savedBytes,Files.readAllBytes(viewFile.toPath()));
+                assertEquals(1,libraryStore.list().size());
+                assertEquals("Marker",libraryStore.read(saved.info.key).points.get(0).name);
             }
         }
     }

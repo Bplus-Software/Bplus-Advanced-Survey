@@ -61,14 +61,14 @@ public class KmzFlowTest {
         throw new AssertionError("Missing UI: "+text+"; latest="+(dlg==null ? "none" : contents(dlg.getWindow().getDecorView())));
     }
     private static void shot(View root,String name)throws Exception{
-        String dir=System.getenv("BPLUS_KMZ_PROOF_DIR");if(dir==null)return;
+        String dir=System.getenv("BPLUS_KMZ_PROOF_DIR");
         int w=1080,h=2280;
         for(int i=0;i<3;i++){
             root.forceLayout();root.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));
             root.layout(0,0,w,h);root.getViewTreeObserver().dispatchOnPreDraw();idle();
         }
         Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);root.draw(new Canvas(b));
-        try(FileOutputStream out=new FileOutputStream(new File(dir,name+".png"))){assertTrue(b.compress(Bitmap.CompressFormat.PNG,100,out));}b.recycle();
+        if(dir!=null)try(FileOutputStream out=new FileOutputStream(new File(dir,name+".png"))){assertTrue(b.compress(Bitmap.CompressFormat.PNG,100,out));}b.recycle();
     }
     private static void tap(View v) {
         assertNotNull(v);while(!v.isClickable()&&v.getParent() instanceof View)v=(View)v.getParent();assertTrue(v.performClick());idle();
@@ -235,11 +235,10 @@ public class KmzFlowTest {
             assertEquals(1,library.list().size());assertEquals(1,library.list().get(0).points);assertEquals(1,library.list().get(0).lines);
             // Revoking provider access must not affect the in-app list or its portable offline geometry.
             Shadows.shadowOf(a.getContentResolver()).registerInputStreamSupplier(OPAQUE,()->{throw new SecurityException("expired grant");});
-            Method tab=MainActivity.class.getDeclaredMethod("showTab",int.class);tab.setAccessible(true);tab.invoke(a,2);idle();
-            TextView tools=find(a.getWindow().getDecorView(),"ملفات العرض فقط");assertNotNull(tools);tap(tools);
+            View shortcut=a.getWindow().getDecorView().findViewWithTag("map-view-files");tap(shortcut);
             View list=await("اختيار ملف للعرض");assertNotNull(find(list,"site-42.KMZ"));shot(list,"ar-view-library");tap(find(list,"site-42.KMZ"));
             map=await("إغلاق العرض");assertNotNull(find(map,"site-42.KMZ"));tap(find(map,"إغلاق العرض"));
-            tap(tools);list=await("اختيار ملف للعرض");tap(find(list,"⋯"));
+            tap(shortcut);list=await("اختيار ملف للعرض");tap(find(list,"⋯"));
             View confirm=await("إزالة من القائمة");tap(find(confirm,"إزالة من القائمة"));
             await("لا توجد معاينات محفوظة بعد");assertTrue(library.list().isEmpty());
             assertArrayEquals(source,Files.readAllBytes(provider.data.toPath()));assertEquals(originalProject,a.store.csv());
