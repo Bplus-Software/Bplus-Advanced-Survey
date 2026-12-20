@@ -91,15 +91,15 @@ public class SettingsStayTest {
         }
     }
 
-    @Test public void geoidAndRailResetStayInSettingsAndSurviveExplicitNavigation() {
+    @Test public void geoidAndFixedMapShortcutsSurviveExplicitNavigation() {
         moveToCard(4, 10);
         press("EGM2008"); stays(); assertEquals("egm2008", Geoid.model(a));
         a.store.prefs.edit().putFloat("railX", 0f).putFloat("railY", 0.25f).apply();
         int y = moveToCard(1, 18);
-        press("Map button position"); stays(); assertEquals(y, scroll().getScrollY());
-        assertFalse(a.store.prefs.contains("railX")); assertFalse(a.store.prefs.contains("railY"));
+        assertNull(find(a.getWindow().getDecorView(),"Map button position")); stays();
         press("Map"); layout();
         assertTrue(a.map.isShown()); assertTrue(a.railLeftPx() > a.map.getWidth() / 2f);
+        assertEquals(.25f,a.store.prefs.getFloat("railY",-1),0f);
         press("Settings"); stays(); assertEquals(y, scroll().getScrollY());
     }
 

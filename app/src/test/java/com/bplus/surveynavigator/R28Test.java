@@ -273,7 +273,7 @@ public class R28Test {
         assertEquals("the library's white zoom squares are gone", org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER, vf.get(a.map.getZoomController()));
         assertNotNull("the app zoom column exists", a.mapZoomCol);
         assertEquals("zoom in + zoom out", 2, a.mapZoomCol.getChildCount());
-        android.widget.FrameLayout.LayoutParams p = (android.widget.FrameLayout.LayoutParams) a.mapZoomCol.getLayoutParams();
+        android.widget.FrameLayout.LayoutParams p = (android.widget.FrameLayout.LayoutParams) ((View)a.mapZoomCol.getParent()).getLayoutParams();
         assertEquals("zoom is physically left by default", android.view.Gravity.LEFT, p.gravity & android.view.Gravity.HORIZONTAL_GRAVITY_MASK);
         assertEquals("zoom is centered vertically or positioned from a measured top", 0, p.bottomMargin);
     }
