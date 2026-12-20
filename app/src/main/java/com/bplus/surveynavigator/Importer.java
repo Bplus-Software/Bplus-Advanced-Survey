@@ -70,6 +70,7 @@ public final class Importer {
         public int skipped;
         // Original-document association belongs to this parsed drawing, not to a global picker field.
         String originalUri = "";
+        final List<KmzFeature> kmzFeatures = new ArrayList<>();
     }
 
     private static boolean isNum(String s) {

@@ -1,0 +1,120 @@
+// Survey Navigator - GPLv3-or-later. See LICENSE.
+package com.bplus.surveynavigator;
+
+import android.view.*;
+import android.widget.*;
+import java.util.Locale;
+
+/** Read-only display; KML values are plain text, never HTML or links. */
+final class KmzPropertiesCard extends LinearLayout {
+    private static final int PAGE=24;
+    private final Ui ui;
+    private final TextView title,subtitle;
+    private final ScrollView scroll;
+    private final LinearLayout body;
+    private final KmzViewLibrary.Scene scene;
+    private KmzFeature selected;
+    private int page,maxHeight;
+    private final int accent;
+    KmzPropertiesCard(MainActivity a,KmzViewLibrary.Scene scene,Runnable dismiss){
+        super(a);ui=a.ui;this.scene=scene;accent=ui.dark?0xffacd6f5:ui.primary;
+        setTag("kmz-properties-card");setOrientation(VERTICAL);setClickable(true);setBackground(ui.round(ui.card|0xff000000,14));setElevation(ui.dp(6));
+        setPadding(ui.dp(14),ui.dp(5),ui.dp(14),ui.dp(10));
+        LinearLayout header=ui.hbox();header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout text=ui.vbox();
+        title=ui.label("",19,ui.text,true);subtitle=ui.label("",12,accent,false);
+        text.addView(title);text.addView(subtitle);header.addView(text,new LinearLayout.LayoutParams(0,-2,1));
+        TextView x=ui.label("×",24,accent,true);x.setGravity(Gravity.CENTER);x.setContentDescription(t("Close properties","إغلاق الخصائص"));x.setOnClickListener(v->dismiss.run());
+        header.addView(x,new LinearLayout.LayoutParams(ui.dp(48),ui.dp(48)));addView(header,ui.lp(-1,-2,0,0,0,5));
+        scroll=new ScrollView(a);scroll.setFillViewport(false);body=ui.vbox();scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
+        addView(scroll,new LinearLayout.LayoutParams(-1,-2));
+        setVisibility(GONE);
+    }
+    void capHeight(int height){if(height>0&&height!=maxHeight){maxHeight=height;requestLayout();}}
+    @Override protected void onMeasure(int width,int height){
+        if(maxHeight>0)height=MeasureSpec.makeMeasureSpec(Math.min(maxHeight,MeasureSpec.getSize(height)),MeasureSpec.AT_MOST);
+        super.onMeasure(width,height);
+    }
+    void show(KmzFeature feature){
+        selected=feature;page=0;
+        if(feature==null){setVisibility(GONE);return;}
+        switch(feature.type){
+            case POINT:title.setText(t("Point properties","خصائص النقطة"));break;
+            case LINE:title.setText(t("Line properties","خصائص الخط"));break;
+            default:title.setText(t("Boundary properties","خصائص الحدّ"));
+        }
+        subtitle.setText(t("View only","عرض فقط"));
+        render();setVisibility(VISIBLE);
+    }
+    private String t(String en,String ar){return ui.t(en,ar);}
+    private void heading(String en,String ar){body.addView(ui.label(t(en,ar),15,accent,true),ui.lp(-1,-2,0,9,0,4));}
+    private void note(String en,String ar){body.addView(ui.label(t(en,ar),12,ui.sub,false),ui.lp(-1,-2,0,7,0,3));}
+    private String unavailable(){return t("Not available","غير متوفر");}
+    private void row(String label,String value,boolean number){
+        LinearLayout r=ui.hbox();r.setGravity(Gravity.TOP);
+        TextView key=ui.label(label,13,ui.sub,false),v=ui.label(value,14,ui.text,true);
+        v.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_END);v.setTextDirection(number?View.TEXT_DIRECTION_LTR:View.TEXT_DIRECTION_FIRST_STRONG);
+        r.addView(key,new LinearLayout.LayoutParams(0,-2,1));
+        View gap=new View(getContext());r.addView(gap,new LinearLayout.LayoutParams(ui.dp(10),1));
+        r.addView(v,new LinearLayout.LayoutParams(0,-2,1));
+        body.addView(r,ui.lp(-1,-2,0,5,0,5));
+        View line=new View(getContext());line.setBackgroundColor(ui.chip);body.addView(line,new LinearLayout.LayoutParams(-1,ui.dp(1)));
+    }
+    private void render(){
+        if(selected==null)return;
+        KmzFeature f=selected;body.removeAllViews();
+        if(f.source!=null){
+            heading("Original file data","بيانات الملف الأصلية");
+            row(t("Original name","الاسم الأصلي"),f.source.name==null?unavailable():f.source.name,false);
+            if(f.type==KmzFeature.Type.POINT){
+                row(t("Altitude in file","المنسوب في الملف"),Double.isFinite(f.altitude)?Double.toString(f.altitude)+" m":unavailable(),Double.isFinite(f.altitude));
+                if(Double.isFinite(f.altitude)||!f.altitudeMode.isEmpty())row(t("Altitude reference","مرجع المنسوب"),altitudeReference(f.altitudeMode),false);
+            }
+            int total=f.source.fields.size();
+            for(int i=page*PAGE;i<Math.min(total,(page+1)*PAGE);i++){
+                KmzFeature.Field item=f.source.fields.get(i);
+                String key=item.key.isEmpty()?t("Unnamed attribute","خاصية بلا اسم"):item.key;
+                if(!item.title.isEmpty()&&!item.title.equals(item.key))key=item.title+" ("+key+")";
+                row(key,item.value,false);
+            }
+            if(total>PAGE){
+                LinearLayout nav=ui.hbox();Button previous=ui.button(t("Previous","السابق"),false),next=ui.button(t("Next","التالي"),false);
+                previous.setEnabled(page>0);next.setEnabled((page+1)*PAGE<total);
+                previous.setOnClickListener(v->{page--;render();});next.setOnClickListener(v->{page++;render();});
+                nav.addView(previous,new LinearLayout.LayoutParams(0,-2,1));nav.addView(next,new LinearLayout.LayoutParams(0,-2,1));body.addView(nav);
+                body.addView(ui.label(t("Attributes · ","الخصائص · ")+(page+1)+" / "+((total+PAGE-1)/PAGE),12,ui.sub,false));
+            }
+        }else note("Open the original KMZ again to see its original names, attributes and geometry measurements.","افتح ملف KMZ الأصلي مجددًا لعرض الأسماء والخصائص والقياسات.");
+        if(f.type==KmzFeature.Type.POINT){
+            heading("Source coordinates · WGS 84","إحداثيات المصدر · WGS 84");
+            Importer.Pt p=scene.points.get(f.start);
+            row(t("Latitude","خط العرض"),Double.toString(p.n)+"°",true);
+            row(t("Longitude","خط الطول"),Double.toString(p.e)+"°",true);
+        }else if(f.source!=null){
+            heading("Survey measurements","قياسات Survey");
+            if(f.type==KmzFeature.Type.POLYGON){
+                row(t("Horizontal area","المساحة الأفقية"),measure(f.area,"m²"),Double.isFinite(f.area));
+                row(t("Horizontal perimeter","المحيط الأفقي"),measure(f.length,"m"),Double.isFinite(f.length));
+                if(Double.isFinite(f.area))note("WGS 84. Holes are subtracted from the area; perimeter includes their edges.","بنظام WGS 84. تُطرح الفتحات من المساحة وتُحتسب حدودها ضمن المحيط.");
+                else note("The polygon geometry could not be validated for measurement.","تعذر التحقق من هندسة المضلع لإجراء القياس.");
+            }else{
+                row(t("Horizontal length","الطول الأفقي"),measure(f.length,"m"),Double.isFinite(f.length));
+                note("WGS 84. A line is not a polygon, even if its ends meet.","بنظام WGS 84. لا يُعدّ الخط مضلعًا ولو التقى طرفاه.");
+            }
+        }
+        if(f.source!=null)note("Names and attributes are displayed as written in the file. They are not calculated measurements.","تظهر الأسماء والخصائص كما وردت في الملف، ولا تُعدّ قياسات محسوبة.");
+        scroll.scrollTo(0,0);scroll.post(()->scroll.scrollTo(0,0));
+    }
+    private String measure(double value,String unit){return Double.isFinite(value)?String.format(Locale.US,"%,.2f %s",value,unit):unavailable();}
+    private String altitudeReference(String mode){
+        switch(mode){
+            case "":return t("Not specified (KML defaults to ground-clamped)","غير محدد (افتراضيًا تُثبّت النقطة على سطح الأرض)");
+            case "absolute":return t("Absolute altitude (KML)","منسوب مطلق (KML)");
+            case "relativeToGround":return t("Relative to ground","نسبي إلى سطح الأرض");
+            case "clampToGround":return t("Clamped to ground","مثبّت على سطح الأرض");
+            case "relativeToSeaFloor":return t("Relative to sea floor","نسبي إلى قاع البحر");
+            case "clampToSeaFloor":return t("Clamped to sea floor","مثبّت على قاع البحر");
+            default:return mode;
+        }
+    }
+}

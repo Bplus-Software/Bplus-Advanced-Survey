@@ -17,7 +17,13 @@ final class KmzGeometry extends DefaultHandler2 {
     private final List<Importer.Pt> currentPoints=new ArrayList<>();
     private final StringBuilder text=new StringBuilder();
     private int placemarkDepth=-1,captureDepth=-1,vertices,pointNumber;
-    private String name,field,kind;
+    private int geomDepth=-1,polygonDepth=-1,dataDepth=-1;
+    private String field,kind,value,title,key,mode;
+    private KmzFeature.Source source;
+    private List<double[]> coords;
+    private Importer.Line outer;
+    private final List<Importer.Line> holes=new ArrayList<>();
+    private boolean polygonComplete,coordinateSeen,outerSeen;
 
     static Importer.Result read(String xml) throws IOException {
         KmzGeometry parser=new KmzGeometry();
@@ -43,22 +49,44 @@ final class KmzGeometry extends DefaultHandler2 {
     private static SAXException limit(){return new SAXException(new KmzImport.Failure(KmzImport.Reason.LIMIT));}
 
     @Override public void startElement(String uri,String local,String q,Attributes attrs)throws SAXException {
-        boolean accepted=standard(uri);String tag=accepted?local:"!";
+        boolean accepted=standard(uri);String tag=accepted?local:("http://www.google.com/kml/ext/2.2".equals(uri)&&"altitudeMode".equals(local)?"gx:altitudeMode":"!");
         if(stack.isEmpty()&&!"kml".equals(tag))throw new SAXException("Not a KML document");
         if(stack.size()>=MAX_DEPTH)throw limit();
         String parent=stack.peek();stack.push(tag);int depth=stack.size();
-        if("Placemark".equals(tag)&&placemarkDepth<0){placemarkDepth=depth;name="";currentPoints.clear();return;}
+        if("Placemark".equals(tag)&&placemarkDepth<0&&inDocument()){placemarkDepth=depth;source=new KmzFeature.Source();currentPoints.clear();return;}
         if(captureDepth>=0||placemarkDepth<0)return;
-        if(depth==placemarkDepth+1&&"name".equals(tag)){captureDepth=depth;field=tag;text.setLength(0);return;}
-        if(!"coordinates".equals(tag))return;
-        final boolean directGeometry=("Point".equals(parent)||"LineString".equals(parent)||"LinearRing".equals(parent));
-        if(!directGeometry)return;
-        // Read only Placemark geometry, never markup in descriptions or extended data.
-        for(String container:stack){
-            if("Placemark".equals(container))break;
-            if(!Arrays.asList("coordinates","Point","LineString","LinearRing","outerBoundaryIs","innerBoundaryIs","Polygon","MultiGeometry").contains(container))return;
+        if(depth==placemarkDepth+1&&"name".equals(tag)){capture(depth,tag);return;}
+        if(depth==placemarkDepth+2&&"ExtendedData".equals(parent)&&"Data".equals(tag)){
+            dataDepth=depth;key=attrs.getValue("name");title=null;value=null;return;
         }
-        captureDepth=depth;field=tag;kind=parent;text.setLength(0);
+        if(dataDepth>=0&&depth==dataDepth+1&&(tag.equals("value")||tag.equals("displayName"))){capture(depth,tag);return;}
+        if(depth==placemarkDepth+3&&tag.equals("SimpleData")&&parent.equals("SchemaData")&&above(2).equals("ExtendedData")){
+            key=attrs.getValue("name");capture(depth,tag);return;
+        }
+        if(tag.equals("Polygon")&&polygonDepth<0&&geomDepth<0&&directFeature()){
+            polygonDepth=depth;outer=null;holes.clear();ringsInBoundary=0;polygonComplete=true;outerSeen=false;return;
+        }
+        if(polygonDepth>=0&&depth==polygonDepth+1&&(tag.equals("outerBoundaryIs")||tag.equals("innerBoundaryIs"))){
+            if(tag.equals("outerBoundaryIs")){if(outerSeen)polygonComplete=false;outerSeen=true;}return;
+        }
+        if(geomDepth<0){
+            boolean linearRing=tag.equals("LinearRing")&&((polygonDepth>=0&&depth==polygonDepth+2&&(parent.equals("outerBoundaryIs")||parent.equals("innerBoundaryIs")))||directFeature());
+            if(linearRing||(polygonDepth<0&&(tag.equals("Point")||tag.equals("LineString"))&&directFeature())){
+                geomDepth=depth;kind=tag;coords=null;coordinateSeen=false;mode="";
+            }
+        }else if(depth==geomDepth+1){
+            if(tag.equals("coordinates")){if(coordinateSeen){coords=null;return;}coordinateSeen=true;capture(depth,tag);}
+            else if(tag.equals("altitudeMode")||tag.equals("gx:altitudeMode"))capture(depth,"altitudeMode");
+        }
+    }
+    private void capture(int depth,String what){captureDepth=depth;field=what;text.setLength(0);}
+    private String above(int index){int i=0;for(String tag:stack)if(i++==index)return tag;return "";}
+    private boolean inDocument(){
+        for(String tag:stack)if(!tag.equals("Placemark")&&!tag.equals("Folder")&&!tag.equals("Document")&&!tag.equals("kml"))return false;
+        return true;
+    }
+    private boolean directFeature(){
+        int i=0;for(String tag:stack){if(i++==0)continue;if(i==stack.size()-placemarkDepth+1)return tag.equals("Placemark");if(!tag.equals("MultiGeometry"))return false;}return false;
     }
     @Override public void characters(char[] ch,int start,int count)throws SAXException {
         if(captureDepth<0||stack.size()!=captureDepth)return;
@@ -66,23 +94,69 @@ final class KmzGeometry extends DefaultHandler2 {
         text.append(ch,start,count);
     }
     @Override public void endElement(String uri,String local,String q)throws SAXException {
-        int depth=stack.size();
+        final int depth=stack.size();
         if(depth==captureDepth){
-            if("name".equals(field))name=text.toString().trim();
-            else addGeometry(kind,text.toString());
+            String literal=text.toString();
+            switch(field){
+                case "name": source.name=literal;break;
+                case "coordinates":coords=coordinates(literal);break;
+                case "value":value=literal;break;
+                case "displayName":title=literal;break;
+                case "SimpleData":source.fields.add(new KmzFeature.Field(key==null?"":key,"",literal));break;
+                case "altitudeMode":mode=literal.trim();break;
+            }
             captureDepth=-1;text.setLength(0);
         }
+        if(depth==dataDepth){source.fields.add(new KmzFeature.Field(key==null?"":key,title==null?"":title,value==null?"":value));dataDepth=-1;}
+        if(depth==geomDepth){
+            finishGeometry();geomDepth=-1;coords=null;
+        }
+        if(polygonDepth>=0&&depth==polygonDepth+1){
+            // Every declared boundary must contain one supported, closed ring.
+            if((stack.peek().equals("outerBoundaryIs")||stack.peek().equals("innerBoundaryIs"))&&ringsInBoundary!=1)polygonComplete=false;
+            ringsInBoundary=0;
+        }
+        if(depth==polygonDepth){
+            int start=result.lines.size();
+            if(outer!=null)result.lines.add(outer);result.lines.addAll(holes);
+            int count=result.lines.size()-start;
+            if(count>0)result.kmzFeatures.add(new KmzFeature(KmzFeature.Type.POLYGON,source,start,count,polygonComplete&&outer!=null,Double.NaN,""));
+            polygonDepth=-1;holes.clear();outer=null;
+        }
         if(depth==placemarkDepth){
-            for(Importer.Pt p:currentPoints){p.name=name.isEmpty()?String.valueOf(++pointNumber):name;result.points.add(p);}
-            currentPoints.clear();placemarkDepth=-1;
+            for(Importer.Pt p:currentPoints){String n=source.name==null?"":source.name.trim();p.name=n.isEmpty()?String.valueOf(++pointNumber):n;result.points.add(p);}
+            currentPoints.clear();placemarkDepth=-1;source=null;
         }
         stack.pop();
     }
-    private void addGeometry(String kind,String value)throws SAXException {
-        List<double[]> coords=new ArrayList<>();
-        java.util.regex.Matcher tokens=TOKEN.matcher(value);
+    private int ringsInBoundary;
+    private void finishGeometry(){
+        if(polygonDepth>=0)ringsInBoundary++;
+        boolean ring=kind.equals("LinearRing");
+        if(coords==null||coords.size()<(ring?3:kind.equals("Point")?1:2)||(kind.equals("Point")&&coords.size()!=1)){
+            result.skipped++;if(polygonDepth>=0)polygonComplete=false;return;
+        }
+        if(kind.equals("Point")){
+            double[] p=coords.get(0);
+            result.kmzFeatures.add(new KmzFeature(KmzFeature.Type.POINT,source,result.points.size()+currentPoints.size(),1,true,p.length>2?p[2]:Double.NaN,mode));
+            currentPoints.add(new Importer.Pt("",p[0],p[1],p.length>2?p[2]:0).hasZ(p.length>2));
+            return;
+        }
+        if(ring&&coords.size()==3&&same(coords.get(0),coords.get(2))){result.skipped++;if(polygonDepth>=0)polygonComplete=false;return;}
+        Importer.Line line=new Importer.Line();line.layer="KML";line.closed=ring;line.pts=coords;
+        if(polygonDepth>=0){
+            polygonComplete&=KmzFeature.ringClosed(coords);
+            if(above(1).equals("outerBoundaryIs")&&outer==null)outer=line;else holes.add(line);
+        }else{
+            result.kmzFeatures.add(new KmzFeature(ring?KmzFeature.Type.OUTLINE:KmzFeature.Type.LINE,source,result.lines.size(),1,!ring||KmzFeature.ringClosed(coords),Double.NaN,""));
+            result.lines.add(line);
+        }
+    }
+    private static boolean same(double[] a,double[] b){return a[0]==b[0]&&a[1]==b[1];}
+    private List<double[]> coordinates(String value)throws SAXException {
+        List<double[]> parsed=new ArrayList<>();java.util.regex.Matcher tokens=TOKEN.matcher(value);
         while(tokens.find()){
-            if(tokens.end()-tokens.start()>160){result.skipped++;return;}
+            if(tokens.end()-tokens.start()>160)return null;
             String[] parts=tokens.group().split(",",-1);
             try{
                 if(parts.length<2||parts.length>3)throw new NumberFormatException();
@@ -91,17 +165,9 @@ final class KmzGeometry extends DefaultHandler2 {
                 if(++vertices>MAX_VERTICES)throw limit();
                 double z=Double.NaN;
                 if(parts.length==3&&!parts[2].isEmpty())try{z=Double.parseDouble(parts[2]);}catch(NumberFormatException ignored){}
-                coords.add(Double.isFinite(z)?new double[]{lon,lat,z}:new double[]{lon,lat});
-            }catch(NumberFormatException bad){result.skipped++;return;} // do not connect across an invalid vertex
+                parsed.add(Double.isFinite(z)?new double[]{lon,lat,z}:new double[]{lon,lat});
+            }catch(NumberFormatException bad){return null;} // do not connect across an invalid vertex
         }
-        if("Point".equals(kind)){
-            if(coords.size()!=1){result.skipped++;return;}double[] p=coords.get(0);
-            currentPoints.add(new Importer.Pt("",p[0],p[1],p.length>2?p[2]:0).hasZ(p.length>2));
-            return;
-        }
-        boolean closed="LinearRing".equals(kind);
-        if(coords.size()<(closed?3:2)){result.skipped++;return;}
-        if(closed){double[] first=coords.get(0),last=coords.get(coords.size()-1);if(coords.size()==3&&first[0]==last[0]&&first[1]==last[1]){result.skipped++;return;}}
-        Importer.Line line=new Importer.Line();line.layer="KML";line.closed=closed;line.pts=coords;result.lines.add(line);
+        return parsed;
     }
 }

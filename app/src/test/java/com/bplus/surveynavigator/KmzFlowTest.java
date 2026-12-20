@@ -62,7 +62,7 @@ public class KmzFlowTest {
     }
     private static void shot(View root,String name)throws Exception{
         String dir=System.getenv("BPLUS_KMZ_PROOF_DIR");if(dir==null)return;
-        int w=1080,h=2232;
+        int w=1080,h=2280;
         for(int i=0;i<3;i++){
             root.forceLayout();root.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));
             root.layout(0,0,w,h);root.getViewTreeObserver().dispatchOnPreDraw();idle();
@@ -115,10 +115,49 @@ public class KmzFlowTest {
             android.graphics.Point xy=kmz.getProjection().toPixels(new org.osmdroid.util.GeoPoint(24.7,46.7),null);
             MotionEvent tap=MotionEvent.obtain(0,0,MotionEvent.ACTION_UP,xy.x,xy.y,0);
             try{assertTrue(kmz.getOverlays().get(0).onSingleTapConfirmed(tap,kmz));}finally{tap.recycle();}
-            assertNotNull(find(root,"Point name from file: BM-42"));shot(root,"en-hybrid-fixture-selected");
+            assertNotNull(find(root,"BM-42"));shot(root,"en-hybrid-fixture-selected");
             tap(find(root,"Close view"));assertEquals(originalZoom,a.map.getZoomLevelDouble(),0);assertEquals(originalCenter.getLatitude(),a.map.getMapCenter().getLatitude(),0);
             assertEquals(originalCenter.getLongitude(),a.map.getMapCenter().getLongitude(),0);
         }
+    }
+    @Test public void propertiesTapTargetsAndSavedData() throws Exception {
+        RuntimeEnvironment.getApplication().getSharedPreferences("sn",0).edit().clear().putString("lang","ar").putString("theme","dark").putString("map","nomap").commit();
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();Importer.Result input=KmzGeometry.read(KmzPropertiesTest.FIXTURE);
+            KmzViewLibrary library=new KmzViewLibrary(a.getNoBackupFilesDir());String key=library.save("fixture.kmz",input).info.key;
+            KmzViewLibrary.Scene scene=library.read(key);
+            assertEquals("1,487.260 m²",scene.features.get(0).source.name);
+            assertEquals("REF",scene.features.get(0).source.fields.get(0).value);
+            assertTrue(Double.isFinite(scene.features.get(2).area));
+            assertEquals("  raw  ",scene.features.get(1).source.fields.get(0).value);
+            String project=a.store.csv();
+            KmzViewerUi viewer=new KmzViewerUi(a);Method open=KmzViewerUi.class.getDeclaredMethod("open",KmzViewLibrary.Scene.class);open.setAccessible(true);open.invoke(viewer,scene);
+            View root=await("إغلاق العرض");shot(root,"ar-geometry-overview");
+            KmzPreviewMap map=root.findViewWithTag("kmz-survey-map");
+            tapCoordinate(map,.002,.002);assertNotNull(find(root,"خصائص النقطة"));assertNotNull(find(root,"1,487.260 m²"));assertNotNull(find(root,"0.0 m"));
+            shot(root,"ar-properties-point");
+            KmzPropertiesCard card=root.findViewWithTag("kmz-properties-card");assertEquals(View.VISIBLE,card.getVisibility());
+            clickDescription(card,"إغلاق الخصائص");assertEquals(View.GONE,card.getVisibility());
+            tapCoordinate(map,.0005,.003);assertNotNull(find(root,"خصائص الخط"));assertNotNull(find(root,"111.32 m"));assertNull(find(root,"المساحة الأفقية"));
+            shot(root,"ar-properties-line");clickDescription(card,"إغلاق الخصائص");
+            tapCoordinate(map,.003,.0005);assertNotNull(find(root,"خصائص الحدّ"));assertNotNull(find(root,"1,450 m²"));assertNotNull(find(root,"المساحة الأفقية"));
+            shot(root,"ar-properties-polygon");clickDescription(card,"إغلاق الخصائص");
+            tapCoordinate(map,.003,.003);assertEquals(View.GONE,card.getVisibility()); // within the hole, away from its edges
+            assertEquals(project,a.store.csv());viewer.close();
+        }
+    }
+    private static void clickDescription(View v,String desc){
+        if(desc.contentEquals(v.getContentDescription()==null?"":v.getContentDescription())){tap(v);return;}
+        if(v instanceof ViewGroup){ViewGroup group=(ViewGroup)v;for(int i=0;i<group.getChildCount();i++)clickDescription(group.getChildAt(i),desc);}
+    }
+    private static void tapCoordinate(KmzPreviewMap map,double lat,double lon){
+        if(map.getWidth()==0){
+            View root=map.getRootView();root.measure(View.MeasureSpec.makeMeasureSpec(1080,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(2232,View.MeasureSpec.EXACTLY));
+            root.layout(0,0,1080,2232);map.reset();idle();
+        }
+        Point xy=map.getProjection().toPixels(new org.osmdroid.util.GeoPoint(lat,lon),null);
+        MotionEvent event=MotionEvent.obtain(0,0,MotionEvent.ACTION_UP,xy.x,xy.y,0);
+        try{map.getOverlays().get(0).onSingleTapConfirmed(event,map);}finally{event.recycle();}
     }
     @Test public void independentReadersKeepMinimalCopiesAndUnsafeNamesCannotDeleteAnything() throws Exception {
         File root=RuntimeEnvironment.getApplication().getNoBackupFilesDir();
