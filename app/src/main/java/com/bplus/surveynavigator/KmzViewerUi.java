@@ -69,15 +69,19 @@ final class KmzViewerUi {
         bar.addView(titles,new LinearLayout.LayoutParams(0,-2,1));Button close=u.button(u.t("Close view", "إغلاق العرض"),false);
         close.setOnClickListener(v->dialog.dismiss());bar.addView(close);root.addView(bar,u.lp(-1,-2,0,0,0,10));
         FrameLayout surface=new FrameLayout(activity);surface.setBackground(u.round(u.chip,12));surface.setClipToOutline(true);
-        TextView selection=u.label("",14,u.text,true);selection.setVisibility(View.GONE);
-        KmzPreviewMap map=new KmzPreviewMap(activity,scene,name->{
-            selection.setVisibility(name==null?View.GONE:View.VISIBLE);
-            if(name!=null)selection.setText(u.t("Point name from file: ","اسم النقطة في الملف: ")+name);
+        KmzPreviewMap[] holder=new KmzPreviewMap[1];
+        KmzPropertiesCard card=new KmzPropertiesCard(activity,scene,()->{holder[0].clearSelection();cardClosed(surface);});
+        KmzPreviewMap map=holder[0]=new KmzPreviewMap(activity,scene,(feature,tapY)->{
+            boolean opening=card.getVisibility()!=View.VISIBLE;card.show(feature);
+            if(opening&&feature!=null)surface.post(()->{
+                if(card.getVisibility()==View.VISIBLE&&card.getHeight()>0&&tapY>card.getTop()-u.dp(24))
+                    holder[0].scrollBy(0,tapY-Math.max(u.dp(35),card.getTop()-u.dp(38)));
+            });
         });
         TextView status=u.label(map.sourceLabel()+" · "+counts(scene.info.points,scene.info.lines),13,u.sub,false);
         root.addView(status,u.lp(-1,-2,0,0,0,8));
         if(scene.info.legacy||scene.info.lines==0){
-            String note=scene.info.legacy?u.t("Older preview. Open the original KMZ again to reread its geometry.","هذه معاينة سابقة. افتح ملف KMZ الأصلي مجددًا لإعادة قراءة عناصره.")
+            String note=scene.info.legacy?u.t("Older preview. Reopen the original KMZ for geometry and properties.","هذه معاينة سابقة. أعد فتح ملف KMZ الأصلي لعرض العناصر والخصائص.")
                     :u.t("No lines or boundaries were read from this file.","لم تُقرأ خطوط أو حدود من هذا الملف.");
             root.addView(u.label(note,13,u.sub,false),u.lp(-1,-2,0,0,0,7));
         }
@@ -89,10 +93,24 @@ final class KmzViewerUi {
             controls.addView(c,u.lp(u.dp(48),u.dp(48),0,0,0,5));
         }
         FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-2,-2,Gravity.LEFT|Gravity.BOTTOM);cp.leftMargin=u.dp(8);cp.bottomMargin=u.dp(8);surface.addView(controls,cp);
+        FrameLayout.LayoutParams cardParams=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
+        cardParams.setMargins(u.dp(6),0,u.dp(6),u.dp(6));surface.addView(card,cardParams);
+        surface.addOnLayoutChangeListener((v,left,top,right,bottom,ol,ot,or,ob)->card.capHeight((int)((bottom-top)*.66f)));
+        surface.getViewTreeObserver().addOnPreDrawListener(()->{
+            for(int i=0;i<controls.getChildCount();i++){
+                View button=controls.getChildAt(i);
+                boolean hidden=card.getVisibility()==View.VISIBLE&&controls.getTop()+button.getBottom()>card.getTop();
+                int visibility=hidden?View.INVISIBLE:View.VISIBLE;
+                if(button.getVisibility()!=visibility)button.setVisibility(visibility);
+            }
+            return true;
+        });
         root.addView(surface,new LinearLayout.LayoutParams(-1,0,1));
-        root.addView(selection,u.lp(-1,-2,0,6,0,0));
         root.addView(u.label(u.t("Map tiles depend on availability. The project is unchanged.","تظهر خريطة الأساس حسب توفرها. لم يتغير المشروع."),13,u.sub,false),u.lp(-1,-2,0,9,0,0));
         mapDialog=dialog;dialog.setOnDismissListener(d->{map.onDetach();if(mapDialog==dialog)mapDialog=null;});
         dialog.setContentView(root);Window w=dialog.getWindow();w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));dialog.show();w.setLayout(-1,-1);
+    }
+    private static void cardClosed(FrameLayout surface){
+        KmzPropertiesCard card=surface.findViewWithTag("kmz-properties-card");if(card!=null)card.show(null);
     }
 }
