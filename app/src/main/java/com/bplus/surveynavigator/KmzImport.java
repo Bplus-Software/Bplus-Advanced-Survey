@@ -59,7 +59,7 @@ final class KmzImport {
                 byte[] bytes = out.toByteArray();
                 CRC32 crc = new CRC32(); crc.update(bytes);
                 if (bytes.length != chosen.getSize() || crc.getValue() != chosen.getCrc()) throw new Failure(Reason.INVALID);
-                return Importer.parseKml(text(bytes));
+                return KmzGeometry.read(text(bytes));
             } catch (Failure e) { throw e; }
             catch (IOException | IllegalArgumentException e) { throw new Failure(Reason.INVALID); }
         } finally { temp.delete(); }

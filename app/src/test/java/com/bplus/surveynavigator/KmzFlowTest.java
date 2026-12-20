@@ -84,6 +84,42 @@ public class KmzFlowTest {
         assertFalse(ourApp(new Intent(Intent.ACTION_VIEW).setDataAndType(OPAQUE,"application/zip")));
         assertFalse(ourApp(new Intent(Intent.ACTION_SEND).setType("application/zip")));
     }
+    @Test public void hybridStyleUsesRealSurveyMapPipelineWithoutTheProjectOverlay() throws Exception {
+        RuntimeEnvironment.getApplication().getSharedPreferences("sn",0).edit().clear().putString("lang","en").putString("theme","dark").putString("map","nomap").commit();
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();var originalZoom=a.map.getZoomLevelDouble();var originalCenter=a.map.getMapCenter();
+            a.store.prefs.edit().putString("map","hybrid").commit(); // main map stays offline; exercise preview style separately
+            byte[] source=KmzImportTest.archive("doc.kml",KmzImportTest.KML);Source provider=new Source();
+            provider.data=new File(a.getCacheDir(),"synthetic-hybrid.kmz");Files.write(provider.data.toPath(),source);
+            ProviderInfo info=new ProviderInfo();info.authority=OPAQUE.getAuthority();provider.attachInfo(a,info);
+            ShadowContentResolver.registerProviderInternal(info.authority,provider);
+            Shadows.shadowOf(a.getContentResolver()).registerInputStreamSupplier(OPAQUE,()->new ByteArrayInputStream(source));
+            a.onNewIntent(new Intent(Intent.ACTION_VIEW).setDataAndType(OPAQUE,KmzImport.MIME));
+            View rv=await("Open KMZ");tap(find(rv,"View only"));View root=await("Close view");
+            KmzPreviewMap kmz=root.findViewWithTag("kmz-survey-map");assertNotNull(kmz);assertNotSame(a.map,kmz);
+            assertEquals("EsriWorldImagery",kmz.getTileProvider().getTileSource().name());
+            assertTrue(kmz.getOverlayManager().getTilesOverlay().isEnabled());
+            assertEquals(2,kmz.getOverlays().size());assertFalse(kmz.getOverlays().contains(a.map.getOverlays().get(0)));
+            // A local, deterministic tile image for visual testing. Never fetch a test location from a map provider.
+            Bitmap tile=Bitmap.createBitmap(256,256,Bitmap.Config.ARGB_8888);Canvas background=new Canvas(tile);background.drawColor(0xff36453b);
+            Paint paint=new Paint();paint.setColor(0xff687460);paint.setStrokeWidth(4);
+            for(int x=15;x<256;x+=45)background.drawLine(x,0,x+60,256,paint);
+            for(int y=10;y<256;y+=45)background.drawLine(0,y,256,y-40,paint);
+            org.osmdroid.tileprovider.MapTileProviderBase real=kmz.getTileProvider();
+            kmz.setTileProvider(new org.osmdroid.tileprovider.MapTileProviderBase(MainActivity.surveyBaseTileSource("hybrid")){
+                public android.graphics.drawable.Drawable getMapTile(long index){return new android.graphics.drawable.BitmapDrawable(a.getResources(),tile);}
+                public int getMinimumZoomLevel(){return 0;}public int getMaximumZoomLevel(){return 22;}
+                public org.osmdroid.tileprovider.modules.IFilesystemCache getTileWriter(){return null;}public long getQueueSize(){return 0;}
+            });real.detach();kmz.getOverlays().remove(0).onDetach(kmz);
+            shot(root,"en-hybrid-fixture");
+            android.graphics.Point xy=kmz.getProjection().toPixels(new org.osmdroid.util.GeoPoint(24.7,46.7),null);
+            MotionEvent tap=MotionEvent.obtain(0,0,MotionEvent.ACTION_UP,xy.x,xy.y,0);
+            try{assertTrue(kmz.getOverlays().get(0).onSingleTapConfirmed(tap,kmz));}finally{tap.recycle();}
+            assertNotNull(find(root,"Point name from file: BM-42"));shot(root,"en-hybrid-fixture-selected");
+            tap(find(root,"Close view"));assertEquals(originalZoom,a.map.getZoomLevelDouble(),0);assertEquals(originalCenter.getLatitude(),a.map.getMapCenter().getLatitude(),0);
+            assertEquals(originalCenter.getLongitude(),a.map.getMapCenter().getLongitude(),0);
+        }
+    }
     @Test public void independentReadersKeepMinimalCopiesAndUnsafeNamesCannotDeleteAnything() throws Exception {
         File root=RuntimeEnvironment.getApplication().getNoBackupFilesDir();
         KmzViewLibrary first=new KmzViewLibrary(root);
@@ -123,7 +159,10 @@ public class KmzFlowTest {
             String originalProject=a.store.csv();byte[] originalProjectFile=Files.readAllBytes(new File(new File(a.getFilesDir(),"projects"),a.store.currentId()+".json").toPath());
             a.onNewIntent(new Intent(Intent.ACTION_VIEW).setDataAndType(OPAQUE,KmzImport.MIME));
             review=await("فتح KMZ");assertTrue(find(review,"عرض فقط").performClick());idle();
-            View map=await("إغلاق العرض");assertNotNull(find(map,"site-42.KMZ"));shot(map,"ar-view-only");
+            View map=await("إغلاق العرض");assertNotNull(find(map,"site-42.KMZ"));
+            KmzPreviewMap geoMap=map.findViewWithTag("kmz-survey-map");assertNotNull(geoMap);assertNotSame(a.map,geoMap);
+            assertFalse(geoMap.getOverlayManager().getTilesOverlay().isEnabled());
+            assertNull(find(map,"BM-42"));shot(map,"ar-view-only");
             assertEquals(originalProject,a.store.csv());assertTrue(find(map,"إغلاق العرض").performClick());idle();
             assertArrayEquals(originalProjectFile,Files.readAllBytes(new File(new File(a.getFilesDir(),"projects"),a.store.currentId()+".json").toPath()));
             assertArrayEquals(source,Files.readAllBytes(provider.data.toPath()));
@@ -137,7 +176,7 @@ public class KmzFlowTest {
             map=await("إغلاق العرض");assertNotNull(find(map,"site-42.KMZ"));tap(find(map,"إغلاق العرض"));
             tap(tools);list=await("اختيار ملف للعرض");tap(find(list,"⋯"));
             View confirm=await("إزالة من القائمة");tap(find(confirm,"إزالة من القائمة"));
-            await("مفيش ملفات للعرض لسه");assertTrue(library.list().isEmpty());
+            await("لا توجد معاينات محفوظة بعد");assertTrue(library.list().isEmpty());
             assertArrayEquals(source,Files.readAllBytes(provider.data.toPath()));assertEquals(originalProject,a.store.csv());
             assertArrayEquals(originalProjectFile,Files.readAllBytes(new File(new File(a.getFilesDir(),"projects"),a.store.currentId()+".json").toPath()));
             // Choosing a file from the library goes directly to view-only, never to an import confirmation.
