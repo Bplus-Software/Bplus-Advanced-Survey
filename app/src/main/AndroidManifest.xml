@@ -43,6 +43,7 @@
                 <data android:mimeType="text/csv"/>
                 <data android:mimeType="text/comma-separated-values"/>
                 <data android:mimeType="application/vnd.google-earth.kml+xml"/>
+                <data android:mimeType="application/vnd.google-earth.kmz"/>
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND"/>
@@ -64,6 +65,7 @@
                 <data android:mimeType="text/csv"/>
                 <data android:mimeType="text/comma-separated-values"/>
                 <data android:mimeType="application/vnd.google-earth.kml+xml"/>
+                <data android:mimeType="application/vnd.google-earth.kmz"/>
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
@@ -129,6 +131,19 @@
                 <data android:pathPattern=".*\\..*\\.kml"/>
                 <data android:pathPattern=".*\\.KML"/>
                 <data android:pathPattern=".*\\..*\\.KML"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>
+                <data android:host="*"/>
+                <data android:mimeType="*/*"/>
+                <data android:pathPattern=".*\\.kmz"/>
+                <data android:pathPattern=".*\\..*\\.kmz"/>
+                <data android:pathPattern=".*\\.KMZ"/>
+                <data android:pathPattern=".*\\..*\\.KMZ"/>
             </intent-filter>
         </activity>
         <service android:name=".MockLocationService" android:exported="false" android:foregroundServiceType="specialUse">

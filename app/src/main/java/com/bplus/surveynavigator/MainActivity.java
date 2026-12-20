@@ -1101,7 +1101,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     /** The 4 add actions, shared by the dropdown body and reachable by tests. */
     private LinearLayout addMenuBody(Runnable dismiss) {
         LinearLayout b = ui.vbox(); b.setPadding(ui.dp(10), ui.dp(6), ui.dp(10), ui.dp(6));
-        String[][] items = {{"imp", ui.t("Import CAD / points file (DXF, CSV, KML)", "استيراد ملف كاد / نقاط (DXF, CSV, KML)"), "i"}, {"pin", ui.t("Add point manually", "إدخال نقطة يدويًا"), "m"}, {"text", ui.t("Add text at map center", "إضافة نص في وسط الخريطة"), "t"}, {"save", ui.t("Save points file (choose system and format)", "حفظ ملف النقاط (اختر النظام والصيغة)"), "s"}};
+        String[][] items = {{"imp", ui.t("Import CAD / points file (DXF, CSV, KML, KMZ)", "استيراد ملف كاد / نقاط (DXF, CSV, KML, KMZ)"), "i"}, {"pin", ui.t("Add point manually", "إدخال نقطة يدويًا"), "m"}, {"text", ui.t("Add text at map center", "إضافة نص في وسط الخريطة"), "t"}, {"save", ui.t("Save points file (choose system and format)", "حفظ ملف النقاط (اختر النظام والصيغة)"), "s"}};
         for (String[] it : items) {
             LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(13), 0, ui.dp(13)); r.addView(icon(it[0], 24, ui.primary));
             TextView t = ui.label(it[1], 15, ui.text, false); t.setPaddingRelative(ui.dp(14), 0, 0, 0); r.addView(t);
@@ -2509,10 +2509,12 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION); sourceUri = u.toString(); }
         catch (Exception e1) { try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); sourceUri = u.toString(); } catch (Exception e2) { } }
         final String originalUri = sourceUri;
+        final String destinationProject = store.currentId();
         new Thread(() -> {
             try {
                 String name = "file";
                 try (Cursor c = getContentResolver().query(u, null, null, null, null)) { if (c != null && c.moveToFirst()) { int ix = c.getColumnIndex(OpenableColumns.DISPLAY_NAME); if (ix >= 0 && c.getString(ix) != null) name = c.getString(ix); } }
+                if (isKmz(u, name, data.getType())) { importKmz(u, name, destinationProject); return; }
                 ByteArrayOutputStream bo = new ByteArrayOutputStream();
                 try (InputStream in = getContentResolver().openInputStream(u)) {
                     byte[] b = new byte[32768]; int k, tot = 0;
@@ -2555,11 +2557,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (u == null) return;
         in.putExtra("sn_handled", true);
         final Uri uri = u;
+        final String destinationProject = store.currentId();
         new Thread(() -> {
             try {
                 String name = "file";
                 try (Cursor c = getContentResolver().query(uri, null, null, null, null)) { if (c != null && c.moveToFirst()) { int ix = c.getColumnIndex(OpenableColumns.DISPLAY_NAME); if (ix >= 0 && c.getString(ix) != null) name = c.getString(ix); } } catch (Exception ignored) { }
                 if (name.equals("file") && uri.getLastPathSegment() != null) name = uri.getLastPathSegment();
+                if (isKmz(uri, name, in.getType())) { importKmz(uri, name, destinationProject); return; }
                 ByteArrayOutputStream bo = new ByteArrayOutputStream();
                 try (InputStream is = getContentResolver().openInputStream(uri)) {
                     byte[] b = new byte[32768]; int k, tot = 0;
@@ -2571,6 +2575,55 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 runOnUiThread(() -> ui.dlg(this).setView(ui.msg(ui.t("Could not open the file: ", "تعذر فتح الملف: ") + ex.getMessage())).setPositiveButton(ui.t("OK", "حسنًا"), null).show());
             }
         }).start();
+    }
+
+    private boolean isKmz(Uri uri, String name, String intentMime) {
+        if (KmzImport.matches(name, intentMime) || KmzImport.matches(uri.getLastPathSegment(), null)) return true;
+        try { return KmzImport.matches(null, getContentResolver().getType(uri)); }
+        catch (RuntimeException ignored) { return false; }
+    }
+
+    // Use the same worker-side path for the picker and external intents.
+    private void importKmz(Uri uri, String name, String projectId) throws IOException {
+        final Importer.Result result;
+        try (InputStream stream = getContentResolver().openInputStream(uri)) {
+            if (stream == null) throw new IOException(ui.t("Could not read the KMZ file", "تعذرت قراءة ملف KMZ"));
+            result = KmzImport.read(stream, getCacheDir());
+        } catch (KmzImport.Failure e) {
+            String message;
+            switch (e.reason) {
+                case LIMIT: message = ui.t("KMZ is too large or contains too many files", "ملف KMZ كبير أو يحتوي على ملفات كثيرة"); break;
+                case NO_KML: message = ui.t("No KML document inside this KMZ", "لا يوجد ملف KML داخل ملف KMZ"); break;
+                case MULTIPLE: message = ui.t("This KMZ has several KML documents. Extract and import the one you need.", "يحتوي ملف KMZ على عدة ملفات KML. استخرج الملف المطلوب واستورده."); break;
+                default: message = ui.t("Invalid or unreadable KMZ", "ملف KMZ غير صالح أو تعذرت قراءته"); break;
+            }
+            throw new IOException(message, e);
+        }
+        if (PointsImport.nothingToImport(result)) throw new IOException(ui.t("No supported points or lines in this KMZ", "لا توجد نقاط أو خطوط مدعومة في ملف KMZ"));
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || !sameKmzProject(projectId)) return;
+            LinearLayout body = ui.vbox();
+            body.addView(ui.label(result.points.size() + ui.t(" points", " نقطة") + " · " + result.lines.size()
+                    + ui.t(" lines / boundaries", " خط / حد"), 15, ui.text, true));
+            body.addView(ui.label(ui.t("WGS 84 coordinates. Images, styles and external links are not imported.",
+                    "إحداثيات WGS 84. لا تُستورد الصور أو التنسيقات أو الروابط الخارجية."), 13, ui.sub, false), ui.lp(-1, -2, 0, 8, 0, 8));
+            Dialog[] dialog = new Dialog[1];
+            Button add = ui.button(ui.t("Import geometry", "استيراد النقاط والخطوط"), true);
+            add.setOnClickListener(v -> {
+                dialog[0].dismiss();
+                if (sameKmzProject(projectId)) finishImportChecked(result, name, null, Crs.geo());
+            });
+            body.addView(add, ui.lp(-1, -2, 0, 4, 0, 0));
+            body.addView(textButton(ui.t("Cancel", "إلغاء"), v -> dialog[0].dismiss()));
+            dialog[0] = sheet(ui.t("Import KMZ", "استيراد KMZ"), name, body, null, null);
+        });
+    }
+
+    private boolean sameKmzProject(String projectId) {
+        if (Objects.equals(projectId, store.currentId())) return true;
+        toast(ui.t("The project changed. Open the KMZ again to import it here.",
+                "اتغير المشروع. افتح ملف KMZ مرة تانية علشان تستورده هنا."));
+        return false;
     }
 
     // ------------------------------------------------------------ import sheets (cleaner layout)
