@@ -103,8 +103,8 @@ public class KmzFlowTest {
             // A local, deterministic tile image for visual testing. Never fetch a test location from a map provider.
             Bitmap tile=Bitmap.createBitmap(256,256,Bitmap.Config.ARGB_8888);Canvas background=new Canvas(tile);background.drawColor(0xff36453b);
             Paint paint=new Paint();paint.setColor(0xff687460);paint.setStrokeWidth(4);
-            for(int x=15;x<256;x+=45)background.drawLine(x,0,x+60,256,paint);
-            for(int y=10;y<256;y+=45)background.drawLine(0,y,256,y-40,paint);
+            for(int x=0;x<256;x+=64)background.drawLine(x,0,x,256,paint);
+            for(int y=0;y<256;y+=64)background.drawLine(0,y,256,y,paint);
             org.osmdroid.tileprovider.MapTileProviderBase real=kmz.getTileProvider();
             kmz.setTileProvider(new org.osmdroid.tileprovider.MapTileProviderBase(MainActivity.surveyBaseTileSource("hybrid")){
                 public android.graphics.drawable.Drawable getMapTile(long index){return new android.graphics.drawable.BitmapDrawable(a.getResources(),tile);}

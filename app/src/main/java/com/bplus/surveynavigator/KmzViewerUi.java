@@ -21,7 +21,7 @@ final class KmzViewerUi {
     KmzViewerUi(MainActivity a){activity=a;library=new KmzViewLibrary(a.getNoBackupFilesDir());}
     private void post(Runnable r){activity.runOnUiThread(()->{if(!activity.isFinishing()&&!activity.isDestroyed())r.run();});}
     private void message(String en,String ar){post(()->Toast.makeText(activity,ui().t(en,ar),Toast.LENGTH_LONG).show());}
-    String counts(int points,int lines){return points+ui().t(" points"," نقطة")+" · "+lines+ui().t(" lines / boundaries"," خط / حد");}
+    String counts(int points,int lines){return ui().t("Points: ","النقاط: ")+points+" · "+ui().t("Lines and outlines: ","الخطوط والحدود: ")+lines;}
     void saveAndOpen(String name,Importer.Result result){
         IO.execute(()->{
             try {KmzViewLibrary.Scene scene=library.save(name,result);post(()->open(scene));}

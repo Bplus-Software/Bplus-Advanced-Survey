@@ -49,7 +49,7 @@ final class KmzPreviewMap extends MapView {
         BoundingBox box=BoundingBox.fromGeoPoints(fit);
         if(box.getLatNorth()-box.getLatSouth()<.00000001&&Math.abs(box.getLonEast()-box.getLonWest())<.00000001){
             getController().setZoom(18.0);getController().setCenter(fit.get(0));
-        }else zoomToBoundingBox(box,false,ui.dp(24),20.0,null);
+        }else zoomToBoundingBox(box,false,ui.dp(62),20.0,null);
         invalidate();
     }
     @Override public void onDetach(){if(!detached){detached=true;super.onDetach();}}
