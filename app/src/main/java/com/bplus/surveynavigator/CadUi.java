@@ -135,17 +135,22 @@ final class CadUi {
         cardX.setOnClickListener(v -> closeCard());   // every panel dismisses with an X (Basem Dec 10)
         FrameLayout.LayoutParams xp = new FrameLayout.LayoutParams(ui.dp(26), ui.dp(26), Gravity.TOP | Gravity.END); xp.topMargin = ui.dp(6); xp.setMarginEnd(ui.dp(6));   // fully inside the card corner, never half-hidden (Basem, Dec 10)
         cw.addView(cardX, xp);
-        // undo / redo - added BEFORE the card wrap: the card may cover them (accepted), its X never hides behind them (Dec 10)
+        // Saved KMZ files / undo / redo on the physical right, under any open card.
         LinearLayout ur = ui.vbox();
+        View files=a.fab("folder",false,46,v->a.openSavedKmzViews());files.setTag("map-view-files");
+        files.setContentDescription(ui.t("View-only files", "ملفات العرض فقط"));
+        ur.setGravity(Gravity.CENTER_HORIZONTAL);ur.addView(files,ui.lp(ui.dp(46),ui.dp(46),0,0,0,9));
         undoB = a.fab("undo", false, 40, v -> { if (cancelPendingEdit()) return; if (store.undo()) { clearSel(); a.deselectPoint(); changed(); } });
         redoB = a.fab("redo", false, 40, v -> { if (ownsMapTaps()) return; if (store.redo()) { clearSel(); a.deselectPoint(); changed(); } });
+        undoB.setTag("map-undo");redoB.setTag("map-redo");
+        undoB.setContentDescription(ui.t("Undo", "تراجع"));redoB.setContentDescription(ui.t("Redo", "إعادة"));
         ur.addView(undoB, ui.lp(ui.dp(40), ui.dp(40), 0, 0, 0, 8)); ur.addView(redoB, new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)));
-        FrameLayout.LayoutParams up = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT); up.setMargins(ui.dp(15), ui.dp(268), ui.dp(15), 0);
+        FrameLayout.LayoutParams up = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT); up.setMargins(ui.dp(12), ui.dp(174), ui.dp(12), 0);
         f.addView(ur, up); undoRedoBox = ur;
         FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM); cp.setMargins(ui.dp(10), 0, ui.dp(10), ui.dp(78));
         f.addView(cw, cp);
         cw.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> { clampCardMargins(); updateZoomMargin(); });
-        a.mapRail().addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob) -> { updateZoomMargin(); });
+        f.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob) -> { if(b-t!=ob-ot||r-l!=orr-ol)updateZoomMargin(); });
         refreshBar(); updateUndo();
     }
     View undoRedoBox;   // package-visible for tests
@@ -187,9 +192,9 @@ final class CadUi {
         bar.setVisibility(vis); updateUndoRedoVis();
         if (!v) { setCardVisibility(View.GONE); cross.setVisibility(View.GONE); } else refreshCard();
     }
-    /** Undo/redo step away while a selection card is open: the card may cover icons (accepted), icons never stack on each other or block the X (Basem, Dec 10). */
+    /** Shared occlusion hides covered controls individually while keeping their positions. */
     void updateUndoRedoVis() {
-        if (undoRedoBox != null) undoRedoBox.setVisibility(cadShown && !(card != null && card.getVisibility() == View.VISIBLE) ? View.VISIBLE : View.GONE);
+        if (undoRedoBox != null) undoRedoBox.setVisibility(cadShown ? View.VISIBLE : View.GONE);
     }
 
     private LinearLayout barButton(String ic, String nm, View.OnClickListener cb) {
@@ -643,26 +648,15 @@ final class CadUi {
         map.post(() -> {
             int w = rootF.getWidth(), h = rootF.getHeight();
             if (w <= 0 || h <= 0) return;
-            int columnHeight = a.mapZoomCol.getHeight();
-            if (columnHeight <= 0) columnHeight = ui.dp(112);
-            // The lenses stay at the map midpoint, even when a card covers them.
-            int top = Math.max(ui.dp(8), (h - columnHeight) / 2);
-            float rl = a.railLeftPx();
-            int gravity = Gravity.TOP | (rl >= 0 && rl + ui.dp(23) < w / 2f ? Gravity.RIGHT : Gravity.LEFT);
-            FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) a.mapZoomCol.getLayoutParams();
-            if (p.topMargin != top || p.gravity != gravity || p.bottomMargin != 0) {
-                p.topMargin = top; p.bottomMargin = 0; p.gravity = gravity;
-                a.mapZoomCol.setLayoutParams(p);
-            }
-            if (undoRedoBox != null) {   // undo/redo ride under the button rail on the rail's side: never stacked on the rail, the lenses, or the card's X (visual defect, Dec 10)
-                int urH = undoRedoBox.getHeight() > 0 ? undoRedoBox.getHeight() : ui.dp(88);
-                float rb = a.railBottomPx();
-                int urTop = Math.max(ui.dp(268), (rb >= 0 ? Math.round(rb) : ui.dp(308)) + ui.dp(8));
-                urTop = Math.min(urTop, Math.max(ui.dp(8), h - urH - ui.dp(96)));
-                int urGravity = Gravity.TOP | (rl >= 0 && rl + ui.dp(23) < w / 2f ? Gravity.LEFT : Gravity.RIGHT);
-                FrameLayout.LayoutParams up2 = (FrameLayout.LayoutParams) undoRedoBox.getLayoutParams();
-                if (up2.topMargin != urTop || up2.gravity != urGravity) { up2.topMargin = urTop; up2.gravity = urGravity; undoRedoBox.setLayoutParams(up2); }
-            }
+            if (undoRedoBox == null) return;
+            int groupHeight=ui.dp(143);
+            int plusBottomMargin=ui.dp(h<ui.dp(490)?86:108);
+            View add=a.mapRail();FrameLayout.LayoutParams ap=(FrameLayout.LayoutParams)add.getLayoutParams();
+            if(ap.bottomMargin!=plusBottomMargin){ap.bottomMargin=plusBottomMargin;add.setLayoutParams(ap);}
+            int latest=h-plusBottomMargin-ui.dp(46+14)-groupHeight;
+            int top=Math.max(ui.dp(8),Math.min((h-groupHeight)/2,latest));
+            FrameLayout.LayoutParams p=(FrameLayout.LayoutParams)undoRedoBox.getLayoutParams();
+            if(p.topMargin!=top){p.topMargin=top;undoRedoBox.setLayoutParams(p);}
         });
     }
     /** Bottom panels are centered cards of a fixed width (approved Dec 10: الكروت فى نص الشاشه بالعرض), with a pointer triangle under the card aiming at the Select cell. */
@@ -4093,7 +4087,7 @@ final class CadUi {
             float w = getWidth();
             float[] smp = loupeSamplePx(); float sx = smp[0], sy = smp[1];
             float cx = sx, cy = sy - R - ui.dp(70);
-            float minCx = R + ui.dp(8), maxCx = w - R - ui.dp(8);
+            float minCx = R + ui.dp(66), maxCx = w - R - ui.dp(66);
             float rl = a.railLeftPx(), rr = a.railRightPx();
             if (rl > w / 2f) maxCx = Math.min(maxCx, rl - R - ui.dp(10));        // rail on the right: stay left of it
             else if (rr > 0) minCx = Math.max(minCx, rr + R + ui.dp(10));        // rail on the left: stay right of it

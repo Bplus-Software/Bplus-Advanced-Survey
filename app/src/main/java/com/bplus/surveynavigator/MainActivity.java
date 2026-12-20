@@ -59,9 +59,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private boolean settingsAdvanced;
     private int settingsAnchor = -1;
     private int settingsOffset;
-    private boolean railResetPending;
     private boolean guiding = false, guideMap = false;
-    FrameLayout locFab; private Icon locIcon; android.widget.PopupWindow addPopup, attrPopup; View attrSegBtn;
+    FrameLayout locFab; private LinearLayout mapPositionCol; private Icon locIcon; android.widget.PopupWindow addPopup, attrPopup; View attrSegBtn;
     private boolean followReq = false, followPaused = false, mapTouched = false; private final float[] dragXY = new float[2];
     int workItems = 0;   // how many things workBounds() found (points + shape vertices + texts)
     // map
@@ -450,7 +449,6 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private void showTab(int t) {
         if(t!=0 && cad!=null) cad.cancelPendingEdit();
         tab = t; guiding = false; applyMode();
-        if (t == 0 && railResetPending) { railResetPending = false; map.post(this::applySavedRailPosition); }
         if (t == 1) refreshPoints();
         else if (t == SETTINGS_TAB) refreshSettingsView();
     }
@@ -475,6 +473,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         guidePanel.setVisibility(guiding && !guideMap ? View.VISIBLE : View.GONE);
         mapNormalTop.setVisibility(guiding ? View.GONE : View.VISIBLE);
         mapNormalFabs.setVisibility(guiding ? View.GONE : View.VISIBLE);
+        mapPositionCol.setVisibility(guiding ? View.GONE : View.VISIBLE);
         mapGuideTop.setVisibility(guiding ? View.VISIBLE : View.GONE);
         mapGuideBottom.setVisibility(guiding ? View.VISIBLE : View.GONE);
         if (mapGuideFabs != null) mapGuideFabs.setVisibility(guiding && guideMap ? View.VISIBLE : View.GONE);
@@ -534,24 +533,30 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         top.addView(styleSeg, ui.lp(-1, -2, 0, 10, 0, 0));
         rebuildStyleSeg();
         f.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP)); mapNormalTop = top;
-        // normal fabs: the button rail. Right side by default; long-press drags it, position is remembered (approved mockup, Dec 8).
-        LinearLayout fabs = ui.vbox();
-        locFab = fab("loc", false, 46, v -> locateMe());
-        locFab.setOnLongClickListener(v -> { toggleFollow(); return true; });
-        fabs.addView(locFab, ui.lp(ui.dp(46), ui.dp(46), 0, 0, 0, 10));
-        fabs.addView(fab("fit", false, 46, v -> fitToWork()), ui.lp(ui.dp(46), ui.dp(46), 0, 0, 0, 10));
-        fabs.addView(fab("plus", true, 46, v -> addMenu(v)), new LinearLayout.LayoutParams(ui.dp(46), ui.dp(46)));
-        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START); fp.setMargins(ui.dp(12), ui.dp(150), ui.dp(12), 0);
-        f.addView(fabs, fp); mapNormalFabs = fabs;
-        // app-styled zoom in/out: dark rounded magnifiers, left side by default, slightly above map center by default
-        LinearLayout zoomCol = ui.vbox();
-        zoomCol.addView(fab("zoomin", false, 46, v -> map.getController().zoomIn()), ui.lp(ui.dp(46), ui.dp(46), 0, 0, 0, 10));
-        zoomCol.addView(fab("zoomout", false, 46, v -> map.getController().zoomOut()), ui.lp(ui.dp(46), ui.dp(46), 0, 0, 0, 10));
-        FrameLayout.LayoutParams zp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL | Gravity.LEFT); zp.setMargins(ui.dp(12), 0, ui.dp(12), 0);
-        f.addView(zoomCol, zp); mapZoomCol = zoomCol;
-        makeRailMovable(f, fabs);
-        f.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> { if (r - l != orr - ol || b - t != ob - ot) applyRailPos(f, fabs); });
-        f.post(() -> applyRailPos(f, fabs));
+        // Physical left in both languages: locate/follow, fit, zoom in, zoom out.
+        LinearLayout left=ui.vbox();left.setTag("map-left-shortcuts");
+        mapPositionCol=ui.vbox();
+        locFab=fab("loc",false,46,v->locateMe());locFab.setTag("map-locate-follow");
+        locFab.setContentDescription(ui.t("My location. Hold to toggle tracking", "موقعي. اضغط مطولًا لتبديل التتبع"));
+        locFab.setOnLongClickListener(v->{toggleFollow();return true;});
+        mapPositionCol.addView(locFab,ui.lp(ui.dp(46),ui.dp(46),0,0,0,10));
+        View fit=fab("fit",false,46,v->fitToWork());fit.setTag("map-fit-work");
+        fit.setContentDescription(ui.t("Fit drawing", "عرض الرسم كاملًا"));
+        mapPositionCol.addView(fit,ui.lp(ui.dp(46),ui.dp(46),0,0,0,10));
+        left.addView(mapPositionCol);
+        mapZoomCol=ui.vbox();
+        View more=fab("zoomin",false,46,v->map.getController().zoomIn());more.setTag("map-zoom-in");more.setContentDescription(ui.t("Zoom in","تكبير"));
+        View less=fab("zoomout",false,46,v->map.getController().zoomOut());less.setTag("map-zoom-out");less.setContentDescription(ui.t("Zoom out","تصغير"));
+        mapZoomCol.addView(more,ui.lp(ui.dp(46),ui.dp(46),0,0,0,10));
+        mapZoomCol.addView(less,ui.lp(ui.dp(46),ui.dp(46),0,0,0,0));
+        left.addView(mapZoomCol);
+        FrameLayout.LayoutParams zp=new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER_VERTICAL|Gravity.LEFT);zp.leftMargin=ui.dp(12);f.addView(left,zp);
+        // Separate lower right Add button. Never rides with the history stack.
+        LinearLayout add=ui.vbox();
+        View plus=fab("plus",true,46,v->addMenu(v));plus.setTag("map-add");plus.setContentDescription(ui.t("Add", "إضافة"));
+        add.addView(plus,ui.lp(ui.dp(46),ui.dp(46),0,0,0,0));
+        FrameLayout.LayoutParams ap=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.RIGHT);ap.rightMargin=ui.dp(12);ap.bottomMargin=ui.dp(108);
+        f.addView(add,ap);mapNormalFabs=add;
         // selected card
         LinearLayout sc = ui.vbox(); sc.setBackground(ui.round(ui.card, 16)); sc.setElevation(ui.dp(4)); sc.setPadding(ui.dp(16), ui.dp(12), ui.dp(12), ui.dp(12));   // stacked: title row, full-width readouts, buttons row - buttons never squeeze the text (device screenshot Dec 10)
         LinearLayout trow = ui.hbox(); selTitle = ui.label("", 17, ui.text, true); trow.addView(selTitle, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -637,11 +642,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     /** Hide each covered button without taking it out of the row or changing its touch bounds.
      * Checking after layout also handles a dragged rail, a resized card, and a card that just closed. */
     private void installMapControlOcclusion(FrameLayout mapFrame, LinearLayout headerRow) {
-        Rect control = new Rect(), menuCover = new Rect(), layerCover = new Rect();
+        Rect control = new Rect(), menuCover = new Rect(), layerCover = new Rect(), headerCover = new Rect(), barCover = new Rect(), addCover = new Rect();
         int[] mapOrigin = new int[2], layerOrigin = new int[2];
         Rect[] cover = {new Rect(), new Rect(), new Rect(), new Rect(), new Rect(), new Rect()};
         View[] cards = {selCard, emptyCard, mapGuideTop, mapGuideBottom, cad.cardWrap, styleSeg};
-        ViewGroup[] controls = {headerRow, (ViewGroup)mapNormalFabs, mapZoomCol, (ViewGroup)mapGuideFabs, (ViewGroup)cad.undoRedoBox};
+        ViewGroup[] controls = {headerRow, (ViewGroup)mapNormalFabs, mapPositionCol, mapZoomCol, (ViewGroup)mapGuideFabs, (ViewGroup)cad.undoRedoBox};
         android.view.ViewTreeObserver.OnPreDrawListener listener = () -> {
             if (!mapFrame.isShown()) return true;
             for (int i = 0; i < cards.length; i++) {
@@ -665,6 +670,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 int left = layerOrigin[0] - mapOrigin[0], top = layerOrigin[1] - mapOrigin[1];
                 layerCover.set(left, top, left + layer.getWidth(), top + layer.getHeight());
             }
+            mapCover(mapFrame,mapNormalTop,headerCover);mapCover(mapFrame,cad.bar,barCover);mapCover(mapFrame,mapNormalFabs,addCover);
             for (ViewGroup group : controls) {
                 if (!group.isShown()) continue;
                 for (int j = group == headerRow ? 1 : 0; j < group.getChildCount(); j++) {
@@ -675,6 +681,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     boolean covered = false;
                     for (Rect r : cover) if (!r.isEmpty() && Rect.intersects(r, control)) { covered = true; break; }
                     if (!covered) covered = Rect.intersects(menuCover, control) || Rect.intersects(layerCover, control);
+                    if(!covered&&group!=headerRow)covered=Rect.intersects(headerCover,control)||Rect.intersects(barCover,control);
+                    if(!covered&&group==cad.undoRedoBox)covered=Rect.intersects(addCover,control);
                     int visibility = covered ? View.INVISIBLE : View.VISIBLE;
                     if (v.getVisibility() != visibility) v.setVisibility(visibility);
                 }
@@ -687,45 +695,14 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         });
     }
 
-    // ------------------------------------------------------------ movable button rail
-    private void applyRailPos(FrameLayout f, LinearLayout fabs) {
-        FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) fabs.getLayoutParams();
-        int rw = fabs.getWidth() > 0 ? fabs.getWidth() : ui.dp(46), rh = fabs.getHeight() > 0 ? fabs.getHeight() : ui.dp(102);
-        float fx = store.prefs.getFloat("railX", -1f), fy = store.prefs.getFloat("railY", -1f);
-        int x = fx < 0 ? f.getWidth() - rw - ui.dp(12) : Math.round(fx * f.getWidth());
-        int y = fy < 0 ? ui.dp(150) : Math.round(fy * f.getHeight());
-        int in = ui.dp(12); x = Math.max(in, Math.min(x, Math.max(in, f.getWidth() - rw - in))); y = Math.max(0, Math.min(y, Math.max(0, f.getHeight() - rh)));   // snapped rail keeps a 12dp inset from the screen edge (approved Dec 9)
-        p.gravity = Gravity.TOP | Gravity.LEFT; p.leftMargin = x; p.topMargin = y; p.rightMargin = 0;
-        fabs.setLayoutParams(p);
-        cad.clampCardMargins(); cad.updateZoomMargin();
+    private static void mapCover(FrameLayout map,View view,Rect target){
+        target.setEmpty();if(view!=null&&view.isShown()&&view.getWidth()>0&&view.getHeight()>0){
+            target.set(0,0,view.getWidth(),view.getHeight());map.offsetDescendantRectToMyCoords(view,target);
+        }
     }
-    private void makeRailMovable(FrameLayout f, LinearLayout fabs) {
-        final boolean[] drag = {false}; final float[] down = new float[4];
-        View.OnLongClickListener lc = v -> { drag[0] = true; v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); return true; };
-        View.OnTouchListener tl = (v, ev) -> {
-            FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) fabs.getLayoutParams();
-            switch (ev.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN: down[0] = ev.getRawX(); down[1] = ev.getRawY(); down[2] = p.leftMargin; down[3] = p.topMargin; break;
-                case MotionEvent.ACTION_MOVE:
-                    if (drag[0]) {   // vertical slide only; the rail snaps live to the nearer screen edge (approved Dec 9)
-                        int y = Math.round(down[3] + ev.getRawY() - down[1]);
-                        y = Math.max(0, Math.min(y, Math.max(0, f.getHeight() - fabs.getHeight())));
-                        int maxX = Math.max(0, f.getWidth() - fabs.getWidth());
-                        int x = (down[2] + ev.getRawX() - down[0]) < maxX / 2f ? ui.dp(12) : Math.max(ui.dp(12), maxX - ui.dp(12));   // snap with a 12dp inset (approved Dec 9)
-                        p.gravity = Gravity.TOP | Gravity.LEFT; p.leftMargin = x; p.topMargin = y; fabs.setLayoutParams(p);
-                        cad.clampCardMargins(); cad.updateZoomMargin();
-                        return true;
-                    }
-                    break;
-                case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL:
-                    if (drag[0]) { drag[0] = false; store.prefs.edit().putFloat("railX", p.leftMargin / (float) Math.max(1, f.getWidth())).putFloat("railY", p.topMargin / (float) Math.max(1, f.getHeight())).apply(); return true; }
-                    break;
-                default: break;
-            }
-            return false;
-        };
-        for (int i = 0; i < fabs.getChildCount(); i++) { View ch = fabs.getChildAt(i); if (ch != locFab) ch.setOnLongClickListener(lc); ch.setOnTouchListener(tl); }
-    }
+
+    // Retain obsolete saved rail preferences for rollback; the approved shortcuts use fixed positions.
+    void openSavedKmzViews(){kmzViewer.list();}
     /** Rail edges in map-container pixels, for keeping the loupe clear. -1 when unknown. */
     LinearLayout mapZoomCol;   // the app-styled zoom in/out column (Dec 10)
     private Dialog selectionOwningSheet;
@@ -3331,10 +3308,6 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         content.addView(panels[SETTINGS_TAB], SETTINGS_TAB, new FrameLayout.LayoutParams(-1, -1));
     }
 
-    private void applySavedRailPosition() {
-        if (mapNormalFabs instanceof LinearLayout) applyRailPos((FrameLayout) mapNormalFabs.getParent(), (LinearLayout) mapNormalFabs);
-    }
-
     /** Preference changes that don't alter the app theme/language stay in this activity and keep the user's project and viewport. */
     private void applySettingsChange() {
         if (cad != null) cad.reloadInteractionSettings();
@@ -3391,7 +3364,6 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         boolean lup = store.prefs.getBoolean("loupe", true);
         ce.addView(switchRow("search", ui.t("Magnifier loupe", "العدسة المكبرة"), ui.t("Shows above your finger while dragging", "تظهر فوق إصبعك أثناء السحب"), lup, v -> { store.prefs.edit().putBoolean("loupe", !lup).apply(); applySettingsChange(); }));
         ce.addView(ui.divider());
-        ce.addView(valueRow(ui.t("Map button position", "موضع أزرار الخريطة"), ui.t("Right side · long-press and slide up or down · snaps to the nearer edge · tap to reset", "الجهة اليمنى · اضغط مطولًا واسحب رأسيًا · يثبت على أقرب حافة · المس لإعادة الضبط"), ui.t("Reset", "إعادة"), v -> { store.prefs.edit().remove("railX").remove("railY").apply(); railResetPending = true; applySettingsChange(); }));
         col.addView(numberDisplayCard());
         // Show the effective marker setting on all five shapes, retaining actual map status colors.
         LinearLayout pm = ui.cardBox(); pm.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);

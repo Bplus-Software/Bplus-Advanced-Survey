@@ -268,7 +268,11 @@ public class Layout31Test {
         assertFalse(lang + ": undo/redo never stack on the zoom lenses" + dbg, android.graphics.Rect.intersects(ur, zoom));
     }
     private void assertCardOpenClean(String lang) {   // card OPEN: undo/redo hidden, X clear of rail and lenses
-        assertEquals(lang + ": undo/redo step away while a card is open", View.GONE, a.cad.undoRedoBox.getVisibility());
+        assertEquals(lang + ": history stack keeps its position while a card is open", View.VISIBLE, a.cad.undoRedoBox.getVisibility());
+        android.graphics.Rect panel=rectOf(a.cad.card);
+        ViewGroup history=(ViewGroup)a.cad.undoRedoBox;
+        for(int i=0;i<history.getChildCount();i++)if(android.graphics.Rect.intersects(panel,rectOf(history.getChildAt(i))))
+            assertEquals(View.INVISIBLE,history.getChildAt(i).getVisibility());
         android.graphics.Rect x = rectOf(a.cad.cardX);
         for (ViewGroup group : new ViewGroup[] {(ViewGroup)a.mapRail(), a.mapZoomCol})
             for (int i=0;i<group.getChildCount();i++) {

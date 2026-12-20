@@ -125,15 +125,13 @@ public class R30Test {
             } else { a.cad.toolPopup.dismiss(); idle(); }
         }
     }
-    @Test public void zoomSitsAtMidLeftAndFlipsAwayFromMovedRail() {
-        FrameLayout root = (FrameLayout) a.mapZoomCol.getParent();
-        FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) a.mapZoomCol.getLayoutParams();
-        assertTrue(root.getHeight() > 0);
-        assertEquals(Gravity.LEFT, p.gravity & Gravity.HORIZONTAL_GRAVITY_MASK);
-        assertEquals("midpoint on the map's vertical centre (Basem, Dec 10: عدسات الزوم فالنص)", root.getHeight() / 2, p.topMargin + a.mapZoomCol.getHeight() / 2, 1);
-        a.store.prefs.edit().putFloat("railX", 0f).apply();
-        root.layout(0, 0, root.getWidth(), root.getHeight() - 1); idle(); layoutMap();
-        assertEquals(Gravity.RIGHT, ((FrameLayout.LayoutParams) a.mapZoomCol.getLayoutParams()).gravity & Gravity.HORIZONTAL_GRAVITY_MASK);
+    @Test public void fourControlsStayAtMidLeftWithLegacyRailSetting() {
+        View left=(View)a.mapZoomCol.getParent();FrameLayout root=(FrameLayout)left.getParent();
+        assertTrue(root.getHeight()>0);assertEquals(a.ui.dp(12),left.getLeft());
+        assertEquals(root.getHeight()/2,(left.getTop()+left.getBottom())/2,1);
+        a.store.prefs.edit().putFloat("railX",0f).apply();
+        root.layout(0,0,root.getWidth(),root.getHeight()-1);idle();layoutMap();
+        assertEquals(a.ui.dp(12),left.getLeft());assertTrue(a.mapRail().getLeft()>root.getWidth()/2);
     }
     private Dialog layerDetails() {
         a.cad.layersSheet(); idle();
