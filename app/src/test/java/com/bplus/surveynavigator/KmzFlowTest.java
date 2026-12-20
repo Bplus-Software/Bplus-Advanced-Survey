@@ -70,6 +70,9 @@ public class KmzFlowTest {
         Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);root.draw(new Canvas(b));
         try(FileOutputStream out=new FileOutputStream(new File(dir,name+".png"))){assertTrue(b.compress(Bitmap.CompressFormat.PNG,100,out));}b.recycle();
     }
+    private static void tap(View v) {
+        assertNotNull(v);while(!v.isClickable()&&v.getParent() instanceof View)v=(View)v.getParent();assertTrue(v.performClick());idle();
+    }
     private static boolean ourApp(Intent i){
         PackageManager pm=RuntimeEnvironment.getApplication().getPackageManager();
         return pm.queryIntentActivities(i,PackageManager.MATCH_DEFAULT_ONLY).stream().anyMatch(r->"com.bplus.advancedsurvey".equals(r.activityInfo.packageName));
@@ -80,6 +83,18 @@ public class KmzFlowTest {
         assertTrue(ourApp(new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse("content://kmz-fixture/site.42.KMZ"),"application/zip")));
         assertFalse(ourApp(new Intent(Intent.ACTION_VIEW).setDataAndType(OPAQUE,"application/zip")));
         assertFalse(ourApp(new Intent(Intent.ACTION_SEND).setType("application/zip")));
+    }
+    @Test public void independentReadersKeepMinimalCopiesAndUnsafeNamesCannotDeleteAnything() throws Exception {
+        File root=RuntimeEnvironment.getApplication().getNoBackupFilesDir();
+        KmzViewLibrary first=new KmzViewLibrary(root);
+        Importer.Result r=Importer.parseKml(KmzImportTest.KML);
+        String key=first.save("site.kmz",r).info.key;
+        assertEquals(key,first.save("site.kmz",r).info.key);
+        KmzViewLibrary second=new KmzViewLibrary(root);
+        assertEquals(1,second.list().size());KmzViewLibrary.Scene data=second.read(key);
+        assertEquals("site.kmz",data.info.name);assertEquals(46.7,data.points.get(0).e,0);assertFalse(data.points.get(0).hz);
+        assertTrue(data.lines.get(0).closed);assertThrows(IOException.class,()->second.remove("../projects/example.json"));
+        first.remove(key);assertTrue(second.list().isEmpty());assertThrows(IOException.class,()->second.read(key));
     }
     @Test public void externalOpenShareAndPickerUseSameGeometryReview()throws Exception {
         RuntimeEnvironment.getApplication().getSharedPreferences("sn",0).edit().clear().putString("lang","ar").putString("theme","light").putString("map","nomap").commit();
@@ -92,19 +107,48 @@ public class KmzFlowTest {
             int p=a.store.points.size(),l=a.store.lines.size();
             Intent open=new Intent(Intent.ACTION_VIEW).setDataAndType(OPAQUE,KmzImport.MIME).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             a.onNewIntent(open);
-            View review=await("استيراد KMZ");assertNotNull(find(review,"site-42.KMZ"));assertNotNull(find(review,"WGS 84"));
+            View review=await("فتح KMZ");assertNotNull(find(review,"site-42.KMZ"));assertNotNull(find(review,"WGS 84"));
             shot(review,"ar-external-open");assertEquals(p,a.store.points.size());assertEquals(l,a.store.lines.size());
             assertTrue(find(review,"إلغاء").performClick()); idle(); assertEquals(p,a.store.points.size());
             a.onNewIntent(new Intent(Intent.ACTION_SEND).setType(KmzImport.MIME).putExtra(Intent.EXTRA_STREAM,OPAQUE));
-            review=await("استيراد KMZ");assertTrue(find(review,"إلغاء").performClick());idle();
+            review=await("فتح KMZ");assertTrue(find(review,"إلغاء").performClick());idle();
             Method picker=MainActivity.class.getDeclaredMethod("pickFile");picker.setAccessible(true);picker.invoke(a);
             ShadowActivity.IntentForResult req=Shadows.shadowOf(a).getNextStartedActivityForResult();assertEquals(Intent.ACTION_OPEN_DOCUMENT,req.intent.getAction());
             a.onActivityResult(req.requestCode,Activity.RESULT_OK,new Intent().setData(OPAQUE));
-            review=await("استيراد KMZ");assertTrue(find(review,"استيراد النقاط والخطوط").performClick());idle();
+            review=await("فتح KMZ");assertTrue(find(review,"استيراد للمشروع").performClick());idle();
             assertEquals(p+1,a.store.points.size());assertEquals(l+1,a.store.lines.size());
             Store.SPoint point=a.store.points.get(p);assertEquals("BM-42",point.name);assertEquals(620,point.z,0);assertTrue(point.hasZ);
             assertEquals(Crs.geo().key,point.crs);assertTrue(a.store.lines.get(l).closed);assertArrayEquals(source,Files.readAllBytes(provider.data.toPath()));
             assertTrue(a.store.save());Store reloaded=new Store(a);assertEquals(p+1,reloaded.points.size());assertEquals(l+1,reloaded.lines.size());
+            String originalProject=a.store.csv();byte[] originalProjectFile=Files.readAllBytes(new File(new File(a.getFilesDir(),"projects"),a.store.currentId()+".json").toPath());
+            a.onNewIntent(new Intent(Intent.ACTION_VIEW).setDataAndType(OPAQUE,KmzImport.MIME));
+            review=await("فتح KMZ");assertTrue(find(review,"عرض فقط").performClick());idle();
+            View map=await("إغلاق العرض");assertNotNull(find(map,"site-42.KMZ"));shot(map,"ar-view-only");
+            assertEquals(originalProject,a.store.csv());assertTrue(find(map,"إغلاق العرض").performClick());idle();
+            assertArrayEquals(originalProjectFile,Files.readAllBytes(new File(new File(a.getFilesDir(),"projects"),a.store.currentId()+".json").toPath()));
+            assertArrayEquals(source,Files.readAllBytes(provider.data.toPath()));
+            KmzViewLibrary library=new KmzViewLibrary(a.getNoBackupFilesDir());
+            assertEquals(1,library.list().size());assertEquals(1,library.list().get(0).points);assertEquals(1,library.list().get(0).lines);
+            // Revoking provider access must not affect the in-app list or its portable offline geometry.
+            Shadows.shadowOf(a.getContentResolver()).registerInputStreamSupplier(OPAQUE,()->{throw new SecurityException("expired grant");});
+            Method tab=MainActivity.class.getDeclaredMethod("showTab",int.class);tab.setAccessible(true);tab.invoke(a,2);idle();
+            TextView tools=find(a.getWindow().getDecorView(),"ملفات العرض فقط");assertNotNull(tools);tap(tools);
+            View list=await("اختيار ملف للعرض");assertNotNull(find(list,"site-42.KMZ"));shot(list,"ar-view-library");tap(find(list,"site-42.KMZ"));
+            map=await("إغلاق العرض");assertNotNull(find(map,"site-42.KMZ"));tap(find(map,"إغلاق العرض"));
+            tap(tools);list=await("اختيار ملف للعرض");tap(find(list,"⋯"));
+            View confirm=await("إزالة من القائمة");tap(find(confirm,"إزالة من القائمة"));
+            await("مفيش ملفات للعرض لسه");assertTrue(library.list().isEmpty());
+            assertArrayEquals(source,Files.readAllBytes(provider.data.toPath()));assertEquals(originalProject,a.store.csv());
+            assertArrayEquals(originalProjectFile,Files.readAllBytes(new File(new File(a.getFilesDir(),"projects"),a.store.currentId()+".json").toPath()));
+            // Choosing a file from the library goes directly to view-only, never to an import confirmation.
+            list=await("اختيار ملف للعرض");tap(find(list,"اختيار ملف للعرض"));
+            ShadowActivity.IntentForResult viewPicker=Shadows.shadowOf(a).getNextStartedActivityForResult();
+            assertEquals(Intent.ACTION_OPEN_DOCUMENT,viewPicker.intent.getAction());assertNotEquals(req.requestCode,viewPicker.requestCode);
+            assertEquals(0,viewPicker.intent.getFlags() & (Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION));
+            Shadows.shadowOf(a.getContentResolver()).registerInputStreamSupplier(OPAQUE,()->new ByteArrayInputStream(source));
+            a.onActivityResult(viewPicker.requestCode,Activity.RESULT_OK,new Intent().setData(OPAQUE));
+            map=await("إغلاق العرض");tap(find(map,"إغلاق العرض"));
+            assertEquals(1,library.list().size());assertEquals(originalProject,a.store.csv());
         }
     }
 }
