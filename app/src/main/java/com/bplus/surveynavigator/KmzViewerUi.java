@@ -1,0 +1,85 @@
+// Survey Navigator - GPLv3-or-later. See LICENSE.
+package com.bplus.surveynavigator;
+
+import android.app.Dialog;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.view.*;
+import android.widget.*;
+import java.io.IOException;
+import java.util.List;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+
+/** An isolated map and a device-local list, independent of the open project. */
+final class KmzViewerUi {
+    private static final Executor IO=Executors.newSingleThreadExecutor();
+    private final MainActivity activity;
+    private final KmzViewLibrary library;
+    private Dialog mapDialog;
+    private Ui ui(){return activity.ui;}
+    KmzViewerUi(MainActivity a){activity=a;library=new KmzViewLibrary(a.getNoBackupFilesDir());}
+    private void post(Runnable r){activity.runOnUiThread(()->{if(!activity.isFinishing()&&!activity.isDestroyed())r.run();});}
+    private void message(String en,String ar){post(()->Toast.makeText(activity,ui().t(en,ar),Toast.LENGTH_LONG).show());}
+    String counts(int points,int lines){return points+ui().t(" points"," نقطة")+" · "+lines+ui().t(" lines / boundaries"," خط / حد");}
+    void saveAndOpen(String name,Importer.Result result){
+        IO.execute(()->{
+            try {KmzViewLibrary.Scene scene=library.save(name,result);post(()->open(scene));}
+            catch(KmzViewLibrary.Full ex){message("The preview is too large or the list is full. Remove an old view or choose a smaller file.","المعاينة كبيرة أو القائمة ممتلئة. أزل عرضًا قديمًا أو اختر ملفًا أصغر.");}
+            catch(IOException ex){message("Could not save this view", "تعذر حفظ نسخة العرض");}
+        });
+    }
+    void list(){IO.execute(()->{List<KmzViewLibrary.Entry> entries=library.list();post(()->list(entries));});}
+    private void list(List<KmzViewLibrary.Entry> entries){
+        Ui u=ui();LinearLayout body=u.vbox();Dialog[] dialog=new Dialog[1];
+        TextView summary=u.label(u.t("Local copies for viewing only. Nothing is added to the project.","نسخ عرض على الموبايل فقط، من غير إضافة للمشروع."),13,u.sub,false);
+        body.addView(summary,u.lp(-1,-2,0,5,0,8));
+        if(entries.isEmpty())body.addView(u.label(u.t("No saved views yet", "مفيش ملفات للعرض لسه"),14,u.sub,false));
+        for(KmzViewLibrary.Entry entry:entries){
+            LinearLayout row=u.hbox();row.setGravity(Gravity.CENTER_VERTICAL);row.setBackground(u.round(u.chip,12));
+            LinearLayout label=u.vbox();label.setPaddingRelative(u.dp(10),u.dp(8),u.dp(5),u.dp(8));
+            TextView title=u.label(entry.name,15,u.text,true);title.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);label.addView(title);
+            label.addView(u.label(counts(entry.points,entry.lines),12,u.sub,false));row.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+            label.setOnClickListener(v->{dialog[0].dismiss();IO.execute(()->{
+                try {KmzViewLibrary.Scene scene=library.read(entry.key);post(()->open(scene));}
+                catch(IOException ex){message("Could not open this saved view", "تعذر فتح نسخة العرض");}
+            });});
+            TextView more=u.label("⋯",20,u.primary,true);more.setGravity(Gravity.CENTER);more.setContentDescription(u.t("Options for ","خيارات ")+entry.name);
+            row.addView(more,new LinearLayout.LayoutParams(u.dp(48),u.dp(48)));
+            more.setOnClickListener(v->u.dlg(activity).setTitle(u.t("Remove this view?", "إزالة نسخة العرض؟"))
+                .setMessage(u.t("Only the local preview will be removed. The original file and project will not change.","هتتمسح نسخة العرض بس. الملف الأصلي والمشروع مش هيتغيروا."))
+                .setNegativeButton(u.t("Cancel", "إلغاء"),null).setPositiveButton(u.t("Remove view", "إزالة من القائمة"),(d,which)->{
+                    dialog[0].dismiss();IO.execute(()->{try{library.remove(entry.key);}catch(IOException ex){message("Could not remove this view","تعذرت إزالة نسخة العرض");}list();});
+                }).show());
+            body.addView(row,u.lp(-1,-2,0,0,0,6));
+        }
+        Button pick=u.button(u.t("Choose a file to view", "اختيار ملف للعرض"),false);
+        pick.setOnClickListener(v->{dialog[0].dismiss();activity.pickKmzForView();});body.addView(pick,u.lp(-1,-2,0,8,0,5));
+        dialog[0]=activity.sheet(u.t("View-only files", "ملفات العرض فقط"),null,body,null,null);
+    }
+    void close(){if(mapDialog!=null)mapDialog.dismiss();}
+    private void open(KmzViewLibrary.Scene scene){
+        close();
+        Ui u=ui();Dialog dialog=new Dialog(activity);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout root=u.vbox();root.setBackgroundColor(u.card);root.setLayoutDirection(u.ar?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);
+        root.setPadding(u.dp(14),u.dp(14),u.dp(14),u.dp(12));
+        LinearLayout bar=u.hbox();bar.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titles=u.vbox();titles.addView(u.label(u.t("View only", "عرض فقط"),12,u.primary,true));
+        TextView file=u.label(scene.info.name,18,u.text,true);file.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);file.setMaxLines(2);file.setEllipsize(android.text.TextUtils.TruncateAt.END);titles.addView(file);
+        bar.addView(titles,new LinearLayout.LayoutParams(0,-2,1));Button close=u.button(u.t("Close view", "إغلاق العرض"),false);
+        close.setOnClickListener(v->dialog.dismiss());bar.addView(close);root.addView(bar,u.lp(-1,-2,0,0,0,10));
+        FrameLayout surface=new FrameLayout(activity);surface.setBackground(u.round(u.chip,12));surface.setClipToOutline(true);
+        KmzPreviewMap map=new KmzPreviewMap(activity,scene);surface.addView(map,new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout controls=u.vbox();for(String symbol:new String[]{"+","−","⌂"}){
+            TextView c=u.label(symbol,19,u.primary,true);c.setGravity(Gravity.CENTER);c.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);c.setBackground(u.round(u.card,8));
+            c.setContentDescription(symbol.equals("+")?u.t("Zoom in","تكبير"):symbol.equals("−")?u.t("Zoom out","تصغير"):u.t("Fit file","ملاءمة الملف"));
+            c.setOnClickListener(v->{if(symbol.equals("⌂"))map.reset();else map.changeZoom(symbol.equals("+")?1.5f:1/1.5f);});
+            controls.addView(c,u.lp(u.dp(48),u.dp(48),0,0,0,5));
+        }
+        FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-2,-2,Gravity.LEFT|Gravity.BOTTOM);cp.leftMargin=u.dp(8);cp.bottomMargin=u.dp(8);surface.addView(controls,cp);
+        root.addView(surface,new LinearLayout.LayoutParams(-1,0,1));
+        root.addView(u.label(u.t("Offline geometry preview. The project is unchanged.","عرض هندسة الملف بدون اتصال. المشروع ما اتغيّرش."),13,u.sub,false),u.lp(-1,-2,0,9,0,0));
+        mapDialog=dialog;dialog.setOnDismissListener(d->{if(mapDialog==dialog)mapDialog=null;});
+        dialog.setContentView(root);Window w=dialog.getWindow();w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));dialog.show();w.setLayout(-1,-1);
+    }
+}
