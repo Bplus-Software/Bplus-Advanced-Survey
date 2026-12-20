@@ -17,6 +17,7 @@ final class KmzPreviewMap extends MapView {
     private final ArrayList<GeoPoint> fit=new ArrayList<>();
     private final String sourceStyle;
     private boolean detached;
+    private List<Rect> labelObstacles=Collections.emptyList();
 
     KmzPreviewMap(MainActivity a,KmzViewLibrary.Scene scene,Selection selection){
         super(a,a.approxProvider(MainActivity.surveyBaseTileSource(a.store.mapStyle()),!"nomap".equals(a.store.mapStyle())));
@@ -56,9 +57,15 @@ final class KmzPreviewMap extends MapView {
     private GeoPoint vertex(double x,double y){
         GeoPoint p=new GeoPoint(Math.max(-85.05112878,Math.min(85.05112878,y)),x);fit.add(p);return p;
     }
+    void labelObstacles(List<Rect> obstacles){if(!obstacles.equals(labelObstacles)){labelObstacles=obstacles;invalidate();}}
+    List<String> displayedLabels(){return geometry.labels.names();}
+    List<Rect> displayedLabelBounds(){return geometry.labels.boxes();}
     void clearSelection(){geometry.selected=null;geometry.hitOrder=Collections.emptyList();invalidate();}
     private final class FileGeometry extends Overlay {
         private final ArrayList<GeoPoint> points=new ArrayList<>();
+        private final String[] pointNames;
+        private final int[] xs,ys;
+        private final KmzPointLabels labels;
         private final ArrayList<List<GeoPoint>> lines=new ArrayList<>();
         private final ArrayList<Boolean> closed=new ArrayList<>();
         private final List<KmzFeature> features;
@@ -69,13 +76,18 @@ final class KmzPreviewMap extends MapView {
         private KmzFeature selected;
         private List<KmzFeature> hitOrder=Collections.emptyList();
         FileGeometry(KmzViewLibrary.Scene scene,Selection selection){
-            this.selection=selection;
+            this.selection=selection;labels=new KmzPointLabels(ui);
+            xs=new int[scene.points.size()];ys=new int[xs.length];pointNames=new String[xs.length];Arrays.fill(pointNames,"");
             for(Importer.Pt p:scene.points)points.add(vertex(p.e,p.n));
             for(Importer.Line line:scene.lines){
                 ArrayList<GeoPoint> coords=new ArrayList<>();for(double[] p:line.pts)coords.add(vertex(p[0],p[1]));
                 lines.add(coords);closed.add(line.closed&&(scene.info.legacy||KmzFeature.ringClosed(line.pts)));
             }
-            if(!scene.features.isEmpty()){features=scene.features;return;}
+            if(!scene.features.isEmpty()){
+                features=scene.features;
+                for(KmzFeature f:features)if(f.type==KmzFeature.Type.POINT&&f.source!=null)pointNames[f.start]=KmzPointLabels.shortName(f.source.name);
+                return;
+            }
             features=new ArrayList<>();
             // Older caches have no exact source strings or ring grouping. Never infer either.
             for(int i=0;i<points.size();i++)features.add(new KmzFeature(KmzFeature.Type.POINT,null,i,1,false,Double.NaN,""));
@@ -87,12 +99,17 @@ final class KmzPreviewMap extends MapView {
             for(int i=0;i<lines.size();i++)drawLine(canvas,projection,i,false);
             if(selected!=null&&selected.type!=KmzFeature.Type.POINT)for(int i=selected.start;i<selected.start+selected.count;i++)drawLine(canvas,projection,i,true);
             paint.setStyle(Paint.Style.FILL);
+            labels.start(getWidth(),getHeight(),labelObstacles);
             for(int i=0;i<points.size();i++){
                 projection.toPixels(points.get(i),px);
+                xs[i]=px.x;ys[i]=px.y;labels.marker(px.x,px.y);
                 boolean hit=selected!=null&&selected.type==KmzFeature.Type.POINT&&i==selected.start;
                 paint.setColor(hit?Color.WHITE:0xFF142B40);canvas.drawCircle(px.x,px.y,ui.dp(hit?7:5),paint);
                 paint.setColor(0xFF6CB9FA);canvas.drawCircle(px.x,px.y,ui.dp(3),paint);
             }
+            int priority=selected!=null&&selected.type==KmzFeature.Type.POINT?selected.start:-1;
+            if(priority>=0)labels.draw(canvas,pointNames[priority],xs[priority],ys[priority]);
+            for(int i=0;i<pointNames.length;i++)if(i!=priority)labels.draw(canvas,pointNames[i],xs[i],ys[i]);
         }
         private void drawLine(Canvas canvas,Projection projection,int i,boolean hit){
             path.rewind();boolean first=true;

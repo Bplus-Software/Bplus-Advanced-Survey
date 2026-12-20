@@ -3,6 +3,8 @@ package com.bplus.surveynavigator;
 
 import android.app.Dialog;
 import android.graphics.Color;
+import android.graphics.Rect;
+import java.util.ArrayList;
 import android.graphics.drawable.ColorDrawable;
 import android.view.*;
 import android.widget.*;
@@ -97,13 +99,16 @@ final class KmzViewerUi {
         cardParams.setMargins(u.dp(6),0,u.dp(6),u.dp(6));surface.addView(card,cardParams);
         surface.addOnLayoutChangeListener((v,left,top,right,bottom,ol,ot,or,ob)->card.capHeight((int)((bottom-top)*.66f)));
         surface.getViewTreeObserver().addOnPreDrawListener(()->{
+            ArrayList<Rect> obstacles=new ArrayList<>();
+            if(card.getVisibility()==View.VISIBLE)obstacles.add(new Rect(card.getLeft(),card.getTop(),card.getRight(),card.getBottom()));
             for(int i=0;i<controls.getChildCount();i++){
                 View button=controls.getChildAt(i);
                 boolean hidden=card.getVisibility()==View.VISIBLE&&controls.getTop()+button.getBottom()>card.getTop();
                 int visibility=hidden?View.INVISIBLE:View.VISIBLE;
                 if(button.getVisibility()!=visibility)button.setVisibility(visibility);
+                if(!hidden)obstacles.add(new Rect(controls.getLeft()+button.getLeft(),controls.getTop()+button.getTop(),controls.getLeft()+button.getRight(),controls.getTop()+button.getBottom()));
             }
-            return true;
+            map.labelObstacles(obstacles);return true;
         });
         root.addView(surface,new LinearLayout.LayoutParams(-1,0,1));
         root.addView(u.label(u.t("Map tiles depend on availability. The project is unchanged.","تظهر خريطة الأساس حسب توفرها. لم يتغير المشروع."),13,u.sub,false),u.lp(-1,-2,0,9,0,0));

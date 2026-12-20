@@ -23,6 +23,7 @@ final class KmzFeature {
     final double altitude;
     final String altitudeMode;
     double length=Double.NaN,area=Double.NaN;
+    boolean closedLine;
     KmzFeature(Type type,Source source,int start,int count,boolean complete,double altitude,String altitudeMode){
         this.type=type;this.source=source;this.start=start;this.count=count;this.complete=complete;this.altitude=altitude;this.altitudeMode=altitudeMode;
     }
@@ -36,7 +37,10 @@ final class KmzFeature {
                 distance+=Geodesic.WGS84.Inverse(a[1],a[0],b[1],b[0],GeodesicMask.DISTANCE).s12;
             }
             if(Double.isFinite(distance))length=distance;
-            return;
+            // KML LineString can explicitly return to its starting horizontal point.
+            // Do not close gaps or infer holes; this remains a line in the source.
+            closedLine=ringClosed(pts);
+            if(!closedLine)return;
         }
         // Validate in a local unwrapped lon/lat frame; withhold measurements for geometry
         // too wide, too polar, or not fully supported by this topology check.

@@ -21,11 +21,18 @@ public class KmzPropertiesTest {
         a.measure(r.lines);assertEquals(86163.5045,a.area,.1);assertEquals(1776.64056,a.length,.1);
         assertEquals("1,450 m²",a.source.fields.get(0).value);
     }
-    @Test public void closedLineNeverBecomesAPolygonAndInvalidHoleWithholdsMeasurement()throws Exception{
-        Importer.Result r=KmzGeometry.read(FIXTURE.replace(".0035,.0005</coordinates>",".0035,.0005 .0025,.0005</coordinates>")
+    @Test public void explicitlyClosedValidLineGetsAreaAndInvalidHoleWithholdsMeasurement()throws Exception{
+        Importer.Result r=KmzGeometry.read(FIXTURE.replace(".0035,.0005</coordinates>",".0035,.0005 .0035,.0015 .0025,.0015 .0025,.0005</coordinates>")
             .replace(".0035,.0035 .0025,.0035 .0025,.0025",".0035,.0035 .0025,.0035"));
         KmzFeature l=r.kmzFeatures.get(1),p=r.kmzFeatures.get(2);l.measure(r.lines);p.measure(r.lines);
-        assertEquals(222.63898,l.length,.004);assertTrue(Double.isNaN(l.area));assertFalse(p.complete);assertTrue(Double.isNaN(p.area));assertTrue(Double.isNaN(p.length));
+        assertEquals(KmzFeature.Type.LINE,l.type);assertTrue(l.closedLine);assertEquals(443.7875,l.length,.015);assertEquals(12309.07,l.area,.05);assertFalse(p.complete);assertTrue(Double.isNaN(p.area));assertTrue(Double.isNaN(p.length));
+    }
+    @Test public void missingClosingVertexAndSelfIntersectionsNeverBecomeAreas()throws Exception{
+        for(String coordinates:new String[]{"0,0 .001,0 .001,.001 .00000001,0","0,0 .001,.001 .001,0 0,.001 0,0","0,0 .001,0 .002,0 0,0"}){
+            Importer.Result r=KmzGeometry.read("<kml><Placemark><LineString><coordinates>"+coordinates+"</coordinates></LineString></Placemark></kml>");
+            KmzFeature f=r.kmzFeatures.get(0);f.measure(r.lines);
+            assertTrue(Double.isNaN(f.area));assertTrue(Double.isFinite(f.length));
+        }
     }
     @Test public void selfIntersectingAndOutOfShellPolygonsWithholdMeasurement()throws Exception{
         Importer.Result r=KmzGeometry.read(FIXTURE.replace(".004,.002 .004,.004 0,.004",".004,.004 .004,.002 0,.004"));

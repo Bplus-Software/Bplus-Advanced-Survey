@@ -40,7 +40,10 @@ final class KmzPropertiesCard extends LinearLayout {
         if(feature==null){setVisibility(GONE);return;}
         switch(feature.type){
             case POINT:title.setText(t("Point properties","خصائص النقطة"));break;
-            case LINE:title.setText(t("Line properties","خصائص الخط"));break;
+            case LINE:
+            case OUTLINE:
+                title.setText(feature.closedLine?t("Closed line properties","خصائص الخط المغلق"):
+                    feature.type==KmzFeature.Type.OUTLINE?t("Boundary properties","خصائص الحدّ"):t("Line properties","خصائص الخط"));break;
             default:title.setText(t("Boundary properties","خصائص الحدّ"));
         }
         subtitle.setText(t("View only","عرض فقط"));
@@ -97,9 +100,14 @@ final class KmzPropertiesCard extends LinearLayout {
                 row(t("Horizontal perimeter","المحيط الأفقي"),measure(f.length,"m"),Double.isFinite(f.length));
                 if(Double.isFinite(f.area))note("WGS 84. Holes are subtracted from the area; perimeter includes their edges.","بنظام WGS 84. تُطرح الفتحات من المساحة وتُحتسب حدودها ضمن المحيط.");
                 else note("The polygon geometry could not be validated for measurement.","تعذر التحقق من هندسة المضلع لإجراء القياس.");
+            }else if(f.closedLine&&Double.isFinite(f.area)){
+                row(t("Horizontal perimeter","المحيط الأفقي"),measure(f.length,"m"),true);
+                row(t("Horizontal area","المساحة الأفقية"),measure(f.area,"m²"),true);
+                note("Area calculated from the vertices of the closed line on WGS 84.","حُسبت المساحة من رؤوس الخط المغلق بنظام WGS 84.");
             }else{
                 row(t("Horizontal length","الطول الأفقي"),measure(f.length,"m"),Double.isFinite(f.length));
-                note("WGS 84. A line is not a polygon, even if its ends meet.","بنظام WGS 84. لا يُعدّ الخط مضلعًا ولو التقى طرفاه.");
+                if(f.closedLine)note("The closed line could not be validated for measuring area.","تعذر التحقق من هندسة الخط المغلق لحساب مساحته.");
+                else note("An open line has no calculated area.","الخط مفتوح، لذلك لا تُحسب له مساحة.");
             }
         }
         if(f.source!=null)note("Names and attributes are displayed as written in the file. They are not calculated measurements.","تظهر الأسماء والخصائص كما وردت في الملف، ولا تُعدّ قياسات محسوبة.");
