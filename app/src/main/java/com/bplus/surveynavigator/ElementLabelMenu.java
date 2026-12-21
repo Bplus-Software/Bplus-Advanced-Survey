@@ -39,8 +39,8 @@ final class ElementLabelMenu {
     }
     private Enum<?>[] options(ElementLabelChoices.Group g){
         switch(g){
-            case POINTS:return new Enum<?>[]{ElementLabelChoices.Point.NAME,ElementLabelChoices.Point.NAME_CODE,ElementLabelChoices.Point.NAME_Z_CODE,ElementLabelChoices.Point.HIDE};
-            case LINES:return new Enum<?>[]{ElementLabelMode.NAME,ElementLabelMode.LENGTH,ElementLabelMode.HIDE};
+            case POINTS:return new Enum<?>[]{ElementLabelChoices.Point.NAME,ElementLabelChoices.Point.NAME_CODE,ElementLabelChoices.Point.NAME_Z,ElementLabelChoices.Point.NAME_Z_CODE,ElementLabelChoices.Point.HIDE};
+            case LINES:return new Enum<?>[]{ElementLabelMode.NAME,ElementLabelMode.LENGTH,ElementLabelMode.NAME_LENGTH,ElementLabelMode.HIDE};
             default:return new Enum<?>[]{ElementLabelMode.NAME,ElementLabelMode.AREA,ElementLabelMode.LENGTH,ElementLabelMode.NAME_AREA,ElementLabelMode.HIDE};
         }
     }
@@ -67,19 +67,37 @@ final class ElementLabelMenu {
             block.setOnClickListener(v->expand.accept(open==g?null:g));
             content.addView(block,ui.lp(-1,-2,0,3,0,5));
             if(open!=g)continue;
-            LinearLayout list=ui.vbox();list.setPadding(ui.dp(4),ui.dp(3),ui.dp(4),ui.dp(3));list.setBackground(ui.round(ui.chip,8));
+            FrameLayout nested=new FrameLayout(ui.ctx);nested.setTag("element-submenu-"+g.name());
+            int shell=ui.dark?0xff151e27:0xfff7faff, frame=ui.dark?0xff354556:0xffbdcfe1;
+            int active=ui.dark?0xff263f55:0xffd9eaff, badge=ui.dark?0xff23384b:0xffdfedfa;
+            int numberColor=ui.dark?0xff9dd1ff:0xff205e91;
+            LinearLayout list=ui.vbox();list.setPadding(ui.dp(4),ui.dp(3),ui.dp(4),ui.dp(3));
+            android.graphics.drawable.GradientDrawable inside=ui.round(shell,8);inside.setStroke(ui.dp(1),frame);list.setBackground(inside);
+            FrameLayout.LayoutParams listBox=new FrameLayout.LayoutParams(-1,-2);listBox.setMarginStart(ui.dp(8));
+            nested.addView(list,listBox);
+            View rail=new View(ui.ctx);rail.setBackground(ui.round(ui.primary,1));rail.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            FrameLayout.LayoutParams railBox=new FrameLayout.LayoutParams(ui.dp(1),-1,Gravity.START);
+            railBox.topMargin=ui.dp(5);railBox.bottomMargin=ui.dp(5);nested.addView(rail,railBox);
             Enum<?> current=g==ElementLabelChoices.Group.POINTS?choices.points:g==ElementLabelChoices.Group.LINES?choices.lines:choices.polygons;
+            int index=0;
             for(Enum<?> option:options(g)){
                 boolean selected=option==current;
-                LinearLayout row=ui.hbox();row.setMinimumHeight(ui.dp(48));row.setPadding(ui.dp(8),ui.dp(5),ui.dp(8),ui.dp(5));
-                if(selected)row.setBackground(ui.round(ui.card,7));
-                row.addView(ui.label(optionTitle(g,option),13,ui.text,selected),new LinearLayout.LayoutParams(0,-2,1));
+                String rank=ui.ar?String.valueOf((char)('١'+index)):String.valueOf(index+1);index++;
+                LinearLayout row=ui.hbox();row.setMinimumHeight(ui.dp(48));row.setPadding(ui.dp(6),ui.dp(5),ui.dp(6),ui.dp(5));
+                if(selected)row.setBackground(ui.round(active,7));
+                TextView num=ui.label(rank,10,numberColor,true);num.setGravity(Gravity.CENTER);num.setMinWidth(ui.dp(20));num.setMinHeight(ui.dp(20));
+                num.setPadding(ui.dp(3),0,ui.dp(3),0);num.setBackground(ui.round(badge,5));num.setTag("element-rank-"+g.name()+"-"+index);
+                num.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(-2,-2);np.setMarginEnd(ui.dp(7));row.addView(num,np);
+                String title=optionTitle(g,option);
+                row.addView(ui.label(title,13,ui.text,selected),new LinearLayout.LayoutParams(0,-2,1));
                 if(selected)row.addView(new Icon(ui.ctx,"check",ui.primary),new LinearLayout.LayoutParams(ui.dp(18),ui.dp(18)));
-                row.setTag("element-option-"+g.name()+"-"+option.name());row.setSelected(selected);
+                row.setContentDescription(rank+". "+title);row.setTag("element-option-"+g.name()+"-"+option.name());row.setSelected(selected);
                 row.setOnClickListener(v->{ElementLabelChoices.save(prefs,key,g,option);describe(anchor);expand.accept(null);});
                 list.addView(row,new LinearLayout.LayoutParams(-1,-2));
             }
-            content.addView(list,ui.lp(-1,-2,0,0,0,5));
+            LinearLayout.LayoutParams inset=ui.lp(-1,-2,0,0,0,5);inset.setMarginStart(ui.dp(3));inset.setMarginEnd(ui.dp(8));
+            content.addView(nested,inset);
         }
         return content;
     }

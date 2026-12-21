@@ -8,11 +8,12 @@ import java.util.List;
 /** Per-geometry choices. The old mode is a read-only fallback on upgrade. */
 final class ElementLabelChoices {
     enum Point {
-        LEGACY, NAME, NAME_CODE, NAME_Z_CODE, HIDE;
+        LEGACY, NAME, NAME_CODE, NAME_Z_CODE, HIDE, NAME_Z;
         String title(Ui u) {
             switch(this){
                 case LEGACY:return u.t("Current point settings", "إعدادات النقاط الحالية");
                 case NAME_CODE:return u.t("Name and code", "الاسم والكود");
+                case NAME_Z:return u.t("Name and elevation", "الاسم والمنسوب");
                 case NAME_Z_CODE:return u.t("Name, elevation and code", "الاسم والمنسوب والكود");
                 case HIDE:return ElementLabelMode.HIDE.title(u);
                 default:return ElementLabelMode.NAME.title(u);
@@ -24,7 +25,7 @@ final class ElementLabelChoices {
             if(this==HIDE)return out;
             String name=KmzPointLabels.shortName(p.name),code=KmzPointLabels.shortName(p.code);
             if(!name.isEmpty())out.add(name);
-            if(this==NAME_Z_CODE&&p.hasZ&&Double.isFinite(p.z))out.add(NumberDisplay.decimal(p.z,NumberDisplay.places(prefs.getInt(NumberDisplay.ELEVATION,2),2)));
+            if((this==NAME_Z||this==NAME_Z_CODE)&&p.hasZ&&Double.isFinite(p.z))out.add(NumberDisplay.decimal(p.z,NumberDisplay.places(prefs.getInt(NumberDisplay.ELEVATION,2),2)));
             if((this==NAME_CODE||this==NAME_Z_CODE)&&!code.isEmpty())out.add(code);
             return out;
         }
@@ -33,7 +34,7 @@ final class ElementLabelChoices {
             List<String> out=new ArrayList<>(3);
             String name=KmzPointLabels.shortName(src.name);
             if(!name.isEmpty())out.add(name);
-            if(this==NAME_Z_CODE&&Double.isFinite(altitude))out.add(NumberDisplay.decimal(altitude,places));
+            if((this==NAME_Z||this==NAME_Z_CODE)&&Double.isFinite(altitude))out.add(NumberDisplay.decimal(altitude,places));
             if(this==NAME_CODE||this==NAME_Z_CODE){String code=KmzPointLabels.shortName(src.code());if(!code.isEmpty())out.add(code);}
             return String.join("\n",out);
         }
@@ -53,7 +54,7 @@ final class ElementLabelChoices {
         if(named){
             if(!project)points=Point.NAME;
             else if(MapLabels.num(p)&&!MapLabels.z(p))points=MapLabels.code(p)?Point.NAME_CODE:Point.NAME;
-            else if(MapLabels.num(p)&&MapLabels.z(p)&&MapLabels.code(p))points=Point.NAME_Z_CODE;
+            else if(MapLabels.num(p)&&MapLabels.z(p))points=MapLabels.code(p)?Point.NAME_Z_CODE:Point.NAME_Z;
             else points=Point.LEGACY;
         }
         ElementLabelMode lines=old==ElementLabelMode.LENGTH?old:(named&&p.contains(key)?ElementLabelMode.NAME:ElementLabelMode.HIDE);
