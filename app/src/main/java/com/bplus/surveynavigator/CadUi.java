@@ -3183,7 +3183,7 @@ final class CadUi {
     }
 
     static Store.SLine cloneLine(Store.SLine l) {
-        Store.SLine c = new Store.SLine(); c.crs = l.crs; c.layer = l.layer; c.closed = l.closed; c.kind = l.kind; c.param = l.param; c.text = l.text; c.color = l.color; c.colorRgb = l.colorRgb; c.ltype = l.ltype; c.weight = l.weight;
+        Store.SLine c = new Store.SLine(); c.crs = l.crs; c.layer = l.layer; c.closed = l.closed; c.kind = l.kind; c.param = l.param; c.text = l.text; c.color = l.color; c.colorRgb = l.colorRgb; c.ltype = l.ltype; c.weight = l.weight; c.sourceName=l.sourceName;c.sourceBoundary=l.sourceBoundary;
         for (double[] d : l.pts) c.pts.add(d.clone());
         c.hatchSolid = l.hatchSolid; c.hatchPattern = l.hatchPattern; c.hatchAngle = l.hatchAngle; c.hatchScale = l.hatchScale;
         for (java.util.List<double[]> ring : l.islands) { java.util.List<double[]> r2 = new java.util.ArrayList<>(); for (double[] v : ring) r2.add(v.clone()); c.islands.add(r2); }

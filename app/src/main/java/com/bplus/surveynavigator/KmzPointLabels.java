@@ -79,6 +79,16 @@ final class KmzPointLabels {
                 int yy=y-h/2+(layer==0?0:layer==1?-dy:layer==2?dy:layer==3?-dy-gap:layer==4?dy+gap:layer==5?-dy/2:dy/2);
                 if(fits(xx,yy,w,h)&&g.fits(pr,rect)){left=xx;top=yy;placed=true;}
             }
+            // Narrow space (for example a shallow band above a hole) may fall between
+            // the coarse offsets. Search nearby at finer spacing before falling back.
+            for(int r=1;r<=9&&!placed;r++)for(int side=-1;side<=1&&!placed;side+=2){
+                int yy=y-h/2+side*r*Math.max(2,h/6);
+                for(int col=0;col<=8&&!placed;col++){
+                    int offset=col%2==0?-col/2:(col+1)/2;
+                    int xx=x-w/2+offset*Math.max(2,w/7);
+                    if(fits(xx,yy,w,h)&&g.fits(pr,rect)){left=xx;top=yy;placed=true;}
+                }
+            }
         }
         if(!placed&&!fits(left,top,w,h)){
             if(g.perimeter)return;top=y+gap;
@@ -95,7 +105,10 @@ final class KmzPointLabels {
     }
     void draw(Canvas c,String source,int x,int y){
         if(source.isEmpty()||x<0||x>=width||y<0||y>=height)return;
-        StaticLayout t=layout(source);int w=t.getWidth()+2*padding,h=t.getHeight()+padding;
+        String[] values=source.split("\n",3);
+        StaticLayout[] rows=new StaticLayout[values.length];int w=0,h=padding;
+        for(int i=0;i<rows.length;i++){rows[i]=layout(values[i]);w=Math.max(w,rows[i].getWidth());h+=rows[i].getHeight();}
+        w+=2*padding;
         int top=y-h/2;
         for(int side=0;side<2;side++){
             int left=side==0?x+gap+cell:x-gap-cell-w;
@@ -103,7 +116,9 @@ final class KmzPointLabels {
             if(rect.left<2||rect.right>width-2||rect.top<2||rect.bottom>height-2||cells(rect,false))continue;
             mark(rect);boxes.add(new Rect(rect));names.add(source);
             c.drawRoundRect(left,top,left+w,top+h,padding,padding,background);
-            c.save();c.translate(left+padding,top+(h-t.getHeight())/2f);t.draw(c);c.restore();return;
+            c.save();c.translate(left+padding,top+padding/2f);
+            for(StaticLayout row:rows){row.draw(c);c.translate(0,row.getHeight());}
+            c.restore();return;
         }
     }
     List<String> names(){return new ArrayList<>(names);}

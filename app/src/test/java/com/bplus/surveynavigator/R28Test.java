@@ -130,13 +130,13 @@ public class R28Test {
         android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(400, 400, android.graphics.Bitmap.Config.ARGB_8888);
         android.graphics.Canvas cv = new android.graphics.Canvas(bmp);
         ov.labelCache.clear();
-        ov.pointLabel(cv, 0, 100, 100, new java.util.ArrayList<>(), false);
+        ov.pointLabel(cv, 0, 100, 100, new java.util.ArrayList<>(), false, ElementLabelChoices.Point.LEGACY);
         Object first = ov.labelCache.get(0)[6];
         assertNotNull("label built once", first);
-        ov.pointLabel(cv, 0, 200, 100, new java.util.ArrayList<>(), false);
+        ov.pointLabel(cv, 0, 200, 100, new java.util.ArrayList<>(), false, ElementLabelChoices.Point.LEGACY);
         assertSame("same strings reused on the next frame - no rebuild", first, ov.labelCache.get(0)[6]);
         p.name = "269";   // data changed: the cache must not serve the stale label
-        ov.pointLabel(cv, 0, 300, 100, new java.util.ArrayList<>(), false);
+        ov.pointLabel(cv, 0, 300, 100, new java.util.ArrayList<>(), false, ElementLabelChoices.Point.LEGACY);
         Object after = ov.labelCache.get(0)[6];
         assertNotSame("rename invalidates", first, after);
         assertEquals("269", after);

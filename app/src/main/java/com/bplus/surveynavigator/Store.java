@@ -17,6 +17,8 @@ public final class Store {
     }
     public static final class SLine {
         public String crs, layer; public boolean closed; public List<double[]> pts = new ArrayList<>();
+        public String sourceName = "";
+        public int sourceBoundary;
         public int color;    // ACI 1-255, 0 = Auto (areas red / lines green)
         public int colorRgb; // 0xRRGGBB true color, 0 = none
         /** "" plain polyline; "C" circle (pts[0] center, param radius); "A" arc (3 points: start, on-arc, end); "R" revision cloud (boundary vertices, param bulge). */
@@ -280,6 +282,7 @@ public final class Store {
             for (int i = 0; la != null && i < la.length(); i++) {
                 JSONObject j = la.getJSONObject(i); SLine l = new SLine();
                 l.crs = j.optString("crs", "GEO"); l.layer = j.optString("layer"); l.closed = j.optBoolean("closed");
+                l.sourceName=j.optString("sourceName", "");l.sourceBoundary=j.optInt("sourceBoundary",0);
                 l.color = j.optInt("c", 0); l.colorRgb = j.optInt("crgb", 0);
                 l.ltype = j.optString("lt", ""); l.weight = j.optInt("w", 0);
                 l.kind = j.optString("k", ""); l.param = j.optDouble("pr", 0); l.text = j.optString("tx", "");
@@ -363,6 +366,7 @@ public final class Store {
             JSONObject j = new JSONObject(); JSONArray q = new JSONArray();
             for (double[] d : l.pts) q.put(d.length > 2 ? new JSONArray().put(d[0]).put(d[1]).put(d[2]) : new JSONArray().put(d[0]).put(d[1]));
             j.put("crs", l.crs).put("layer", l.layer).put("closed", l.closed).put("p", q);
+            writeSourceLine(j,l.sourceName,l.sourceBoundary);
             if (l.color != 0) j.put("c", l.color); if (l.colorRgb != 0) j.put("crgb", l.colorRgb);
             if (l.ltype != null && !l.ltype.isEmpty()) j.put("lt", l.ltype); if (l.weight != 0) j.put("w", l.weight);
             if (!l.isPlain()) { j.put("k", l.kind); if (l.param != 0) j.put("pr", l.param); if (l.text != null && !l.text.isEmpty()) j.put("tx", l.text); }
@@ -453,6 +457,11 @@ public final class Store {
         if (id == null) return null;
         curId = id; prefs.edit().putString("cur", id).apply(); load(); return id;
     }
+    private static JSONObject writeSourceLine(JSONObject j,String sourceName,int boundary) throws Exception {
+        if(sourceName!=null&&!sourceName.trim().isEmpty())j.put("sourceName",sourceName);
+        if(boundary!=0)j.put("sourceBoundary",boundary);
+        return j;
+    }
     /** Saves imported geographic geometry as a separate project without loading or touching the active one. */
     synchronized String saveNewGeographicProject(String name, Importer.Result result) throws Exception {
         if (!result.geographic || name.trim().isEmpty()) throw new IOException("Invalid geographic project");
@@ -471,7 +480,7 @@ public final class Store {
                 if (p.length < 2 || !KmzViewLibrary.valid(p[0], p[1]) || (p.length > 2 && !Double.isFinite(p[2]))) throw new IOException("Invalid line coordinates");
                 JSONArray q = new JSONArray().put(p[0]).put(p[1]); if (p.length > 2) q.put(p[2]); vertices.put(q);
             }
-            lines.put(new JSONObject().put("crs", crs).put("layer", l.layer == null ? "KML" : l.layer).put("closed", l.closed).put("p", vertices));
+            lines.put(writeSourceLine(new JSONObject().put("crs", crs).put("layer", l.layer == null ? "KML" : l.layer).put("closed", l.closed).put("p", vertices),l.sourceName,l.sourceBoundary));
         }
         if (pts.length() + lines.length() == 0) throw new IOException("No supported project geometry");
         String id; do { id = "p" + java.util.UUID.randomUUID(); } while (file(id).exists());

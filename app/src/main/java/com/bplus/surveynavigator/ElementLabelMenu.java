@@ -18,15 +18,77 @@ final class ElementLabelMenu {
     ElementLabelMenu(Ui u, SharedPreferences p, String k, Runnable r) { ui=u; prefs=p; key=k; refresh=r; }
     void close() { if(popup!=null)popup.dismiss(); }
     void describe(View button) {
-        String mode=ElementLabelMode.read(prefs,key).title(ui);
-        button.setContentDescription(ui.t("Element labels", "تسميات العناصر") + ": " + mode);
+        ElementLabelChoices modes=ElementLabelChoices.read(prefs,key);
+        String mode=modes.allHidden()?ElementLabelMode.HIDE.title(ui):ui.t("Points, lines and polygons", "النقاط والخطوط والمضلعات");
+        button.setContentDescription(ui.t("Element labels", "تسميات العناصر"));
         if(android.os.Build.VERSION.SDK_INT>=30)button.setStateDescription(mode);
         View icon=((FrameLayout)button).getChildAt(0);
-        if(icon instanceof Icon)((Icon)icon).setColor(ElementLabelMode.read(prefs,key)==ElementLabelMode.HIDE?ui.sub:ui.primary);
+        if(icon instanceof Icon)((Icon)icon).setColor(modes.allHidden()?ui.sub:ui.primary);
+    }
+    private String groupTitle(ElementLabelChoices.Group group){
+        switch(group){
+            case POINTS:return ui.t("Points","النقاط");
+            case LINES:return ui.t("Lines","الخطوط");
+            default:return ui.t("Polygons","المضلعات");
+        }
+    }
+    private String optionTitle(ElementLabelChoices.Group group,Enum<?> option){
+        if(option instanceof ElementLabelChoices.Point)return ((ElementLabelChoices.Point)option).title(ui);
+        if(group==ElementLabelChoices.Group.POLYGONS&&option==ElementLabelMode.LENGTH)return ui.t("Perimeter","المحيط");
+        return ((ElementLabelMode)option).title(ui);
+    }
+    private Enum<?>[] options(ElementLabelChoices.Group g){
+        switch(g){
+            case POINTS:return new Enum<?>[]{ElementLabelChoices.Point.NAME,ElementLabelChoices.Point.NAME_CODE,ElementLabelChoices.Point.NAME_Z_CODE,ElementLabelChoices.Point.HIDE};
+            case LINES:return new Enum<?>[]{ElementLabelMode.NAME,ElementLabelMode.LENGTH,ElementLabelMode.HIDE};
+            default:return new Enum<?>[]{ElementLabelMode.NAME,ElementLabelMode.AREA,ElementLabelMode.LENGTH,ElementLabelMode.NAME_AREA,ElementLabelMode.HIDE};
+        }
+    }
+    private LinearLayout contents(View anchor,ElementLabelChoices.Group open,java.util.function.Consumer<ElementLabelChoices.Group> expand){
+        LinearLayout content=ui.vbox();content.setPadding(ui.dp(12),ui.dp(10),ui.dp(12),ui.dp(7));
+        content.setLayoutDirection(ui.ar?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);
+        content.addView(ui.label(ui.t("Element labels","تسميات العناصر"),16,ui.text,true),ui.lp(-1,-2,0,3,0,5));
+        ElementLabelChoices choices=ElementLabelChoices.read(prefs,key);
+        for(ElementLabelChoices.Group g:ElementLabelChoices.Group.values()){
+            LinearLayout block=ui.vbox();
+            LinearLayout heading=ui.hbox();String iconKey=g==ElementLabelChoices.Group.POINTS?"vert":g==ElementLabelChoices.Group.LINES?"line":"poly";
+            heading.addView(new Icon(ui.ctx,iconKey,ui.primary),new LinearLayout.LayoutParams(ui.dp(18),ui.dp(18)));
+            LinearLayout.LayoutParams hp=ui.lp(-1,-2,0,3,0,3);hp.setMarginStart(ui.dp(6));
+            heading.addView(ui.label(groupTitle(g),14,ui.text,true),hp);
+            block.addView(heading,new LinearLayout.LayoutParams(-1,-2));
+            LinearLayout field=ui.hbox();field.setMinimumHeight(ui.dp(34));field.setPadding(ui.dp(9),ui.dp(4),ui.dp(9),ui.dp(4));
+            android.graphics.drawable.GradientDrawable outline=ui.round(ui.chip,7);outline.setStroke(ui.dp(1),open==g?ui.primary:ui.line);field.setBackground(outline);
+            field.addView(ui.label(choices.title(ui,g),13,ui.text,false),new LinearLayout.LayoutParams(0,-2,1));
+            Icon chev=new Icon(ui.ctx,"prev",open==g?ui.primary:ui.sub);chev.setRotation(open==g?90:-90);field.addView(chev,new LinearLayout.LayoutParams(ui.dp(18),ui.dp(18)));
+            block.addView(field,new LinearLayout.LayoutParams(-1,-2));
+            block.setTag("element-group-"+g.name());block.setMinimumHeight(ui.dp(48));
+            block.setContentDescription(groupTitle(g)+": "+choices.title(ui,g));
+            if(android.os.Build.VERSION.SDK_INT>=30)block.setStateDescription(open==g?ui.t("Expanded","موسعة"):ui.t("Collapsed","مطوية"));
+            block.setOnClickListener(v->expand.accept(open==g?null:g));
+            content.addView(block,ui.lp(-1,-2,0,3,0,5));
+            if(open!=g)continue;
+            LinearLayout list=ui.vbox();list.setPadding(ui.dp(4),ui.dp(3),ui.dp(4),ui.dp(3));list.setBackground(ui.round(ui.chip,8));
+            Enum<?> current=g==ElementLabelChoices.Group.POINTS?choices.points:g==ElementLabelChoices.Group.LINES?choices.lines:choices.polygons;
+            for(Enum<?> option:options(g)){
+                boolean selected=option==current;
+                LinearLayout row=ui.hbox();row.setMinimumHeight(ui.dp(48));row.setPadding(ui.dp(8),ui.dp(5),ui.dp(8),ui.dp(5));
+                if(selected)row.setBackground(ui.round(ui.card,7));
+                row.addView(ui.label(optionTitle(g,option),13,ui.text,selected),new LinearLayout.LayoutParams(0,-2,1));
+                if(selected)row.addView(new Icon(ui.ctx,"check",ui.primary),new LinearLayout.LayoutParams(ui.dp(18),ui.dp(18)));
+                row.setTag("element-option-"+g.name()+"-"+option.name());row.setSelected(selected);
+                row.setOnClickListener(v->{ElementLabelChoices.save(prefs,key,g,option);describe(anchor);expand.accept(null);});
+                list.addView(row,new LinearLayout.LayoutParams(-1,-2));
+            }
+            content.addView(list,ui.lp(-1,-2,0,0,0,5));
+        }
+        return content;
     }
     void open(View surface,View anchor){open(surface,anchor,0,0);}
     void open(View surface, View anchor,int topInset,int bottomInset) {
         if(popup!=null){close();return;}
+        show(surface,anchor,topInset,bottomInset,null);
+    }
+    private void show(View surface,View anchor,int topInset,int bottomInset,ElementLabelChoices.Group group){
         if(!anchor.isShown()||surface.getWidth()<ui.dp(100)||surface.getHeight()<ui.dp(80))return;
         int[] origin=new int[2],screen=new int[2],a=new int[2];
         surface.getLocationInWindow(origin);surface.getLocationOnScreen(screen);anchor.getLocationInWindow(a);
@@ -40,24 +102,11 @@ final class ElementLabelMenu {
         if(viewport.isEmpty())return;
         Rect button=new Rect(a[0]-origin[0],a[1]-origin[1],a[0]-origin[0]+anchor.getWidth(),a[1]-origin[1]+anchor.getHeight());
         int pointer=ui.dp(11), gap=ui.dp(3);
-        LinearLayout content=ui.vbox();content.setPadding(ui.dp(12),ui.dp(10),ui.dp(12),ui.dp(7));
-        content.setLayoutDirection(ui.ar?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);
-        content.addView(ui.label(ui.t("Element labels","تسميات العناصر"),16,ui.text,true),ui.lp(-1,-2,0,3,0,4));
-        ElementLabelMode current=ElementLabelMode.read(prefs,key);
-        for(ElementLabelMode mode:ElementLabelMode.values()){
-            boolean on=mode==current;
-            LinearLayout row=ui.hbox();row.setMinimumHeight(ui.dp(48));row.setPadding(ui.dp(10),ui.dp(6),ui.dp(10),ui.dp(6));
-            if(on)row.setBackground(ui.round(ui.chip,9));
-            row.addView(ui.label(mode.title(ui),14,ui.text,on),new LinearLayout.LayoutParams(0,-2,1));
-            if(on)row.addView(new Icon(ui.ctx,"check",ui.primary),new LinearLayout.LayoutParams(ui.dp(20),ui.dp(20)));
-            row.setTag("element-label-"+mode.name());row.setSelected(on);
-            row.setOnClickListener(v->{prefs.edit().putString(key,mode.name()).apply();describe(anchor);close();refresh.run();});
-            content.addView(row,new LinearLayout.LayoutParams(-1,-2));
-        }
+        LinearLayout content=contents(anchor,group,next->{close();show(surface,anchor,topInset,bottomInset,next);});
         int width=Math.min(ui.dp(234),viewport.width());
         content.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
         int natural=content.getMeasuredHeight(), availableAbove=button.top-viewport.top-gap-pointer;
-        boolean beside=availableAbove<natural && button.left-viewport.left-gap-pointer>=ui.dp(145);
+        boolean beside=(ElementLabelMode.PROJECT.equals(key)||availableAbove<natural) && button.left-viewport.left-gap-pointer>=ui.dp(145);
         if(beside){
             width=Math.min(width,button.left-viewport.left-gap-pointer);
             content.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
@@ -94,5 +143,9 @@ final class ElementLabelMenu {
         popup=p;bounds.set(left,top,left+fullWidth,top+fullHeight);
         p.setOnDismissListener(()->{if(popup==p){popup=null;bounds.setEmpty();refresh.run();}});
         p.showAtLocation(surface,Gravity.LEFT|Gravity.TOP,origin[0]+left,origin[1]+top);refresh.run();
+        if(group!=null&&natural>bodyHeight){
+            View active=content.findViewWithTag("element-group-"+group.name());
+            if(active!=null)scroll.post(()->{if(popup==p)scroll.scrollTo(0,active.getTop());});
+        }
     }
 }

@@ -15,6 +15,14 @@ final class KmzFeature {
     static final class Source {
         String name=null;
         final List<Field> fields=new ArrayList<>();
+        String code(){
+            String result="";
+            for(Field f:fields)if("code".equalsIgnoreCase(f.key.trim())&&!f.value.trim().isEmpty()){
+                if(!result.isEmpty()&&!result.equals(f.value))return "";
+                result=f.value;
+            }
+            return result;
+        }
     }
     final Type type;
     final Source source;
