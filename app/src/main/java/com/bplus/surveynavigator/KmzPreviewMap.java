@@ -28,6 +28,8 @@ final class KmzPreviewMap extends MapView {
         super(a,a.approxProvider(MainActivity.surveyBaseTileSource(a.store.mapStyle()),!"nomap".equals(a.store.mapStyle())));
         ui=a.ui;sourceStyle=a.store.mapStyle();
         setTag("kmz-survey-map");setMultiTouchControls(true);
+        // Scoped to this dialog map, independent of location and auto-follow.
+        setKeepScreenOn(true);
         getZoomController().setVisibility(CustomZoomButtonsController.Visibility.NEVER);
         setTilesScaleFactor(Math.max(1f,getResources().getDisplayMetrics().density/2f));setMaxZoomLevel(22.0);
         setBackgroundColor(ui.dark?0xff23272d:0xfff7f8f9);
