@@ -26,8 +26,8 @@ import static org.junit.Assert.*;
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class MapAddPopupTest {
     @Test public void englishMenuShowsEveryActionAbovePlusAndToolbar() throws Exception { verify("en",360,760,1.25f,false); }
-    @Test @Config(qualifiers="w320dp-h420dp-xxhdpi") public void arabicShortMapWithLargeFontCanScrollAndReachSave() throws Exception {
-        verify("ar",320,420,1.75f,true);
+    @Test @Config(qualifiers="w320dp-h390dp-xxhdpi") public void arabicShortMapWithLargeFontCanScrollAndReachSave() throws Exception {
+        verify("ar",320,390,1.75f,true);
     }
     private void verify(String lang,int w,int h,float font,boolean needScroll)throws Exception {
         RuntimeEnvironment.setFontScale(font);
@@ -45,7 +45,9 @@ public class MapAddPopupTest {
             assertNotNull(a.addPopup); View panel=a.addPopup.getContentView();
             LinearLayout list=panel.findViewWithTag("map-add-actions");ScrollView scroll=panel.findViewWithTag("map-add-scroll");
             assertEquals(4,list.getChildCount());
-            assertTrue(((TextView)((LinearLayout)list.getChildAt(3)).getChildAt(1)).getText().toString().contains(lang.equals("ar")?"حفظ ملف النقاط":"Save points file"));
+            String[] labels=lang.equals("ar") ? new String[]{"استيراد ملف كاد أو نقاط","إدخال نقطة يدويًا","إضافة نص في الوسط","حفظ ملف النقاط"}
+                    : new String[]{"Import CAD or Points file","Add point manually","Add text at center","Save points file"};
+            for(int i=0;i<labels.length;i++) assertEquals(labels[i],((TextView)((LinearLayout)list.getChildAt(i)).getChildAt(1)).getText().toString());
             Rect bounds=new Rect(a.addMenuBounds);assertTrue(bounds.top>=0); assertTrue(bounds.left>=0);assertTrue(bounds.right<=w*3);
             int[] xy=new int[2]; plus.getLocationInWindow(xy);assertTrue("must appear above +",bounds.bottom<xy[1]);
             a.cad.bar.getLocationInWindow(xy);assertTrue("toolbar stays clear",bounds.bottom<xy[1]);

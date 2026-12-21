@@ -1093,12 +1093,17 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private LinearLayout addMenuBody(Runnable dismiss) {
         LinearLayout body = ui.vbox(); body.setPadding(ui.dp(10), ui.dp(6), ui.dp(10), ui.dp(6));
         body.setTag("map-add-actions");
-        String[][] items = {{"imp", ui.t("Import CAD / points file (DXF, CSV, KML, KMZ)", "استيراد ملف كاد / نقاط \u2066(DXF, CSV, KML, KMZ)\u2069"), "i"}, {"pin", ui.t("Add point manually", "إدخال نقطة يدويًا"), "m"}, {"text", ui.t("Add text at map center", "إضافة نص في وسط الخريطة"), "t"}, {"save", ui.t("Save points file (choose system and format)", "حفظ ملف النقاط (اختر النظام والصيغة)"), "s"}};
+        String[][] items = {
+                {"imp", ui.t("Import CAD or Points file", "استيراد ملف كاد أو نقاط"), "i"},
+                {"pin", ui.t("Add point manually", "إدخال نقطة يدويًا"), "m"},
+                {"text", ui.t("Add text at center", "إضافة نص في الوسط"), "t"},
+                {"save", ui.t("Save points file", "حفظ ملف النقاط"), "s"}
+        };
         for (String[] item : items) {
             LinearLayout row = ui.hbox(); row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(ui.dp(4), ui.dp(10), ui.dp(4), ui.dp(10)); row.setMinimumHeight(ui.dp(48));
             row.addView(icon(item[0], 24, ui.primary));
-            TextView label = ui.label(item[1], 15, ui.text, false); label.setPaddingRelative(ui.dp(12), 0, 0, 0);
+            TextView label = ui.label(item[1], 14, ui.text, false); label.setPaddingRelative(ui.dp(12), 0, 0, 0);
             row.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
             row.setOnClickListener(v -> {
                 dismiss.run();
