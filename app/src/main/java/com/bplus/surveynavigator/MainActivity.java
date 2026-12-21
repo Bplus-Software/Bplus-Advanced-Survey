@@ -240,6 +240,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         }
     }
     private Dialog sheet(String titleText, String subText, View body, String okText, Runnable ok, boolean floating, boolean preserveSelection, View anchor) {
+        return sheet(titleText, subText, body, okText, ok, floating, preserveSelection, anchor, null);
+    }
+
+    private Dialog sheet(String titleText, String subText, View body, String okText, Runnable ok, boolean floating, boolean preserveSelection, View anchor, Dialog parentSheet) {
         Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box = ui.vbox(); box.setBackground(floating ? ui.round(ui.card, 22) : new TopRound(ui.card, ui.dp(22))); box.setPadding(ui.dp(18), ui.dp(floating ? 22 : 14), ui.dp(18), ui.dp(16));   // ui.round takes dp (the double conversion bulged the corners, Dec 10)
@@ -278,8 +282,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             w.setDimAmount(0f);
         } else w.setDimAmount(0.45f);
         android.view.WindowManager.LayoutParams lp = w.getAttributes(); lp.y = (cad.zoomBaseMargin > 0 ? cad.zoomBaseMargin : ui.dp(84)) + ui.dp(62); w.setAttributes(lp);   // first guess: nav bar + CAD bar; corrected after layout below
-        dismissSheet();   // one panel at a time: a new sheet replaces the previous one and the open map card (Basem, Dec 10)
-        if (!preserveSelection && cad.mode == CadUi.SELECT) cad.closeCard();   // selection cards close; an in-progress drawing (draft, cloud) survives behind the modal sheet and resumes on dismiss
+        // Unrelated sheets still replace previous ones. A field picker is part of its parent form.
+        dismissSheetsAbove(parentSheet);
+        if (parentSheet != null) sheetParents.put(d, parentSheet);
+        if (parentSheet == null && !preserveSelection && cad.mode == CadUi.SELECT) cad.closeCard();   // selection cards close; an in-progress drawing (draft, cloud) survives behind the modal sheet and resumes on dismiss
         d.show();
         if (floating) {   // the nav bar is measured only after layout: re-position above nav + CAD bar and aim the pointer (device feedback Dec 10: sheets were clipped into the bar)
             final Window ww = w;
@@ -314,7 +320,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         }
         d.setOnDismissListener(x -> {
             if(mockUi!=null)mockUi.dismissed(d);
-            if (openSheet == d) { if (d.getWindow().getDecorView().findViewWithTag("placesPanel") != null) stopPlaceSearch(); openSheet = null; }
+            Dialog parent = sheetParents.remove(d);
+            if (openSheet == d) {
+                if (d.getWindow().getDecorView().findViewWithTag("placesPanel") != null) stopPlaceSearch();
+                openSheet = parent != null && parent.isShowing() ? parent : null;
+            }
             if (selectionOwningSheet == d) {
                 selectionOwningSheet = null;
                 layerSheetCover = null;
@@ -351,7 +361,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         return "SA";
     }
 
-    private View crsSheetBody(String current, boolean advOpen, Dialog[] holder, CrsCb cb) {
+    private View crsSheetBody(String title, String current, Dialog[] holder, Dialog parentSheet, CrsCb cb) {
         LinearLayout body = ui.vbox();
         String ctry = country();
         int ci = java.util.Arrays.asList(CrsCatalog.COUNTRY_CODES).indexOf(ctry);
@@ -362,10 +372,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         cr.addView(ct, new LinearLayout.LayoutParams(0, -2, 1f));
         cr.addView(ui.label("\u25BE", 16, ui.primary, true));
         cr.setOnClickListener(v -> {
-            if (holder[0] != null) holder[0].dismiss();
-            optionSheet(ui.t("Country", "الدولة"), CrsCatalog.COUNTRY_CODES, ui.ar ? CrsCatalog.COUNTRY_AR : CrsCatalog.COUNTRY_EN, ctry, x -> {
+            if (parentSheet == null && holder[0] != null) holder[0].dismiss();
+            optionSheet(ui.t("Country", "الدولة"), CrsCatalog.COUNTRY_CODES, ui.ar ? CrsCatalog.COUNTRY_AR : CrsCatalog.COUNTRY_EN, ctry,
+                    parentSheet == null ? null : holder[0], x -> {
                 store.prefs.edit().putString("country", x).apply();
-                crsSheet(pendingCrsTitle, current, cb);
+                crsSheet(title, current, parentSheet, cb);
             });
         });
         body.addView(cr);
@@ -398,13 +409,14 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         LinearLayout cust = ui.vbox(); cust.setPadding(0, ui.dp(12), 0, ui.dp(12));
         cust.addView(ui.label(ui.t("Custom system (Transverse Mercator)...", "نظام مخصص (Transverse Mercator)..."), 15, ui.text, true));
         cust.addView(ui.label(ui.t("Enter central meridian, scale and false origin, for example Aramco zones", "أدخل خط الطول المركزي والمقياس والإزاحة، مثل مناطق أرامكو"), 12, ui.sub, false));
-        cust.setOnClickListener(v -> { if (holder[0] != null) holder[0].dismiss(); customCrs(cb::on); });
+        cust.setOnClickListener(v -> {
+            if (parentSheet == null && holder[0] != null) holder[0].dismiss();
+            customCrs(c -> { if (parentSheet != null && holder[0] != null) holder[0].dismiss(); cb.on(c); });
+        });
         body.addView(cust);
         body.addView(ui.label(ui.t("Systems that need a datum shift without published parameters are not supported yet.", "الأنظمة اللي محتاجة تحويل مرجعي بدون معاملات منشورة غير مدعومة حاليًا."), 11, ui.sub, false));
         return body;
     }
-    private String pendingCrsTitle = "";
-
     private View crsRow(String[] c, String current, Dialog[] holder, CrsCb cb) {
         LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(12), 0, ui.dp(12));
         LinearLayout col = ui.vbox(); col.addView(ui.label(c[1], 15, ui.text, true)); col.addView(ui.label(c[3], 12, ui.sub, false));
@@ -419,10 +431,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     private void crsSheet(String titleText, String current, CrsCb cb) {
-        pendingCrsTitle = titleText;
+        crsSheet(titleText, current, null, cb);
+    }
+
+    private void crsSheet(String titleText, String current, Dialog parentSheet, CrsCb cb) {
         Dialog[] h = new Dialog[1];
-        boolean adv = true; for (String[] c : CRS_COMMON) if (c[0].equals(current)) adv = false;
-        h[0] = sheet(titleText, ui.t("Used for manual entry, imports and saved files", "يُستخدم للإدخال اليدوي والاستيراد وحفظ الملفات"), crsSheetBody(current, adv, h, cb), null, null);
+        h[0] = sheet(titleText, ui.t("Used for manual entry, imports and saved files", "يُستخدم للإدخال اليدوي والاستيراد وحفظ الملفات"),
+                crsSheetBody(titleText, current, h, parentSheet, cb), null, null, false, false, null, parentSheet);
     }
 
     private void chooseCrsFor(Importer.Result r, String name, Set<String> layers) {
@@ -720,8 +735,19 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private Dialog selectionOwningSheet;
     private View layerSheetCover;
     boolean layerSheetOpen() { return selectionOwningSheet != null && selectionOwningSheet.isShowing(); }
-    Dialog openSheet;   // the one open sheet, for the one-panel-at-a-time rule (Basem, Dec 10)
-    void dismissSheet() { Dialog d = openSheet; openSheet = null; if (d != null && d.isShowing()) { if (d.getWindow().getDecorView().findViewWithTag("placesPanel") != null) stopPlaceSearch(); d.dismiss(); } }
+    Dialog openSheet;   // topmost sheet; only explicit field pickers have a parent form
+    private final Map<Dialog, Dialog> sheetParents = new java.util.IdentityHashMap<>();
+    void dismissSheet() { dismissSheetsAbove(null); }
+    private void dismissSheetsAbove(Dialog keep) {
+        while (openSheet != null && openSheet != keep) {
+            Dialog d = openSheet;
+            openSheet = sheetParents.remove(d);
+            if (d.isShowing()) {
+                if (d.getWindow().getDecorView().findViewWithTag("placesPanel") != null) stopPlaceSearch();
+                d.dismiss();
+            }
+        }
+    }
     float railLeftPx() { return mapNormalFabs == null || mapNormalFabs.getWidth() == 0 ? -1 : mapNormalFabs.getLeft(); }
     float railRightPx() { return mapNormalFabs == null || mapNormalFabs.getWidth() == 0 ? -1 : mapNormalFabs.getRight(); }
     float railBottomPx() { return mapNormalFabs == null || mapNormalFabs.getHeight() == 0 ? -1 : mapNormalFabs.getBottom(); }
@@ -2360,7 +2386,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     : (c.ver == -1
                         ? ui.t("R12 (AC1009): the widest compatibility, colors as nearest ACI only.", "R12 (AC1009): أوسع توافق، الألوان بأقرب رقم ACI فقط.")
                         : ui.t("2004 (AC1018): exact 24-bit colors. For AutoCAD 2004 or newer.", "2004 (AC1018): ألوان 24-بت دقيقة. لأوتوكاد 2004 أو أحدث.")), 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 8));
-            body.addView(valueRow(ui.t("Coordinate system", "نظام الإحداثيات"), c.crs.label, v -> crsSheet(ui.t("Save coordinates in system", "حفظ الإحداثيات بنظام"), c.crs.key, cc -> { c.crs = cc; draw[0].run(); })));
+            body.addView(valueRow(ui.t("Coordinate system", "نظام الإحداثيات"), c.crs.label, v -> crsSheet(ui.t("Save coordinates in system", "حفظ الإحداثيات بنظام"), c.crs.key, h[0], cc -> { c.crs = cc; draw[0].run(); })));
             if (!store.points.isEmpty()) body.addView(switchRow(ui.t("Export points", "تصدير النقاط"), ui.t("Points and their name labels", "النقاط مع أسمائها"), c.withPoints, () -> { c.withPoints = !c.withPoints; draw[0].run(); }));
             if (c.withPoints) {
                 body.addView(ui.label(ui.t("Point shape", "شكل النقطة"), 12, ui.sub, false));
@@ -2375,7 +2401,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 }
                 body.addView(shapes);
                 body.addView(valueRow(ui.t("Point size", "حجم النقطة"), (c.pdsize == (int) c.pdsize ? String.valueOf((int) c.pdsize) : String.valueOf(c.pdsize)) + ui.t(" m", " م"),
-                        v -> optionSheet(ui.t("Point size", "حجم النقطة"), new String[]{"0.5", "1", "2", "3", "5"}, new String[]{"0.5 m", "1 m", "2 m", "3 m", "5 m"}, String.valueOf(c.pdsize == (int) c.pdsize ? (int) c.pdsize : c.pdsize), x -> { c.pdsize = Double.parseDouble(x); draw[0].run(); })));
+                        v -> optionSheet(ui.t("Point size", "حجم النقطة"), new String[]{"0.5", "1", "2", "3", "5"}, new String[]{"0.5 m", "1 m", "2 m", "3 m", "5 m"}, String.valueOf(c.pdsize == (int) c.pdsize ? (int) c.pdsize : c.pdsize), h[0], x -> { c.pdsize = Double.parseDouble(x); draw[0].run(); })));
             }
             if (!store.lines.isEmpty() || !store.texts.isEmpty()) body.addView(switchRow(ui.t("Export lines and shapes", "تصدير الخطوط والأشكال"), ui.t("Lines, polylines, polygons, drawing texts", "خطوط، بوليلاين، مضلعات، نصوص الرسم"), c.withLines, () -> { c.withLines = !c.withLines; draw[0].run(); }));
             body.addView(valueRow(ui.t("Save location", "مكان الحفظ"), ui.t("You choose it when saving", "تختاره عند الحفظ"), null));
@@ -3678,6 +3704,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private interface StrCb { void on(String v); }
 
     private void optionSheet(String titleText, String[] vals, String[] names, String cur, StrCb cb) {
+        optionSheet(titleText, vals, names, cur, null, cb);
+    }
+
+    private void optionSheet(String titleText, String[] vals, String[] names, String cur, Dialog parentSheet, StrCb cb) {
         LinearLayout b = ui.vbox(); Dialog[] h = new Dialog[1];
         for (int i = 0; i < vals.length; i++) {
             final int k = i; LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(13), 0, ui.dp(13));
@@ -3687,7 +3717,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             r.setOnClickListener(v -> { h[0].dismiss(); if (!vals[k].equals(cur)) cb.on(vals[k]); });
             b.addView(r);
         }
-        h[0] = sheet(titleText, null, b, null, null);
+        h[0] = sheet(titleText, null, b, null, null, false, false, null, parentSheet);
     }
 
     private void aboutDialog() {
@@ -3795,7 +3825,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     @Override protected void onResume() { super.onResume(); map.onResume(); MockLocationService.fieldListener=fieldMonitor; refreshFieldSimulation(); startLocation(); }
-    @Override protected void onDestroy() { if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; if(mockUi!=null)mockUi.close(); if(earthwork!=null)earthwork.close(); if(gradeUi!=null)gradeUi.close(); if(kmzViewer!=null)kmzViewer.close(); stopPlaceSearch(); super.onDestroy(); }
+    @Override protected void onDestroy() { if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; if(mockUi!=null)mockUi.close(); if(earthwork!=null)earthwork.close(); if(gradeUi!=null)gradeUi.close(); if(kmzViewer!=null)kmzViewer.close(); dismissSheet(); stopPlaceSearch(); super.onDestroy(); }
     @Override protected void onPause() { super.onPause(); if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; map.onPause(); try { lm.removeUpdates(this); } catch (Exception ignored) { } sm.unregisterListener(this); if (kmzViewer != null) kmzViewer.activityPaused(); }
 
     private static boolean isMockFix(Location l){ return Build.VERSION.SDK_INT>=31 ? l.isMock() : l.isFromMockProvider(); }
