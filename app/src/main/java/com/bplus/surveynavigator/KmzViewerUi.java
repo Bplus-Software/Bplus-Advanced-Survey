@@ -4,6 +4,8 @@ package com.bplus.surveynavigator;
 import android.app.Dialog;
 import android.graphics.Color;
 import android.graphics.Rect;
+import android.location.Location;
+import org.osmdroid.util.GeoPoint;
 import java.util.ArrayList;
 import android.graphics.drawable.ColorDrawable;
 import android.view.*;
@@ -19,6 +21,11 @@ final class KmzViewerUi {
     private final MainActivity activity;
     private final KmzViewLibrary library;
     private Dialog mapDialog;
+    private PreviewFollow follow;
+    boolean isOpen() { return mapDialog != null && mapDialog.isShowing(); }
+    void gps(Location fix) { if (isOpen() && follow != null) follow.fixChanged(fix); }
+    void activityPaused() { if (follow != null) { follow.pause(); follow.fixChanged(null); } }
+
     private Ui ui(){return activity.ui;}
     KmzViewerUi(MainActivity a){activity=a;library=new KmzViewLibrary(a.getNoBackupFilesDir());}
     private void post(Runnable r){activity.runOnUiThread(()->{if(!activity.isFinishing()&&!activity.isDestroyed())r.run();});}
@@ -88,10 +95,23 @@ final class KmzViewerUi {
             root.addView(u.label(note,13,u.sub,false),u.lp(-1,-2,0,0,0,7));
         }
         surface.addView(map,new FrameLayout.LayoutParams(-1,-1));
-        LinearLayout controls=u.vbox();for(String symbol:new String[]{"+","−","⌂"}){
+        LinearLayout controls=u.vbox();
+        FrameLayout locate = tile("loc", "kmz-locate-follow");
+        PreviewFollow session = new PreviewFollow(map, locate);
+        follow = session;
+        locate.setOnClickListener(v -> session.locate());
+        locate.setOnLongClickListener(v -> { session.toggle(); return true; });
+        map.onManualCamera(session::pause);
+        controls.addView(locate,u.lp(u.dp(48),u.dp(48),0,0,0,5));
+        FrameLayout fit = tile("fit", "kmz-fit-file");
+        fit.setOnClickListener(v -> { session.stop(); map.reset(); });
+        map.fitIcon(new FitCameraIcon(map, fit, (Icon)fit.getChildAt(0), u, "Fit file", "عرض الملف كاملًا"));
+        controls.addView(fit,u.lp(u.dp(48),u.dp(48),0,0,0,5));
+        for(String symbol:new String[]{"+","−"}) {
             TextView c=u.label(symbol,19,u.primary,true);c.setGravity(Gravity.CENTER);c.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);c.setBackground(u.round(u.card,8));
-            c.setContentDescription(symbol.equals("+")?u.t("Zoom in","تكبير"):symbol.equals("−")?u.t("Zoom out","تصغير"):u.t("Fit file","ملاءمة الملف"));
-            c.setOnClickListener(v->{if(symbol.equals("⌂"))map.reset();else map.changeZoom(symbol.equals("+")?1.5f:1/1.5f);});
+            c.setTag(symbol.equals("+")?"kmz-zoom-in":"kmz-zoom-out");
+            c.setContentDescription(symbol.equals("+")?u.t("Zoom in","تكبير"):u.t("Zoom out","تصغير"));
+            c.setOnClickListener(v->{session.pause();map.changeZoom(symbol.equals("+")?1.5f:1/1.5f);});
             controls.addView(c,u.lp(u.dp(48),u.dp(48),0,0,0,5));
         }
         FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-2,-2,Gravity.LEFT|Gravity.BOTTOM);cp.leftMargin=u.dp(8);cp.bottomMargin=u.dp(8);surface.addView(controls,cp);
@@ -112,8 +132,61 @@ final class KmzViewerUi {
         });
         root.addView(surface,new LinearLayout.LayoutParams(-1,0,1));
         root.addView(u.label(u.t("Map tiles depend on availability. The project is unchanged.","تظهر خريطة الأساس حسب توفرها. لم يتغير المشروع."),13,u.sub,false),u.lp(-1,-2,0,9,0,0));
-        mapDialog=dialog;dialog.setOnDismissListener(d->{map.onDetach();if(mapDialog==dialog)mapDialog=null;});
+        mapDialog=dialog;dialog.setOnDismissListener(d->{session.dispose();map.onDetach();if(mapDialog==dialog){mapDialog=null;follow=null;}});
         dialog.setContentView(root);Window w=dialog.getWindow();w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));dialog.show();w.setLayout(-1,-1);
+    }
+    private FrameLayout tile(String glyph, String tag) {
+        Ui u=ui(); FrameLayout b=new FrameLayout(activity); b.setTag(tag);
+        b.setBackground(u.round(u.card,8));
+        b.addView(new Icon(activity,glyph,u.primary),new FrameLayout.LayoutParams(u.dp(23),u.dp(23),Gravity.CENTER));
+        return b;
+    }
+    /** Only the foreground preview camera listens to follow; no project or library state is written. */
+    private final class PreviewFollow {
+        final KmzPreviewMap map;
+        final FrameLayout button;
+        private boolean requested, paused, showMarker, pendingLocate, disposed;
+        private final Runnable expire = () -> fixChanged(null);
+        PreviewFollow(KmzPreviewMap map, FrameLayout button) { this.map=map; this.button=button; paint(); }
+        private boolean active() { return requested && !paused; }
+        private void paint() {
+            Ui u=ui(); ((Icon)button.getChildAt(0)).setColor(active()?MainActivity.FOLLOW_RED:u.primary);
+            button.setSelected(active());
+            button.setContentDescription(u.t("My location. Hold to toggle auto-follow", "موقعي. اضغط مطولًا لتبديل التتبع التلقائي"));
+            if (android.os.Build.VERSION.SDK_INT >= 30) button.setStateDescription(active() ? u.t("Auto-follow on", "التتبع التلقائي مفعّل")
+                    : paused ? u.t("Auto-follow paused", "التتبع التلقائي متوقف مؤقتًا") : u.t("Auto-follow off", "التتبع التلقائي متوقف"));
+        }
+        void locate() {
+            if (requested) paused=false;
+            showMarker=true; pendingLocate=true; paint();
+            Location fix=activity.previewLocation();
+            if (fix==null) {
+                message("Waiting for GPS", "بانتظار إشارة الموقع"); activity.preparePreviewLocation();
+            } else fixChanged(fix);
+        }
+        void toggle() {
+            if (requested) { stop(); message("Auto-follow off", "أُوقف التتبع التلقائي"); return; }
+            requested=true; paused=false; showMarker=true; pendingLocate=false; paint();
+            Location fix=activity.previewLocation();
+            if (fix==null) {
+                message("Auto-follow on. Waiting for GPS", "فُعّل التتبع التلقائي. بانتظار إشارة الموقع"); activity.preparePreviewLocation();
+            } else { fixChanged(fix); message("Auto-follow on", "فُعّل التتبع التلقائي"); }
+        }
+        void pause() { pendingLocate=false; if (active()) { paused=true; paint(); } }
+        void stop() { requested=false; paused=false; pendingLocate=false; paint(); }
+        void dispose() { disposed=true; map.removeCallbacks(expire); }
+        void fixChanged(Location fix) {
+            if (disposed || !showMarker) return;
+            map.removeCallbacks(expire);
+            if (fix==null) { map.gps(null); return; }
+            long age=Math.max(0,android.os.SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos());
+            map.postDelayed(expire,Math.max(1,(60_000_000_000L-age)/1_000_000L));
+            GeoPoint p=new GeoPoint(Math.max(-85.05112878,Math.min(85.05112878,fix.getLatitude())),fix.getLongitude());
+            map.gps(p);
+            if (map.isTouchInProgress()) return;
+            if (pendingLocate) { pendingLocate=false; map.getController().setZoom(19.0); map.getController().setCenter(p); }
+            else if (active()) map.getController().setCenter(p);
+        }
     }
     private static void cardClosed(FrameLayout surface){
         KmzPropertiesCard card=surface.findViewWithTag("kmz-properties-card");if(card!=null)card.show(null);

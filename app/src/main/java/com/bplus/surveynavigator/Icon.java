@@ -35,6 +35,7 @@ public final class Icon extends View {
         P.put("zoomin", c(11, 11, 7) + "M21 21 L17 17 M8 11 L14 11 M11 8 L11 14");   // magnifier with + : the map zoom buttons (Basem, Dec 10)
         P.put("zoomout", c(11, 11, 7) + "M21 21 L17 17 M8 11 L14 11");
         P.put("fit", "M4 9 V4 H9 M15 4 H20 V9 M20 15 V20 H15 M9 20 H4 V15");
+        P.put("fit-framed", "M3 8V3H8 M16 3H21V8 M21 16V21H16 M8 21H3V16 M8 9H16V15H8Z");
         P.put("pin", "M12 21 C12 21 19 15 19 9 A7 7 0 0 0 5 9 C5 15 12 21 12 21 Z " + c(12, 9, 2.5));
         P.put("globe", c(12, 12, 9) + "M3 12H21 M12 3 C15 6 15 18 12 21 M12 3 C9 6 9 18 12 21");
         P.put("lang", "M4 5H13 M8.5 3V5 M6 5 C7 9 10 12 13 13 M11 5 C10 9 7 12 3 14 M14 21 L18 12 L22 21 M15.5 18H20.5");
