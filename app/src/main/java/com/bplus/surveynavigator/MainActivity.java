@@ -705,8 +705,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             mapCover(mapFrame,mapNormalTop,headerCover);mapCover(mapFrame,cad.bar,barCover);mapCover(mapFrame,mapNormalFabs,addCover);
             Rect active=elementLabelMenu.bounds;
             List<Rect> obstacles=null;
-            ElementLabelMode mode=ElementLabelMode.read(store.prefs,ElementLabelMode.PROJECT);
-            if(mode.areas()||mode==ElementLabelMode.LENGTH){
+            ElementLabelChoices choices=ElementLabelChoices.read(store.prefs,ElementLabelMode.PROJECT);
+            if(choices.hasShapes()){
                 obstacles=new ArrayList<>();
                 for(Rect r:new Rect[]{headerCover,barCover,addCover,menuCover,addMenuCover,layerCover,active})if(!r.isEmpty())obstacles.add(new Rect(r));
                 for(Rect r:cover)if(!r.isEmpty())obstacles.add(new Rect(r));
@@ -1669,7 +1669,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 pp.setColor(Color.WHITE); c.drawCircle(tmp2.x, tmp2.y, 16, pp);
                 pp.setColor(0xFF1971C2); c.drawCircle(tmp2.x, tmp2.y, 11, pp);
             }
-            ElementLabelMode elementMode=ElementLabelMode.read(store.prefs,ElementLabelMode.PROJECT);
+            ElementLabelChoices choices=ElementLabelChoices.read(store.prefs,ElementLabelMode.PROJECT);
             final List<RectF> placed = new ArrayList<>();   // label boxes already on screen (declutter)
             android.graphics.Rect scr = pr.getScreenRect();   // only points near the screen are drawn or labeled (performance, device feedback Dec 9)
             int mgn = 90, scrW = scr.width(), scrH = scr.height();
@@ -1686,18 +1686,18 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 int pcol = sel ? 0xFFD9480F : (store.points.get(i).reached ? 0xFF2F9E44 : PtMarker.resolve(store.prefs, canvasDark()));   // Auto = white/black by the canvas (Basem Dec 10); selected/reached keep their status colors
                 PtMarker.draw(c, pp, mkSt, mkSh, ptShape, ptSize, tmp.x, tmp.y, pcol, sel);
                 if (cadSel) c.drawCircle(tmp.x, tmp.y, 19, selRing);   // selection halo ring, visible on any base map
-                if (elementMode.names() && (sel || cadSel)) pointLabel(c, i, tmp.x, tmp.y, placed, sel);   // selected points keep their labels (the GPS-selected one always)
+                if (choices.points!=ElementLabelChoices.Point.HIDE && (sel || cadSel)) pointLabel(c, i, tmp.x, tmp.y, placed, sel, choices.points);   // selected points keep their labels (the GPS-selected one always)
             }
-            if (elementMode.names() && showNames && !labelsSuppressed(onScreen, scrW, scrH, tp.getTextSize(), labelHideMult())) for (int i = 0; i < pts.size(); i++) {   // packed too tight to read: hide the names until he zooms in - markers all stay (Basem, Dec 10: لو الزوم بعيد اوى اخفى اسامى النقط)
+            if (choices.points!=ElementLabelChoices.Point.HIDE && showNames && !labelsSuppressed(onScreen, scrW, scrH, tp.getTextSize(), labelHideMult())) for (int i = 0; i < pts.size(); i++) {   // packed too tight to read: hide the names until he zooms in - markers all stay (Basem, Dec 10: لو الزوم بعيد اوى اخفى اسامى النقط)
                 if (i == selected || (cad != null && cad.selPts.contains(i)) || store.hidden.contains(ptLayer(store.points.get(i)))) continue;
                 pr.toPixels(pts.get(i), tmp);
                 if (tmp.x < -mgn || tmp.y < -mgn || tmp.x > scrW + mgn || tmp.y > scrH + mgn) continue;
-                pointLabel(c, i, tmp.x, tmp.y, placed, false);
+                pointLabel(c, i, tmp.x, tmp.y, placed, false, choices.points);
             }
-            drawElementMeasurements(c,pr,mv,elementMode,placed);
+            drawElementMeasurements(c,pr,mv,choices,placed);
         }
-        private void drawElementMeasurements(Canvas c,Projection pr,MapView mv,ElementLabelMode mode,List<RectF> placed){
-            if(mode==ElementLabelMode.NAME||mode==ElementLabelMode.HIDE||mv.getZoomLevelDouble()<14){elementLabels.clear();return;}
+        private void drawElementMeasurements(Canvas c,Projection pr,MapView mv,ElementLabelChoices choices,List<RectF> placed){
+            if(!choices.hasShapes()||mv.getZoomLevelDouble()<14){elementLabels.clear();return;}
             elementLabels.start(mv.getWidth(),mv.getHeight(),elementLabelObstacles);
             Rect ob=new Rect();for(RectF p:placed){p.roundOut(ob);elementLabels.reserve(ob);}
             for(int i=0;i<pts.size();i++){
@@ -1707,7 +1707,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             for(int i=0;i<lines.size();i++){
                 Store.SLine sl=store.lines.get(i);
                 if(store.hidden.contains(sl.layer==null?"":sl.layer)||sl.isLeader()||lines.get(i).isEmpty())continue;
-                if(mode.areas()&&!sl.closed&&!sl.isCircle()&&!sl.isHatch())continue;
+                ElementLabelMode mode=choices.shape(sl.closed||sl.isCircle()||sl.isHatch()||sl.isCloud());
+                if(mode==ElementLabelMode.HIDE||sl.sourceBoundary==2)continue;
+                if(mode==ElementLabelMode.NAME&&(sl.sourceName==null||sl.sourceName.trim().isEmpty()))continue;
                 // The first/last vertices are not enough to cull a long shape; avoid expensive measurement until it nears this viewport.
                 if(!labelGeometry.containsKey(i)){
                     boolean nearby=false;int wx=mv.getWidth(),hy=mv.getHeight();
@@ -1719,8 +1721,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 ElementLabelGeometry g=labelGeometry.get(i);if(g.onShape==null)continue;
                 pr.toPixels(g.onShape,tmp);
                 if(tmp.x<0||tmp.y<0||tmp.x>=mv.getWidth()||tmp.y>=mv.getHeight())continue;
-                // The CAD model does not store a shape name. Do not use layer or leader text as a name.
-                String label=mode.text(ui,"",g.area,g.length,g.perimeter);
+                // The source polygon's hole rings are independent outlines in the project.
+                // Do not pass shell-only dimensions off as measurements of the source polygon.
+                double area=sl.sourceBoundary==1?Double.NaN:g.area,length=sl.sourceBoundary==1?Double.NaN:g.length;
+                String label=mode.text(ui,sl.sourceName,area,length,g.perimeter);
                 elementLabels.drawFeature(c,label,tmp.x,tmp.y,g,pr);
             }
         }
@@ -1776,16 +1780,17 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
         /** Point name label with declutter: tries above-right, below-right, above-left, below-left; hides when every slot
             overlaps an already drawn label. force (the selected point) draws the first slot regardless. */
-        void pointLabel(Canvas c, int i, float x, float y, List<RectF> placed, boolean force) {
-            int sig = (MapLabels.num(store.prefs) ? 1 : 0) | (MapLabels.z(store.prefs) ? 2 : 0) | (MapLabels.code(store.prefs) ? 4 : 0) | (MapLabels.vertical(store.prefs) ? 8 : 0) | (elevationPlaces() << 4);
+        void pointLabel(Canvas c, int i, float x, float y, List<RectF> placed, boolean force, ElementLabelChoices.Point style) {
+            int sig = (style.ordinal()<<16) | (MapLabels.num(store.prefs) ? 1 : 0) | (MapLabels.z(store.prefs) ? 2 : 0) | (MapLabels.code(store.prefs) ? 4 : 0) | (MapLabels.vertical(store.prefs) ? 8 : 0) | (elevationPlaces() << 4);
             if (sig != labelCacheSig) { labelCache.clear(); labelCacheSig = sig; }   // label settings changed: rebuild once
             Store.SPoint sp = store.points.get(i);
             Object[] e = labelCache.get(i);
             if (e == null || e[0] != sp || !sp.name.equals(e[1]) || sp.z != (Double) e[2] || sp.hasZ != (Boolean) e[3] || !java.util.Objects.equals(sp.code, e[4])) {
                 boolean vert = MapLabels.vertical(store.prefs);
+                List<String> fields=style.parts(sp,store.prefs);
                 e = new Object[]{sp, sp.name, sp.z, sp.hasZ, sp.code,
-                        vert ? MapLabels.parts(sp, store.prefs) : null,
-                        vert ? null : MapLabels.horizontal(sp, store.prefs)};
+                        vert ? fields : null,
+                        vert ? null : String.join(" \u00b7 ",fields)};
                 labelCache.put(i, e);
             }
             @SuppressWarnings("unchecked") List<String> parts = (List<String>) e[5];
@@ -2760,10 +2765,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     : ui.t("Invalid or unreadable KML", "ملف KML غير صالح أو تعذرت قراءته"), e);
         }
         if (PointsImport.nothingToImport(geographic)) throw new IOException(ui.t("No supported points or lines in this KML", "لا توجد نقاط أو خطوط مدعومة في ملف KML"));
-        final Importer.Result oldImport = Importer.parseKml(xml);
         final String safeName = KmzViewLibrary.label(name);
         runOnUiThread(() -> {
-            if (!isFinishing() && !isDestroyed()) geographicOpenSheet(safeName.isEmpty() ? "KML" : safeName, geographic, oldImport, projectId, false);
+            if (!isFinishing() && !isDestroyed()) geographicOpenSheet(safeName.isEmpty() ? "KML" : safeName, geographic, projectId, false);
         });
     }
 
@@ -2788,11 +2792,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
             if (onlyView) { kmzViewer.saveAndOpen(cleanName,result); return; }
-            geographicOpenSheet(cleanName, result, null, projectId, true);
+            geographicOpenSheet(cleanName, result, projectId, true);
         });
     }
 
-    private void geographicOpenSheet(String file, Importer.Result geo, Importer.Result plainCurrent, String projectId, boolean kmz) {
+    private void geographicOpenSheet(String file, Importer.Result geo, String projectId, boolean kmz) {
         LinearLayout body = ui.vbox();
         body.addView(ui.label(kmzViewer.counts(geo.points.size(), geo.lines.size()), 15, ui.text, true));
         body.addView(ui.label(ui.t("WGS 84. Images, styles and external links are not shown.",
@@ -2813,7 +2817,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 return;
             }
             if (kmz) finishImportChecked(geo, file, null, Crs.geo());
-            else chooseLayers(PointsImport.nothingToImport(plainCurrent) ? geo : plainCurrent, file);
+            else chooseLayers(geo, file);
         });
         body.addView(add, ui.lp(-1, -2, 0, 4, 0, 0));
         Button create = ui.button(ui.t("Save to a new project", "حفظ في مشروع جديد"), false);
@@ -3278,6 +3282,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             if (layers != null && !layers.contains(l.layer)) continue;
             if (l.pts.isEmpty()) { bad++; continue; }
             Store.SLine s = new Store.SLine(); s.crs = crs.key; s.layer = l.layer; s.closed = l.closed; s.pts = l.pts; s.color = l.color; s.colorRgb = l.colorRgb; s.kind = l.kind == null ? "" : l.kind; s.param = l.param; s.ltype = l.ltype == null ? "" : l.ltype; s.weight = l.weight;
+            s.sourceName=l.sourceName;s.sourceBoundary=l.sourceBoundary;
             copyHatch(l, s, 0, 0);
             double[] ll = crs.toLatLon(l.pts.get(0)[0], l.pts.get(0)[1]);
             if (Double.isNaN(ll[0]) || Math.abs(ll[0]) > 90) { bad++; continue; }

@@ -220,8 +220,8 @@ public class KmzFlowTest {
             review=await("فتح KMZ");assertTrue(find(review,"استيراد إلى المشروع الحالي").performClick());idle();
             assertEquals(p+1,a.store.points.size());assertEquals(l+1,a.store.lines.size());
             Store.SPoint point=a.store.points.get(p);assertEquals("BM-42",point.name);assertEquals(620,point.z,0);assertTrue(point.hasZ);
-            assertEquals(Crs.geo().key,point.crs);assertTrue(a.store.lines.get(l).closed);assertArrayEquals(source,Files.readAllBytes(provider.data.toPath()));
-            assertTrue(a.store.save());Store reloaded=new Store(a);assertEquals(p+1,reloaded.points.size());assertEquals(l+1,reloaded.lines.size());
+            assertEquals(Crs.geo().key,point.crs);assertTrue(a.store.lines.get(l).closed);assertEquals("Boundary",a.store.lines.get(l).sourceName);assertArrayEquals(source,Files.readAllBytes(provider.data.toPath()));
+            assertTrue(a.store.save());Store reloaded=new Store(a);assertEquals(p+1,reloaded.points.size());assertEquals(l+1,reloaded.lines.size());assertEquals("Boundary",reloaded.lines.get(l).sourceName);
             String originalProject=a.store.csv();byte[] originalProjectFile=Files.readAllBytes(new File(new File(a.getFilesDir(),"projects"),a.store.currentId()+".json").toPath());
             a.onNewIntent(new Intent(Intent.ACTION_VIEW).setDataAndType(OPAQUE,KmzImport.MIME));
             review=await("فتح KMZ");assertTrue(find(review,"عرض فقط").performClick());idle();
@@ -296,6 +296,28 @@ public class KmzFlowTest {
         var loc=new android.location.Location(android.location.LocationManager.GPS_PROVIDER);loc.setLatitude(lat);loc.setLongitude(lon);loc.setAccuracy(4);
         loc.setTime(System.currentTimeMillis());loc.setElapsedRealtimeNanos(android.os.SystemClock.elapsedRealtimeNanos());return loc;
     }
+    @Test public void plainKmlImportsLiteralAndUnnamedLinesIntoCurrentProject() throws Exception {
+        RuntimeEnvironment.getApplication().getSharedPreferences("sn",0).edit().clear().putString("lang","ar").putString("map","nomap").commit();
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a=ctl.get();int start=a.store.lines.size();String active=a.store.currentId();
+            String doc="<k:kml xmlns:k='http://www.opengis.net/kml/2.2'><k:Document>"
+                +"<k:Placemark><k:MultiGeometry><k:LineString><k:coordinates>46.7,24.7 46.701,24.701</k:coordinates></k:LineString>"
+                +"<k:LineString><k:coordinates>46.7,24.702 46.701,24.703</k:coordinates></k:LineString></k:MultiGeometry><k:name><![CDATA[طريق & 007]]></k:name></k:Placemark>"
+                +"<k:Placemark><k:LineString><k:coordinates>46.7,24.704 46.701,24.705</k:coordinates></k:LineString></k:Placemark></k:Document></k:kml>";
+            byte[] source=doc.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            Source provider=new Source();provider.data=new File(a.getCacheDir(),"names.kml");provider.displayName="names.kml";
+            Files.write(provider.data.toPath(),source);ProviderInfo info=new ProviderInfo();info.authority=OPAQUE.getAuthority();provider.attachInfo(a,info);
+            ShadowContentResolver.registerProviderInternal(info.authority,provider);
+            Shadows.shadowOf(a.getContentResolver()).registerInputStreamSupplier(OPAQUE,()->new ByteArrayInputStream(source));
+            a.onNewIntent(new Intent(Intent.ACTION_VIEW).setDataAndType(OPAQUE,KmzImport.KML_MIME));
+            tap(find(await("فتح KML"),"استيراد إلى المشروع الحالي"));await("تم الاستيراد");
+            assertEquals(active,a.store.currentId());assertEquals(start+3,a.store.lines.size());
+            assertEquals("طريق & 007",a.store.lines.get(start).sourceName);assertEquals("طريق & 007",a.store.lines.get(start+1).sourceName);
+            assertEquals("",a.store.lines.get(start+2).sourceName);assertTrue(a.store.save());
+            Store fresh=new Store(a);assertEquals("طريق & 007",fresh.lines.get(start).sourceName);assertEquals("",fresh.lines.get(start+2).sourceName);
+            assertArrayEquals(source,Files.readAllBytes(provider.data.toPath()));
+        }
+    }
     @Test public void geographicOpenSavesSeparateNamedProjectForBothFormats() throws Exception {
         RuntimeEnvironment.getApplication().getSharedPreferences("sn",0).edit().clear().putString("lang","ar").putString("theme","dark").putString("map","nomap").commit();
         try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()) {
@@ -332,7 +354,7 @@ public class KmzFlowTest {
             for(Store.Proj proj:separate) if(proj.name.equals("Separate sample")) {
                 var json=new org.json.JSONObject(new String(Files.readAllBytes(new File(activeFile.getParentFile(),proj.id+".json").toPath()),java.nio.charset.StandardCharsets.UTF_8));
                 assertEquals("GEO",json.getString("crs"));assertEquals("BM-42",json.getJSONArray("points").getJSONObject(0).getString("name"));
-                assertTrue(json.getJSONArray("lines").getJSONObject(0).getBoolean("closed"));
+                assertTrue(json.getJSONArray("lines").getJSONObject(0).getBoolean("closed"));assertEquals("Boundary",json.getJSONArray("lines").getJSONObject(0).getString("sourceName"));
             }
             var valid=KmzGeometry.read(KmzImportTest.KML);
             File projects=activeFile.getParentFile(), backup=new File(projects.getParentFile(), "projects-test-backup");

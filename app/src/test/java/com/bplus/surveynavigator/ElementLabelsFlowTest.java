@@ -24,15 +24,15 @@ public class ElementLabelsFlowTest {
         +"<Placemark><name>North parcel</name><Polygon><outerBoundaryIs><LinearRing><coordinates>46.7000,24.7010 46.7024,24.7010 46.7024,24.7027 46.7000,24.7027 46.7000,24.7010</coordinates></LinearRing></outerBoundaryIs>"
         +"<innerBoundaryIs><LinearRing><coordinates>46.7008,24.7016 46.7017,24.7016 46.7017,24.7021 46.7008,24.7021 46.7008,24.7016</coordinates></LinearRing></innerBoundaryIs></Polygon></Placemark>"
         +"<Placemark><name>Access line</name><LineString><coordinates>46.6997,24.6997 46.7014,24.7001 46.7029,24.6995</coordinates></LineString></Placemark>"
-        +"<Placemark><name>1,487.260 m²</name><Point><coordinates>46.7000,24.7007</coordinates></Point></Placemark></Document></kml>";
+        +"<Placemark><name>1,487.260 m²</name><ExtendedData><Data name=\"code\"><value>BM</value></Data></ExtendedData><Point><coordinates>46.7000,24.7007,62.7</coordinates></Point></Placemark></Document></kml>";
 
     @Test public void projectMenuAboveFilesAndDisplayOnlyModes()throws Exception{
         setup("ar");
         try(var ctl=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity a=ctl.get();View root=a.getWindow().getDecorView();
-            Store.SLine polygon=new Store.SLine();polygon.crs="GEO";polygon.closed=true;polygon.layer="NOT_A_NAME";
+            Store.SLine polygon=new Store.SLine();polygon.crs="GEO";polygon.closed=true;polygon.layer="NOT_A_NAME";polygon.sourceName="القطعة الشمالية";
             polygon.pts.addAll(List.of(new double[]{46.7001,24.7010},new double[]{46.7024,24.7010},new double[]{46.7023,24.7027},new double[]{46.7001,24.7026}));
-            Store.SLine line=new Store.SLine();line.crs="GEO";line.layer="route";
+            Store.SLine line=new Store.SLine();line.crs="GEO";line.layer="route";line.sourceName="طريق الخدمة";
             line.pts.addAll(List.of(new double[]{46.6997,24.6997},new double[]{46.7014,24.7001},new double[]{46.7029,24.6995}));
             Store.SPoint sp=new Store.SPoint();sp.crs="GEO";sp.name="101";sp.e=46.7003;sp.n=24.7007;
             a.store.points.add(sp);a.store.lines.add(polygon);a.store.lines.add(line);a.refreshAll();
@@ -41,16 +41,26 @@ public class ElementLabelsFlowTest {
             View labels=root.findViewWithTag("map-element-labels"),files=root.findViewWithTag("map-view-files");
             assertTrue(labels.isShown());int[] lx=new int[2],fx=new int[2];labels.getLocationInWindow(lx);files.getLocationInWindow(fx);
             assertEquals(lx[0],fx[0]);assertTrue(lx[1]+labels.getHeight()<fx[1]);
-            choose(labels,a.elementLabelMenu,ElementLabelMode.NAME_AREA);shot(root,null,"project-name-area");
+            choose(labels,a.elementLabelMenu,ElementLabelChoices.Group.POLYGONS,ElementLabelMode.NAME_AREA);shot(root,null,null);
             assertEquals(a.displayedElementLabels().toString(),1,a.displayedElementLabels().size());
+            assertTrue(a.displayedElementLabels().get(0).startsWith("القطعة الشمالية\n"));
             assertTrue(a.displayedElementLabels().get(0).endsWith("متر مربع"));assertFalse(a.displayedElementLabels().get(0).contains("NOT_A_NAME"));
             labels.performClick();idle();assertTrue(a.elementLabelMenu.bounds.top>=a.mapHeaderBottom());shot(root,a.elementLabelMenu,"project-menu");
-            chooseOpen(a.elementLabelMenu,ElementLabelMode.LENGTH);shot(root,null,"project-length");
+            expand(a.elementLabelMenu,ElementLabelChoices.Group.POINTS);shot(root,a.elementLabelMenu,"project-points-menu");
+            assertNull(a.elementLabelMenu.popup.getContentView().findViewWithTag("element-option-LINES-AREA"));
+            pick(a.elementLabelMenu,ElementLabelChoices.Group.POINTS,ElementLabelChoices.Point.NAME_Z_CODE);
+            set(a.elementLabelMenu,ElementLabelChoices.Group.LINES,ElementLabelMode.NAME);
+            a.elementLabelMenu.close();idle();shot(root,null,"project-import-name");
+            assertTrue(a.displayedElementLabels().contains("طريق الخدمة"));
+            choose(labels,a.elementLabelMenu,ElementLabelChoices.Group.LINES,ElementLabelMode.LENGTH);
+            choose(labels,a.elementLabelMenu,ElementLabelChoices.Group.POLYGONS,ElementLabelMode.LENGTH);shot(root,null,"project-length");
             assertEquals(a.displayedElementLabels().toString(),2,a.displayedElementLabels().size());
             assertTrue(a.displayedElementLabels().stream().anyMatch(x->x.startsWith("المحيط:")));
             a.store.hidden.add("route");shot(root,null,null);assertEquals(1,a.displayedElementLabels().size());a.store.hidden.remove("route");
-            choose(labels,a.elementLabelMenu,ElementLabelMode.HIDE);shot(root,null,null);assertTrue(a.displayedElementLabels().isEmpty());
-            assertEquals("HIDE",a.store.prefs.getString(ElementLabelMode.PROJECT,""));assertFalse(a.store.prefs.contains(ElementLabelMode.PREVIEW));
+            choose(labels,a.elementLabelMenu,ElementLabelChoices.Group.LINES,ElementLabelMode.HIDE);
+            choose(labels,a.elementLabelMenu,ElementLabelChoices.Group.POLYGONS,ElementLabelMode.HIDE);shot(root,null,null);assertTrue(a.displayedElementLabels().isEmpty());
+            assertEquals(ElementLabelChoices.Point.NAME_Z_CODE,ElementLabelChoices.read(a.store.prefs,ElementLabelMode.PROJECT).points);
+            assertEquals(ElementLabelChoices.Point.NAME,ElementLabelChoices.read(a.store.prefs,ElementLabelMode.PREVIEW).points);
             assertEquals(before,a.store.csv());assertEquals(linesBefore,a.store.lines.size());
         }
     }
@@ -68,21 +78,22 @@ public class ElementLabelsFlowTest {
             assertEquals(List.of("1,487.260 m²"),map.displayedLabels());
             View button=root.findViewWithTag("kmz-element-labels");assertTrue(button.isShown());
             int[] b=new int[2], z=new int[2];button.getLocationInWindow(b);root.findViewWithTag("kmz-zoom-out").getLocationInWindow(z);assertTrue(b[0]>z[0]);
-            button.performClick();idle();shot(root,viewer.previewLabels,"preview-menu");chooseOpen(viewer.previewLabels,ElementLabelMode.NAME_AREA);
-            shot(root,null,"preview-name-area");
+            button.performClick();idle();shot(root,viewer.previewLabels,"preview-menu");
+            set(viewer.previewLabels,ElementLabelChoices.Group.POLYGONS,ElementLabelMode.NAME_AREA);
+            set(viewer.previewLabels,ElementLabelChoices.Group.LINES,ElementLabelMode.NAME);
+            set(viewer.previewLabels,ElementLabelChoices.Group.POINTS,ElementLabelChoices.Point.NAME_Z_CODE);
+            viewer.previewLabels.close();idle();shot(root,null,"preview-name-area");
             String polygonName=map.displayedLabels().stream().filter(x->x.startsWith("North parcel\n")).findFirst().orElseThrow(()->new AssertionError(map.displayedLabels().toString()));
             assertEquals(String.format(Locale.US,"North parcel\n%,.2f m²",scene.features.get(0).area),polygonName);
-            assertTrue(map.displayedLabels().contains("Access line"));assertTrue(map.displayedLabels().contains("1,487.260 m²"));noOverlap(map);
-            choose(button,viewer.previewLabels,ElementLabelMode.AREA);shot(root,null,null);
-            assertEquals(List.of(String.format(Locale.US,"%,.2f m²",scene.features.get(0).area)),map.displayedLabels());
-            choose(button,viewer.previewLabels,ElementLabelMode.LENGTH);shot(root,null,"preview-length");
+            assertTrue(map.displayedLabels().contains("Access line"));assertTrue(map.displayedLabels().toString(),map.displayedLabels().contains("1,487.260 m²\n62.70\nBM"));noOverlap(map);
+            choose(button,viewer.previewLabels,ElementLabelChoices.Group.POLYGONS,ElementLabelMode.LENGTH);
+            choose(button,viewer.previewLabels,ElementLabelChoices.Group.LINES,ElementLabelMode.LENGTH);shot(root,null,"preview-length");
             assertTrue(map.displayedLabels().toString(),map.displayedLabels().contains(String.format(Locale.US,"%,.2f m perimeter",scene.features.get(0).length)));
             assertTrue(map.displayedLabels().toString(),map.displayedLabels().contains(String.format(Locale.US,"%,.2f m",scene.features.get(1).length)));
-            choose(button,viewer.previewLabels,ElementLabelMode.NAME);shot(root,null,null);
-            assertTrue(map.displayedLabels().containsAll(List.of("North parcel","Access line","1,487.260 m²")));
-            choose(button,viewer.previewLabels,ElementLabelMode.HIDE);shot(root,null,null);assertTrue(map.displayedLabels().isEmpty());
+            choose(button,viewer.previewLabels,ElementLabelChoices.Group.LINES,ElementLabelMode.HIDE);shot(root,null,null);
+            assertFalse(map.displayedLabels().contains("Access line"));assertEquals(2,map.displayedLabels().size());
             assertFalse(a.store.prefs.contains(ElementLabelMode.PROJECT));assertArrayEquals(before,Files.readAllBytes(data.toPath()));assertEquals(project,a.store.csv());
-            viewer.close();idle();open.invoke(viewer,scene);assertEquals(ElementLabelMode.HIDE,ElementLabelMode.read(a.store.prefs,ElementLabelMode.PREVIEW));viewer.close();
+            viewer.close();idle();open.invoke(viewer,scene);assertEquals(ElementLabelMode.HIDE,ElementLabelChoices.read(a.store.prefs,ElementLabelMode.PREVIEW).lines);viewer.close();
         }
     }
     @Test @Config(qualifiers="w320dp-h580dp-xxhdpi") public void compactLargeTextMenuStaysInsideMapAndReachesHide(){
@@ -95,12 +106,14 @@ public class ElementLabelsFlowTest {
             assertTrue(button.performClick());idle();ElementLabelMenu menu=a.elementLabelMenu;assertNotNull(menu.popup);
             assertTrue(menu.bounds.top>=a.mapHeaderBottom());assertTrue(menu.bounds.bottom<a.cad.bar.getTop());
             assertTrue(menu.bounds.left>=0 && menu.bounds.right<=960);
+            expand(menu,ElementLabelChoices.Group.POLYGONS);
             View panel=menu.popup.getContentView();panel.measure(View.MeasureSpec.makeMeasureSpec(menu.bounds.width(),View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(menu.bounds.height(),View.MeasureSpec.EXACTLY));
             panel.layout(0,0,menu.bounds.width(),menu.bounds.height());
             android.widget.ScrollView scroll=(android.widget.ScrollView)((ViewGroup)panel).getChildAt(0);
             if(scroll.canScrollVertically(1)){scroll.scrollTo(0,scroll.getChildAt(0).getHeight());assertTrue(scroll.getScrollY()>0);}
-            View hide=panel.findViewWithTag("element-label-HIDE");assertTrue(hide.getBottom()-scroll.getScrollY()<=scroll.getHeight());
-            chooseOpen(menu,ElementLabelMode.HIDE);assertTrue(menu.bounds.isEmpty());
+            View hide=panel.findViewWithTag("element-option-POLYGONS-HIDE");android.graphics.Rect box=new Rect();hide.getDrawingRect(box);scroll.offsetDescendantRectToMyCoords(hide,box);
+            assertTrue(box.bottom-scroll.getScrollY()<=scroll.getHeight());
+            pick(menu,ElementLabelChoices.Group.POLYGONS,ElementLabelMode.HIDE);assertNotNull(menu.popup);
         }
     }
     @Test public void invalidPolygonIsNotGivenAnAreaAndAnchorAvoidsAHole(){
@@ -111,8 +124,10 @@ public class ElementLabelsFlowTest {
     }
     private static void noOverlap(KmzPreviewMap map){List<Rect> boxes=map.displayedLabelBounds();for(int i=0;i<boxes.size();i++)for(int j=i+1;j<boxes.size();j++)assertFalse(Rect.intersects(boxes.get(i),boxes.get(j)));}
     private static void setup(String lang){RuntimeEnvironment.getApplication().getSharedPreferences("sn",0).edit().clear().putString("lang",lang).putString("map","nomap").putString("theme","dark").putBoolean("grid",false).commit();}
-    private static void choose(View button,ElementLabelMenu menu,ElementLabelMode mode){assertTrue(button.performClick());idle();chooseOpen(menu,mode);}
-    private static void chooseOpen(ElementLabelMenu menu,ElementLabelMode mode){assertNotNull(menu.popup);assertTrue(menu.popup.getContentView().findViewWithTag("element-label-"+mode.name()).performClick());idle();assertNull(menu.popup);}
+    private static void choose(View button,ElementLabelMenu menu,ElementLabelChoices.Group group,Enum<?> mode){assertTrue(button.performClick());idle();set(menu,group,mode);menu.close();idle();}
+    private static void set(ElementLabelMenu menu,ElementLabelChoices.Group group,Enum<?> mode){expand(menu,group);pick(menu,group,mode);}
+    private static void expand(ElementLabelMenu menu,ElementLabelChoices.Group group){assertNotNull(menu.popup);assertTrue(menu.popup.getContentView().findViewWithTag("element-group-"+group.name()).performClick());idle();}
+    private static void pick(ElementLabelMenu menu,ElementLabelChoices.Group group,Enum<?> mode){assertNotNull(menu.popup);assertTrue(menu.popup.getContentView().findViewWithTag("element-option-"+group.name()+"-"+mode.name()).performClick());idle();assertNotNull(menu.popup);}
     private static void idle(){Shadows.shadowOf(Looper.getMainLooper()).idle();}
     private static void settle(View v){settle(v,1080,2280);}
     private static void settle(View v,int w,int h){for(int i=0;i<4;i++){v.forceLayout();v.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));v.layout(0,0,w,h);v.getViewTreeObserver().dispatchOnPreDraw();idle();}}

@@ -117,9 +117,9 @@ final class KmzViewerUi {
         }
         FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-2,-2,Gravity.LEFT|Gravity.BOTTOM);cp.leftMargin=u.dp(8);cp.bottomMargin=u.dp(8);surface.addView(controls,cp);
         ElementLabelMenu labels=previewLabels=new ElementLabelMenu(u,activity.store.prefs,ElementLabelMode.PREVIEW,()->{
-            map.labelMode(ElementLabelMode.read(activity.store.prefs,ElementLabelMode.PREVIEW),activity.store.prefs.contains(ElementLabelMode.PREVIEW));surface.invalidate();
+            map.labelChoices(ElementLabelChoices.read(activity.store.prefs,ElementLabelMode.PREVIEW));surface.invalidate();
         });
-        map.labelMode(ElementLabelMode.read(activity.store.prefs,ElementLabelMode.PREVIEW),activity.store.prefs.contains(ElementLabelMode.PREVIEW));
+        map.labelChoices(ElementLabelChoices.read(activity.store.prefs,ElementLabelMode.PREVIEW));
         FrameLayout labelButton=tile("element-labels","kmz-element-labels");labels.describe(labelButton);
         labelButton.setOnClickListener(v->labels.open(surface,v));
         FrameLayout.LayoutParams labelLayout=new FrameLayout.LayoutParams(u.dp(48),u.dp(48),Gravity.RIGHT|Gravity.BOTTOM);

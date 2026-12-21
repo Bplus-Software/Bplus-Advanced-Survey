@@ -23,13 +23,13 @@ final class KmzPreviewMap extends MapView {
     private float firstX, firstY;
     private boolean touchInProgress;
     private List<Rect> labelObstacles=Collections.emptyList();
-    private ElementLabelMode labelMode=ElementLabelMode.NAME;
-    private boolean explicitLabels;
-    void labelMode(ElementLabelMode m,boolean enabled){labelMode=m;explicitLabels=enabled;invalidate();}
+    private ElementLabelChoices labelChoices;
+    private final int elevationPlaces;
+    void labelChoices(ElementLabelChoices choices){labelChoices=choices;geometry.pointLabels();invalidate();}
 
     KmzPreviewMap(MainActivity a,KmzViewLibrary.Scene scene,Selection selection){
         super(a,a.approxProvider(MainActivity.surveyBaseTileSource(a.store.mapStyle()),!"nomap".equals(a.store.mapStyle())));
-        ui=a.ui;sourceStyle=a.store.mapStyle();
+        ui=a.ui;labelChoices=ElementLabelChoices.read(a.store.prefs,ElementLabelMode.PREVIEW);elevationPlaces=NumberDisplay.places(a.store.prefs.getInt(NumberDisplay.ELEVATION,2),2);sourceStyle=a.store.mapStyle();
         setTag("kmz-survey-map");setMultiTouchControls(true);
         // Scoped to this dialog map, independent of location and auto-follow.
         setKeepScreenOn(true);
@@ -126,13 +126,17 @@ final class KmzPreviewMap extends MapView {
             }
             if(!scene.features.isEmpty()){
                 features=scene.features;
-                for(KmzFeature f:features)if(f.type==KmzFeature.Type.POINT&&f.source!=null)pointNames[f.start]=KmzPointLabels.shortName(f.source.name);
+                pointLabels();
                 return;
             }
             features=new ArrayList<>();
             // Older caches have no exact source strings or ring grouping. Never infer either.
             for(int i=0;i<points.size();i++)features.add(new KmzFeature(KmzFeature.Type.POINT,null,i,1,false,Double.NaN,""));
             for(int i=0;i<lines.size();i++)features.add(new KmzFeature(closed.get(i)?KmzFeature.Type.OUTLINE:KmzFeature.Type.LINE,null,i,1,false,Double.NaN,""));
+        }
+        void pointLabels(){
+            for(KmzFeature f:features)if(f.type==KmzFeature.Type.POINT)
+                pointNames[f.start]=labelChoices.points.preview(f.source,f.altitude,elevationPlaces);
         }
         @Override public void draw(Canvas canvas,Projection projection){
             paint.setStrokeJoin(Paint.Join.ROUND);paint.setStrokeCap(Paint.Cap.ROUND);
@@ -148,18 +152,21 @@ final class KmzPreviewMap extends MapView {
                 paint.setColor(hit?Color.WHITE:0xFF142B40);canvas.drawCircle(px.x,px.y,ui.dp(hit?7:5),paint);
                 paint.setColor(0xFF6CB9FA);canvas.drawCircle(px.x,px.y,ui.dp(3),paint);
             }
-            if(labelMode.names()){
+            if(labelChoices.points!=ElementLabelChoices.Point.HIDE){
                 int priority=selected!=null&&selected.type==KmzFeature.Type.POINT?selected.start:-1;
                 if(priority>=0)labels.draw(canvas,pointNames[priority],xs[priority],ys[priority]);
                 for(int i=0;i<pointNames.length;i++)if(i!=priority)labels.draw(canvas,pointNames[i],xs[i],ys[i]);
             }
-            if(explicitLabels&&labelMode!=ElementLabelMode.HIDE){
+            if(labelChoices.hasShapes()){
                 if(selected!=null)drawFeatureLabel(canvas,projection,selected);
                 for(KmzFeature f:features)if(f!=selected)drawFeatureLabel(canvas,projection,f);
             }
         }
         private void drawFeatureLabel(Canvas canvas,Projection projection,KmzFeature f){
             if(f.type==KmzFeature.Type.POINT||f.source==null)return; // older caches have no exact names or validated measurements
+            boolean polygon=f.type==KmzFeature.Type.POLYGON||f.type==KmzFeature.Type.OUTLINE;
+            ElementLabelMode labelMode=labelChoices.shape(polygon);
+            if(labelMode==ElementLabelMode.HIDE)return;
             if((labelMode==ElementLabelMode.AREA&&!Double.isFinite(f.area))||(labelMode==ElementLabelMode.LENGTH&&!Double.isFinite(f.length)))return;
             if((f.source.name==null||f.source.name.trim().isEmpty())&&labelMode==ElementLabelMode.NAME)return;
             ElementLabelGeometry g=labelGeometry.get(f);
@@ -170,7 +177,7 @@ final class KmzPreviewMap extends MapView {
             if(g.onShape==null)return;
             projection.toPixels(g.onShape,px);
             if(px.x<0||px.y<0||px.x>=getWidth()||px.y>=getHeight())return;
-            String content=labelMode.text(ui,f.source.name,g.area,g.length,g.perimeter);
+            String content=labelMode.text(ui,f.source.name,polygon?g.area:Double.NaN,g.length,polygon);
             labels.drawFeature(canvas,content,px.x,px.y,g,projection);
         }
         private boolean featureNear(Projection projection,List<GeoPoint> pts){

@@ -15,6 +15,7 @@ final class KmzGeometry extends DefaultHandler2 {
     private final Deque<String> stack=new ArrayDeque<>();
     private final Importer.Result result=new Importer.Result();
     private final List<Importer.Pt> currentPoints=new ArrayList<>();
+    private final List<Importer.Line> namedLines=new ArrayList<>();
     private final StringBuilder text=new StringBuilder();
     private int placemarkDepth=-1,captureDepth=-1,vertices,pointNumber;
     private int geomDepth=-1,polygonDepth=-1,dataDepth=-1;
@@ -118,13 +119,17 @@ final class KmzGeometry extends DefaultHandler2 {
         }
         if(depth==polygonDepth){
             int start=result.lines.size();
-            if(outer!=null)result.lines.add(outer);result.lines.addAll(holes);
+            if(outer!=null){outer.sourceBoundary=holes.isEmpty()?0:1;result.lines.add(outer);namedLines.add(outer);}
+            for(Importer.Line inner:holes){inner.sourceBoundary=2;result.lines.add(inner);}
             int count=result.lines.size()-start;
             if(count>0)result.kmzFeatures.add(new KmzFeature(KmzFeature.Type.POLYGON,source,start,count,polygonComplete&&outer!=null,Double.NaN,""));
             polygonDepth=-1;holes.clear();outer=null;
         }
         if(depth==placemarkDepth){
-            for(Importer.Pt p:currentPoints){String n=source.name==null?"":source.name.trim();p.name=n.isEmpty()?String.valueOf(++pointNumber):n;result.points.add(p);}
+            String name=source.name==null?"":source.name, code=source.code();
+            for(Importer.Pt p:currentPoints){String n=name.trim();p.name=n.isEmpty()?String.valueOf(++pointNumber):n;p.code=code;result.points.add(p);}
+            for(Importer.Line l:namedLines)l.sourceName=name;
+            namedLines.clear();
             currentPoints.clear();placemarkDepth=-1;source=null;
         }
         stack.pop();
@@ -149,7 +154,7 @@ final class KmzGeometry extends DefaultHandler2 {
             if(above(1).equals("outerBoundaryIs")&&outer==null)outer=line;else holes.add(line);
         }else{
             result.kmzFeatures.add(new KmzFeature(ring?KmzFeature.Type.OUTLINE:KmzFeature.Type.LINE,source,result.lines.size(),1,!ring||KmzFeature.ringClosed(coords),Double.NaN,""));
-            result.lines.add(line);
+            result.lines.add(line);namedLines.add(line);
         }
     }
     private static boolean same(double[] a,double[] b){return a[0]==b[0]&&a[1]==b[1];}

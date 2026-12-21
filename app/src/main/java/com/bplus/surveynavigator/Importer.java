@@ -12,6 +12,10 @@ public final class Importer {
     }
     public static final class Line {
         public String layer; public List<double[]> pts = new ArrayList<>(); public boolean closed;
+        // Source Placemark name; not a layer, CAD annotation, or generated ID.
+        public String sourceName = "";
+        // 1: outer of split polygon, 2: inner ring. Project stores these as separate outlines.
+        public int sourceBoundary;
         public int color;    // ACI 1-255, 0 = Auto
         public int colorRgb; // 0xRRGGBB true color, 0 = none
         /** "" plain polyline; "C" circle (pts[0] center, param radius); "A" arc (start, on-arc, end); "R" revision cloud (param bulge). */
