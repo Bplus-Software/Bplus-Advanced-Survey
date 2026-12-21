@@ -47,7 +47,7 @@ public class ElementLabelsFlowTest {
             assertTrue(a.displayedElementLabels().get(0).endsWith("متر مربع"));assertFalse(a.displayedElementLabels().get(0).contains("NOT_A_NAME"));
             labels.performClick();idle();assertTrue(a.elementLabelMenu.bounds.top>=a.mapHeaderBottom());shot(root,a.elementLabelMenu,"project-menu");
             expand(a.elementLabelMenu,ElementLabelChoices.Group.POINTS);shot(root,a.elementLabelMenu,"project-points-menu");
-            assertEquals("٣",((android.widget.TextView)a.elementLabelMenu.popup.getContentView().findViewWithTag("element-rank-POINTS-3")).getText().toString());
+            assertCentered(a.elementLabelMenu,"POINTS",3,"٣");
             pick(a.elementLabelMenu,ElementLabelChoices.Group.POINTS,ElementLabelChoices.Point.NAME_Z);
             assertEquals(List.of("101","642.75"),ElementLabelChoices.read(a.store.prefs,ElementLabelMode.PROJECT).points.parts(sp,a.store.prefs));
             sp.hasZ=false;assertEquals(List.of("101"),ElementLabelChoices.Point.NAME_Z.parts(sp,a.store.prefs));sp.hasZ=true;
@@ -61,11 +61,18 @@ public class ElementLabelsFlowTest {
             shot(root,null,"project-name-length");
             assertTrue(a.displayedElementLabels().toString(),a.displayedElementLabels().stream().anyMatch(x->x.startsWith("طريق الخدمة\n")&&x.endsWith(" م")));
             assertTrue(labels.performClick());idle();expand(a.elementLabelMenu,ElementLabelChoices.Group.LINES);
-            View linesPanel=a.elementLabelMenu.popup.getContentView();
+            View linesPanel=a.elementLabelMenu.submenu.getContentView();
             assertNull(linesPanel.findViewWithTag("element-option-LINES-AREA"));assertNull(linesPanel.findViewWithTag("element-submenu-POINTS"));
-            assertEquals("٣",((android.widget.TextView)linesPanel.findViewWithTag("element-rank-LINES-3")).getText().toString());
+            assertCentered(a.elementLabelMenu,"LINES",3,"٣");
             assertTrue(linesPanel.findViewWithTag("element-option-LINES-NAME_LENGTH").isSelected());
-            shot(root,a.elementLabelMenu,"project-lines-numbered");a.elementLabelMenu.close();idle();
+            shot(root,a.elementLabelMenu,"project-lines-floating");
+            var main=a.elementLabelMenu.popup;a.elementLabelMenu.submenu.dismiss();idle();
+            assertSame(main,a.elementLabelMenu.popup);assertNull(a.elementLabelMenu.submenu);
+            Rect fixed=new Rect(a.elementLabelMenu.mainBounds);
+            expand(a.elementLabelMenu,ElementLabelChoices.Group.POLYGONS);
+            assertSame(main,a.elementLabelMenu.popup);assertEquals(fixed,a.elementLabelMenu.mainBounds);
+            a.elementLabelMenu.submenu.dismiss();idle();assertEquals(fixed,a.elementLabelMenu.bounds);
+            shot(root,a.elementLabelMenu,"project-lines-closed");a.elementLabelMenu.close();idle();
             choose(labels,a.elementLabelMenu,ElementLabelChoices.Group.LINES,ElementLabelMode.LENGTH);
             choose(labels,a.elementLabelMenu,ElementLabelChoices.Group.POLYGONS,ElementLabelMode.LENGTH);shot(root,null,"project-length");
             assertEquals(a.displayedElementLabels().toString(),2,a.displayedElementLabels().size());
@@ -106,7 +113,7 @@ public class ElementLabelsFlowTest {
             choose(button,viewer.previewLabels,ElementLabelChoices.Group.LINES,ElementLabelMode.NAME_LENGTH);shot(root,null,"preview-name-length");
             assertTrue(map.displayedLabels().toString(),map.displayedLabels().contains(String.format(Locale.US,"Access line\n%,.2f m",scene.features.get(1).length)));
             assertTrue(button.performClick());idle();expand(viewer.previewLabels,ElementLabelChoices.Group.LINES);
-            assertEquals("3",((android.widget.TextView)viewer.previewLabels.popup.getContentView().findViewWithTag("element-rank-LINES-3")).getText().toString());
+            assertCentered(viewer.previewLabels,"LINES",3,"3");
             shot(root,viewer.previewLabels,"preview-lines-numbered");viewer.previewLabels.close();idle();
             choose(button,viewer.previewLabels,ElementLabelChoices.Group.LINES,ElementLabelMode.LENGTH);shot(root,null,"preview-length");
             assertTrue(map.displayedLabels().toString(),map.displayedLabels().contains(String.format(Locale.US,"%,.2f m perimeter",scene.features.get(0).length)));
@@ -128,8 +135,8 @@ public class ElementLabelsFlowTest {
             assertTrue(menu.bounds.top>=a.mapHeaderBottom());assertTrue(menu.bounds.bottom<a.cad.bar.getTop());
             assertTrue(menu.bounds.left>=0 && menu.bounds.right<=960);
             expand(menu,ElementLabelChoices.Group.POLYGONS);
-            View panel=menu.popup.getContentView();panel.measure(View.MeasureSpec.makeMeasureSpec(menu.bounds.width(),View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(menu.bounds.height(),View.MeasureSpec.EXACTLY));
-            panel.layout(0,0,menu.bounds.width(),menu.bounds.height());
+            assertTrue(menu.submenuBounds.top>=a.mapHeaderBottom());assertTrue(menu.submenuBounds.bottom<a.cad.bar.getTop());
+            View panel=layoutPopup(menu.submenu);
             android.widget.ScrollView scroll=(android.widget.ScrollView)((ViewGroup)panel).getChildAt(0);
             if(scroll.canScrollVertically(1)){scroll.scrollTo(0,scroll.getChildAt(0).getHeight());assertTrue(scroll.getScrollY()>0);}
             View hide=panel.findViewWithTag("element-option-POLYGONS-HIDE");android.graphics.Rect box=new Rect();hide.getDrawingRect(box);scroll.offsetDescendantRectToMyCoords(hide,box);
@@ -147,21 +154,49 @@ public class ElementLabelsFlowTest {
     private static void setup(String lang){RuntimeEnvironment.getApplication().getSharedPreferences("sn",0).edit().clear().putString("lang",lang).putString("map","nomap").putString("theme","dark").putBoolean("grid",false).commit();}
     private static void choose(View button,ElementLabelMenu menu,ElementLabelChoices.Group group,Enum<?> mode){assertTrue(button.performClick());idle();set(menu,group,mode);menu.close();idle();}
     private static void set(ElementLabelMenu menu,ElementLabelChoices.Group group,Enum<?> mode){expand(menu,group);pick(menu,group,mode);}
-    private static void expand(ElementLabelMenu menu,ElementLabelChoices.Group group){assertNotNull(menu.popup);assertTrue(menu.popup.getContentView().findViewWithTag("element-group-"+group.name()).performClick());idle();}
-    private static void pick(ElementLabelMenu menu,ElementLabelChoices.Group group,Enum<?> mode){assertNotNull(menu.popup);assertTrue(menu.popup.getContentView().findViewWithTag("element-option-"+group.name()+"-"+mode.name()).performClick());idle();assertNotNull(menu.popup);}
+    private static View layoutPopup(android.widget.PopupWindow popup){
+        assertNotNull(popup);View view=popup.getContentView();int w=popup.getWidth(),h=popup.getHeight();
+        view.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));view.layout(0,0,w,h);return view;
+    }
+    private static void expand(ElementLabelMenu menu,ElementLabelChoices.Group group){
+        Rect before=new Rect(menu.mainBounds);var parent=menu.popup;View view=layoutPopup(parent);
+        android.widget.ScrollView scroll=(android.widget.ScrollView)((ViewGroup)view).getChildAt(0);
+        View selector=view.findViewWithTag("element-group-"+group.name());assertNotNull(selector);
+        if(selector.getBottom()>scroll.getScrollY()+scroll.getHeight())scroll.scrollTo(0,selector.getBottom()-scroll.getHeight());
+        assertTrue(selector.performClick());idle();assertNotNull(menu.submenu);assertSame(parent,menu.popup);assertEquals(before,menu.mainBounds);
+        assertTrue(menu.bounds.contains(menu.mainBounds));assertTrue(menu.bounds.contains(menu.submenuBounds));
+        assertTrue(menu.submenu.getContentView().findViewWithTag("element-submenu-"+group.name())!=null);
+    }
+    private static void pick(ElementLabelMenu menu,ElementLabelChoices.Group group,Enum<?> mode){
+        var parent=menu.popup;Rect fixed=new Rect(menu.mainBounds);assertNotNull(menu.submenu);
+        assertTrue(menu.submenu.getContentView().findViewWithTag("element-option-"+group.name()+"-"+mode.name()).performClick());idle();
+        assertSame(parent,menu.popup);assertNull(menu.submenu);assertEquals(fixed,menu.bounds);
+    }
+    private static void assertCentered(ElementLabelMenu menu,String group,int index,String digit){
+        View badge=layoutPopup(menu.submenu).findViewWithTag("element-rank-"+group+"-"+index);assertNotNull(badge);
+        View row=(View)badge.getParent();assertTrue(row.getContentDescription().toString().startsWith(digit+". "));
+        int w=badge.getWidth(),h=badge.getHeight();assertEquals(w,h);
+        Bitmap bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);badge.draw(new Canvas(bitmap));
+        int l=w,t=h,r=-1,b=-1;
+        for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+            int px=bitmap.getPixel(x,y);
+            if(Color.red(px)>100&&Color.green(px)>150&&Color.blue(px)>210){l=Math.min(l,x);t=Math.min(t,y);r=Math.max(r,x);b=Math.max(b,y);}
+        }
+        bitmap.recycle();assertTrue(r>=l&&b>=t);
+        assertEquals((w-1)/2f,(l+r)/2f,1.5f);assertEquals((h-1)/2f,(t+b)/2f,1.5f);
+    }
     private static void idle(){Shadows.shadowOf(Looper.getMainLooper()).idle();}
     private static void settle(View v){settle(v,1080,2280);}
     private static void settle(View v,int w,int h){for(int i=0;i<4;i++){v.forceLayout();v.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));v.layout(0,0,w,h);v.getViewTreeObserver().dispatchOnPreDraw();idle();}}
     private static void shot(View root,ElementLabelMenu menu,String name)throws Exception{
         settle(root);Bitmap b=Bitmap.createBitmap(1080,2280,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);root.draw(c);
-        if(menu!=null){
-            View pane=menu.popup.getContentView();View wr=pane.getRootView();WindowManager.LayoutParams w=(WindowManager.LayoutParams)wr.getLayoutParams();
-            int width=menu.bounds.width(),height=menu.bounds.height();
-            assertTrue(w.x>=0);assertTrue(w.y>=0);assertTrue(w.x+width<=1080);assertTrue(w.y+height<=2280);
-            pane.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));pane.layout(0,0,width,height);
-            c.translate(w.x,w.y);pane.draw(c);
-        }
+        if(menu!=null){ drawPopup(c,menu.popup);if(menu.submenu!=null)drawPopup(c,menu.submenu); }
         String dir=System.getenv("BPLUS_LABEL_PROOF_DIR");if(dir!=null&&name!=null)try(FileOutputStream out=new FileOutputStream(new File(dir,name+".png"))){assertTrue(b.compress(Bitmap.CompressFormat.PNG,100,out));}
         b.recycle();
+    }    private static void drawPopup(Canvas c,android.widget.PopupWindow popup){
+        View pane=layoutPopup(popup);View wr=pane.getRootView();WindowManager.LayoutParams w=(WindowManager.LayoutParams)wr.getLayoutParams();
+        assertTrue(w.x>=0);assertTrue(w.y>=0);assertTrue(w.x+popup.getWidth()<=1080);assertTrue(w.y+popup.getHeight()<=2280);
+        c.save();c.translate(w.x,w.y);pane.draw(c);c.restore();
     }
+
 }
