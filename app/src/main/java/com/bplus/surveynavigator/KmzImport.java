@@ -26,6 +26,18 @@ final class KmzImport {
         return MIME.equalsIgnoreCase(mime) || (name != null && name.toLowerCase(Locale.ROOT).endsWith(".kmz"));
     }
 
+    static final String KML_MIME = "application/vnd.google-earth.kml+xml";
+    static boolean matchesPlainKml(String name, String mime) {
+        return KML_MIME.equalsIgnoreCase(mime) || (name != null && name.toLowerCase(Locale.ROOT).endsWith(".kml"));
+    }
+    static String readPlainKml(InputStream in) throws IOException {
+        if (in == null) throw new Failure(Reason.INVALID);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        // Keep the standalone picker/open byte limit; KMZ entries retain the smaller archive-member cap.
+        copyBounded(in, out, MAX_ARCHIVE);
+        return text(out.toByteArray());
+    }
+
     static Importer.Result read(InputStream in, File cache) throws IOException {
         File temp = File.createTempFile("survey-kmz-", ".tmp", cache);
         try {

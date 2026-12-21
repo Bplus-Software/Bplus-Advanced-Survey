@@ -453,6 +453,33 @@ public final class Store {
         if (id == null) return null;
         curId = id; prefs.edit().putString("cur", id).apply(); load(); return id;
     }
+    /** Saves imported geographic geometry as a separate project without loading or touching the active one. */
+    synchronized String saveNewGeographicProject(String name, Importer.Result result) throws Exception {
+        if (!result.geographic || name.trim().isEmpty()) throw new IOException("Invalid geographic project");
+        String crs = Crs.geo().key;
+        JSONArray pts = new JSONArray(), lines = new JSONArray();
+        for (Importer.Pt p : result.points) {
+            if (!KmzViewLibrary.valid(p.e, p.n) || (p.hz && !Double.isFinite(p.z))) throw new IOException("Invalid point coordinates");
+            pts.put(new JSONObject().put("name", p.name).put("e", p.e).put("n", p.n).put("z", p.hz ? p.z : 0)
+                    .put("hz", p.hz).put("crs", crs).put("zs", "file").put("layer", p.layer == null ? "" : p.layer)
+                    .put("code", p.code == null ? "" : p.code));
+        }
+        for (Importer.Line l : result.lines) {
+            if (l.pts.size() < 2) throw new IOException("Invalid line");
+            JSONArray vertices = new JSONArray();
+            for (double[] p : l.pts) {
+                if (p.length < 2 || !KmzViewLibrary.valid(p[0], p[1]) || (p.length > 2 && !Double.isFinite(p[2]))) throw new IOException("Invalid line coordinates");
+                JSONArray q = new JSONArray().put(p[0]).put(p[1]); if (p.length > 2) q.put(p[2]); vertices.put(q);
+            }
+            lines.put(new JSONObject().put("crs", crs).put("layer", l.layer == null ? "KML" : l.layer).put("closed", l.closed).put("p", vertices));
+        }
+        if (pts.length() + lines.length() == 0) throw new IOException("No supported project geometry");
+        String id; do { id = "p" + java.util.UUID.randomUUID(); } while (file(id).exists());
+        write(file(id), new JSONObject().put("name", name.trim()).put("crs", crs).put("modified", System.currentTimeMillis())
+                .put("points", pts).put("lines", lines).toString());
+        return id;
+    }
+
     public void rename(String id, String name) {
         if (name.trim().isEmpty()) return;
         if (id.equals(curId)) { cur.name = name.trim(); save(); return; }

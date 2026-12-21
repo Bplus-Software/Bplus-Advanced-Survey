@@ -25,11 +25,11 @@ import org.robolectric.shadows.*;
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class KmzFlowTest {
     public static final class Source extends ContentProvider {
-        File data;
+        File data; String displayName="site-42.KMZ";
         public boolean onCreate(){return true;}
         public String getType(Uri u){return "application/octet-stream";}
         public Cursor query(Uri u,String[] p,String s,String[] v,String o){
-            MatrixCursor c=new MatrixCursor(new String[]{"_display_name"}); c.addRow(new Object[]{"site-42.KMZ"});return c;
+            MatrixCursor c=new MatrixCursor(new String[]{"_display_name"}); c.addRow(new Object[]{displayName});return c;
         }
         public ParcelFileDescriptor openFile(Uri u,String m)throws FileNotFoundException{return ParcelFileDescriptor.open(data,ParcelFileDescriptor.MODE_READ_ONLY);}
         public int delete(Uri u,String s,String[] a){throw new UnsupportedOperationException();}
@@ -99,7 +99,8 @@ public class KmzFlowTest {
             KmzPreviewMap kmz=root.findViewWithTag("kmz-survey-map");assertNotNull(kmz);assertNotSame(a.map,kmz);
             assertEquals("EsriWorldImagery",kmz.getTileProvider().getTileSource().name());
             assertTrue(kmz.getOverlayManager().getTilesOverlay().isEnabled());
-            assertEquals(2,kmz.getOverlays().size());assertFalse(kmz.getOverlays().contains(a.map.getOverlays().get(0)));
+            assertEquals(3,kmz.getOverlays().size()); // basemap labels, file geometry, foreground GPS marker
+            assertFalse(kmz.getOverlays().contains(a.map.getOverlays().get(0)));
             // A local, deterministic tile image for visual testing. Never fetch a test location from a map provider.
             Bitmap tile=Bitmap.createBitmap(256,256,Bitmap.Config.ARGB_8888);Canvas background=new Canvas(tile);background.drawColor(0xff36453b);
             Paint paint=new Paint();paint.setColor(0xff687460);paint.setStrokeWidth(4);
@@ -216,7 +217,7 @@ public class KmzFlowTest {
             Method picker=MainActivity.class.getDeclaredMethod("pickFile");picker.setAccessible(true);picker.invoke(a);
             ShadowActivity.IntentForResult req=Shadows.shadowOf(a).getNextStartedActivityForResult();assertEquals(Intent.ACTION_OPEN_DOCUMENT,req.intent.getAction());
             a.onActivityResult(req.requestCode,Activity.RESULT_OK,new Intent().setData(OPAQUE));
-            review=await("فتح KMZ");assertTrue(find(review,"استيراد للمشروع").performClick());idle();
+            review=await("فتح KMZ");assertTrue(find(review,"استيراد إلى المشروع الحالي").performClick());idle();
             assertEquals(p+1,a.store.points.size());assertEquals(l+1,a.store.lines.size());
             Store.SPoint point=a.store.points.get(p);assertEquals("BM-42",point.name);assertEquals(620,point.z,0);assertTrue(point.hasZ);
             assertEquals(Crs.geo().key,point.crs);assertTrue(a.store.lines.get(l).closed);assertArrayEquals(source,Files.readAllBytes(provider.data.toPath()));
@@ -254,4 +255,98 @@ public class KmzFlowTest {
             assertEquals(1,library.list().size());assertEquals(originalProject,a.store.csv());
         }
     }
+    @Test public void fitAndPreviewFollowOperateOnSeparateCameras() throws Exception {
+        RuntimeEnvironment.getApplication().getSharedPreferences("sn",0).edit().clear().putString("lang","en").putString("theme","dark").putString("map","nomap").putBoolean("autoCountry",false).commit();
+        Shadows.shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION);
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a=ctl.get();View main=a.getWindow().getDecorView();
+            Store.SPoint anchor=new Store.SPoint();anchor.e=2;anchor.n=1;anchor.crs=Crs.geo().key;anchor.name="Anchor";a.store.points.add(anchor);a.refreshAll();shot(main,"en-main-before");
+            View mainFit=main.findViewWithTag("map-fit-work");assertFalse("startup auto-center does not claim a manual fit",mainFit.isSelected());tap(mainFit);shot(main,"en-main-fit-framed");assertTrue("main framed",mainFit.isSelected());
+            a.map.getController().setCenter(new org.osmdroid.util.GeoPoint(1.02,2.02));shot(main,"en-main-fit-away");assertFalse("main away",mainFit.isSelected());
+            var originalCenter=a.map.getMapCenter();double originalZoom=a.map.getZoomLevelDouble();
+            String csv=a.store.csv();
+            Importer.Result scene=KmzGeometry.read("<kml><Placemark><LineString><coordinates>2.000,1.000 2.003,1.000 2.003,1.002 2.000,1.000</coordinates></LineString></Placemark></kml>");
+            KmzViewerUi viewer = new KmzViewerUi(a);var field=MainActivity.class.getDeclaredField("kmzViewer");field.setAccessible(true);field.set(a,viewer);
+            viewer.saveAndOpen("sample-follow.kmz",scene);View root=await("Close view");shot(root,"en-preview-initial");
+            KmzPreviewMap map=root.findViewWithTag("kmz-survey-map");View fit=root.findViewWithTag("kmz-fit-file"),locate=root.findViewWithTag("kmz-locate-follow"),plus=root.findViewWithTag("kmz-zoom-in");
+            View minus=root.findViewWithTag("kmz-zoom-out");
+            assertTrue("left column: locate, fit, zoom in, zoom out",locate.getTop()<fit.getTop() && fit.getTop()<plus.getTop() && plus.getTop()<minus.getTop());
+            assertEquals(locate.getWidth(), fit.getWidth()); assertEquals(locate.getHeight(), fit.getHeight());
+            tap(fit);shot(root,"en-preview-fit-framed");assertTrue("preview framed",fit.isSelected());
+            tap(locate);assertFalse("one tap does not start follow",locate.isSelected());
+            a.onLocationChanged(fix(1.0008,2.0021));shot(root,"en-preview-locate");assertEquals(19,map.getZoomLevelDouble(),0.01);
+            assertEquals(1.0008,map.getMapCenter().getLatitude(),.00003);assertFalse(fit.isSelected());
+            assertTrue(locate.performLongClick());assertTrue(locate.isSelected());double followZoom=map.getZoomLevelDouble();
+            a.onLocationChanged(fix(1.0011,2.002));shot(root,"en-preview-follow-on");
+            assertEquals(1.0011,map.getMapCenter().getLatitude(),.00003);assertEquals(followZoom,map.getZoomLevelDouble(),.01);
+            tap(plus);assertFalse("manual zoom pauses",locate.isSelected());
+            var paused=map.getMapCenter();a.onLocationChanged(fix(1.0013,2.0023));assertEquals(paused.getLatitude(),map.getMapCenter().getLatitude(),.00003);
+            tap(locate);assertTrue("tap resumes",locate.isSelected());
+            long now=android.os.SystemClock.uptimeMillis();MotionEvent down=MotionEvent.obtain(now,now,MotionEvent.ACTION_DOWN,450,700,0),move=MotionEvent.obtain(now,now+100,MotionEvent.ACTION_MOVE,560,700,0),up=MotionEvent.obtain(now,now+110,MotionEvent.ACTION_UP,560,700,0);
+            try {map.dispatchTouchEvent(down);map.dispatchTouchEvent(move);map.dispatchTouchEvent(up);} finally {down.recycle();move.recycle();up.recycle();}
+            assertFalse("drag pauses",locate.isSelected());
+            tap(fit);shot(root,"en-preview-refit");assertTrue(fit.isSelected());assertFalse(locate.isSelected());
+            tap(find(root,"Close view"));assertFalse(viewer.isOpen());
+            assertEquals(originalCenter.getLatitude(),a.map.getMapCenter().getLatitude(),.00003);
+            assertEquals(originalZoom,a.map.getZoomLevelDouble(),0.01);assertFalse(a.following());assertEquals(csv,a.store.csv());
+            assertEquals(1,new KmzViewLibrary(a.getNoBackupFilesDir()).list().size());
+        }
+    }
+    private static android.location.Location fix(double lat,double lon) {
+        var loc=new android.location.Location(android.location.LocationManager.GPS_PROVIDER);loc.setLatitude(lat);loc.setLongitude(lon);loc.setAccuracy(4);
+        loc.setTime(System.currentTimeMillis());loc.setElapsedRealtimeNanos(android.os.SystemClock.elapsedRealtimeNanos());return loc;
+    }
+    @Test public void geographicOpenSavesSeparateNamedProjectForBothFormats() throws Exception {
+        RuntimeEnvironment.getApplication().getSharedPreferences("sn",0).edit().clear().putString("lang","ar").putString("theme","dark").putString("map","nomap").commit();
+        try(ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a=ctl.get();String current=a.store.currentId();int count=a.store.projects().size();
+            File activeFile=new File(new File(a.getFilesDir(),"projects"),current+".json");byte[] activeBytes=Files.readAllBytes(activeFile.toPath());
+            Store.SPoint p=new Store.SPoint();p.name="Unsaved guard";p.e=3;p.n=2;p.crs=Crs.geo().key;a.store.pushUndo();a.store.points.add(p);a.store.edited();
+            String active=a.store.csv();assertTrue(a.store.dirty);assertTrue(a.store.canUndo());
+            Source provider=new Source();provider.data=new File(a.getCacheDir(),"geo-open-fixture");
+            ProviderInfo info=new ProviderInfo();info.authority=OPAQUE.getAuthority();provider.attachInfo(a,info);ShadowContentResolver.registerProviderInternal(info.authority,provider);
+            for(boolean kmz:new boolean[]{true,false}) {
+                provider.displayName=kmz?"site-42.KMZ":"site-42.kml";
+                String title=kmz?"فتح KMZ":"فتح KML";
+                byte[] source=kmz?KmzImportTest.archive("doc.kml",KmzImportTest.KML):KmzImportTest.KML.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                Files.write(provider.data.toPath(),source);Shadows.shadowOf(a.getContentResolver()).registerInputStreamSupplier(OPAQUE,()->new ByteArrayInputStream(source));
+                String mime=kmz?KmzImport.MIME:KmzImport.KML_MIME;
+                if (kmz) a.onNewIntent(new Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM,OPAQUE));
+                else { Method picker=MainActivity.class.getDeclaredMethod("pickFile");picker.setAccessible(true);picker.invoke(a);
+                    var req=Shadows.shadowOf(a).getNextStartedActivityForResult();a.onActivityResult(req.requestCode,Activity.RESULT_OK,new Intent().setDataAndType(OPAQUE,mime)); }
+                View review=await(title);shot(review,kmz?"ar-kmz-new-project-action":"ar-kml-new-project-action");
+                View add=find(review,"استيراد إلى المشروع الحالي"),newProject=find(review,"حفظ في مشروع جديد");assertNotNull(add);assertNotNull(newProject);
+                if(!kmz)assertNull(find(review,"عرض فقط"));tap(newProject);
+                View form=await("حفظ المشروع");android.widget.EditText edit=(android.widget.EditText)find(form,"site-42");assertNotNull(edit);assertEquals("site-42",edit.getText().toString());
+                shot(form,"ar-new-project-name");
+                if(kmz) {tap(find(form,"إلغاء"));assertEquals(count,a.store.projects().size());a.onNewIntent(new Intent(Intent.ACTION_VIEW).setDataAndType(OPAQUE,mime));tap(find(await(title),"حفظ في مشروع جديد"));form=await("حفظ المشروع");edit=(android.widget.EditText)find(form,"site-42");}
+                edit.setText("Separate sample");tap(find(form,"حفظ المشروع"));
+                final int total=++count;
+                for(int j=0;j<100 && a.store.projects().size()!=total;j++){Thread.sleep(20);idle();}
+                idle();assertEquals(total,a.store.projects().size());assertArrayEquals(source,Files.readAllBytes(provider.data.toPath()));
+                assertEquals(current,a.store.currentId());assertEquals(active,a.store.csv());assertTrue(a.store.dirty);assertTrue(a.store.canUndo());assertArrayEquals(activeBytes,Files.readAllBytes(activeFile.toPath()));
+            }
+            Importer.Result bad=new Importer.Result();bad.geographic=true;bad.points.add(new Importer.Pt("bad",181,0,0));
+            assertThrows(IOException.class,()->a.store.saveNewGeographicProject("Invalid",bad));assertEquals(count,a.store.projects().size());
+            var separate=a.store.projects();assertEquals(2,separate.stream().filter(proj->proj.name.equals("Separate sample")).count());
+            for(Store.Proj proj:separate) if(proj.name.equals("Separate sample")) {
+                var json=new org.json.JSONObject(new String(Files.readAllBytes(new File(activeFile.getParentFile(),proj.id+".json").toPath()),java.nio.charset.StandardCharsets.UTF_8));
+                assertEquals("GEO",json.getString("crs"));assertEquals("BM-42",json.getJSONArray("points").getJSONObject(0).getString("name"));
+                assertTrue(json.getJSONArray("lines").getJSONObject(0).getBoolean("closed"));
+            }
+            var valid=KmzGeometry.read(KmzImportTest.KML);
+            File projects=activeFile.getParentFile(), backup=new File(projects.getParentFile(), "projects-test-backup");
+            assertTrue(projects.renameTo(backup));
+            try {
+                assertTrue(projects.createNewFile());
+                assertThrows(IOException.class,()->a.store.saveNewGeographicProject("Failed write",valid));
+            } finally { assertTrue(projects.delete()); assertTrue(backup.renameTo(projects)); }
+            assertEquals(count,a.store.projects().size());assertArrayEquals(activeBytes,Files.readAllBytes(activeFile.toPath()));
+            assertTrue(a.store.dirty); assertEquals(current,a.store.currentId());
+            var target=separate.stream().filter(proj->proj.name.equals("Separate sample")).findFirst().get();
+            assertTrue(a.store.switchTo(target.id));assertEquals("BM-42",a.store.points.get(0).name);assertTrue(a.store.lines.get(0).closed);assertEquals("GEO",a.store.crsKey());
+            assertTrue(a.store.switchTo(current));assertEquals(active,a.store.csv());
+        }
+    }
+
 }

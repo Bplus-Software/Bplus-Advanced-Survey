@@ -17,6 +17,11 @@ final class KmzPreviewMap extends MapView {
     private final ArrayList<GeoPoint> fit=new ArrayList<>();
     private final String sourceStyle;
     private boolean detached;
+    private FitCameraIcon fitIcon;
+    private GeoPoint gps;
+    private Runnable onPanOrPinch = () -> {};
+    private float firstX, firstY;
+    private boolean touchInProgress;
     private List<Rect> labelObstacles=Collections.emptyList();
 
     KmzPreviewMap(MainActivity a,KmzViewLibrary.Scene scene,Selection selection){
@@ -32,6 +37,17 @@ final class KmzPreviewMap extends MapView {
             layer.setLoadingBackgroundColor(Color.TRANSPARENT);layer.setLoadingLineColor(Color.TRANSPARENT);getOverlays().add(layer);
         }
         geometry=new FileGeometry(scene,selection);getOverlays().add(geometry);
+        getOverlays().add(new Overlay() {
+            final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            final Point xy = new Point();
+            @Override public void draw(Canvas canvas, Projection pr) {
+                if (gps == null) return;
+                pr.toPixels(gps, xy);
+                paint.setColor(0x504C88C8); canvas.drawCircle(xy.x, xy.y, ui.dp(13), paint);
+                paint.setColor(Color.WHITE); canvas.drawCircle(xy.x, xy.y, ui.dp(6), paint);
+                paint.setColor(0xFF4C88C8); canvas.drawCircle(xy.x, xy.y, ui.dp(4), paint);
+            }
+        });
         setContentDescription(ui.t("Survey map with view-only geometry","خريطة Survey مع عناصر العرض فقط"));
         if(!fit.isEmpty()){getController().setZoom(5.0);getController().setCenter(fit.get(0));}
         addOnFirstLayoutListener((view,l,t,r,b)->reset());
@@ -51,7 +67,26 @@ final class KmzPreviewMap extends MapView {
         if(box.getLatNorth()-box.getLatSouth()<.00000001&&Math.abs(box.getLonEast()-box.getLonWest())<.00000001){
             getController().setZoom(18.0);getController().setCenter(fit.get(0));
         }else zoomToBoundingBox(box,false,ui.dp(62),20.0,null);
+        if (fitIcon != null) fitIcon.capture();
         invalidate();
+    }
+    void fitIcon(FitCameraIcon icon) { fitIcon = icon; }
+    void onManualCamera(Runnable action) { onPanOrPinch = action; }
+    void gps(GeoPoint p) { gps = p; invalidate(); }
+    boolean isTouchInProgress() { return touchInProgress; }
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                firstX = event.getX(); firstY = event.getY(); touchInProgress = true;
+                getController().stopAnimation(false); break;
+            case MotionEvent.ACTION_POINTER_DOWN: onPanOrPinch.run(); break;
+            case MotionEvent.ACTION_MOVE:
+                if (Math.hypot(event.getX()-firstX, event.getY()-firstY) > ViewConfiguration.get(getContext()).getScaledTouchSlop()) onPanOrPinch.run();
+                break;
+            case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL: touchInProgress = false; break;
+            default: break;
+        }
+        return super.dispatchTouchEvent(event);
     }
     @Override public void onDetach(){if(!detached){detached=true;super.onDetach();}}
     private GeoPoint vertex(double x,double y){

@@ -69,6 +69,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private TextView selTitle, mapDistChip, mapGuideInfo, mapGuideTitle; LinearLayout selSub;   // selSub package-visible for tests
     LinearLayout styleSeg;
     private boolean fitted = false;
+    private FitCameraIcon mainFitIcon;
     int selected = -1; private Location loc; private float heading = 0; private boolean hasHeading = false;
     private LocationManager lm; private SensorManager sm;
     private MockLocationUi mockUi;
@@ -145,7 +146,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 new Runnable[]{() -> { if (store.save()) { updateChips(); next.run(); } }, () -> { if (store.discard()) { cad.clearSel(); afterEdit(); next.run(); } }, null}, false);
     }
 
-    void afterEdit() { refreshAll(); updateChips(); if (cad != null) cad.updateUndo(); }
+    void afterEdit() { if (mainFitIcon != null) mainFitIcon.clear(); refreshAll(); updateChips(); if (cad != null) cad.updateUndo(); }
     void deselectPoint() { selected = -1; updateSelCard(); if (map != null) map.invalidate(); }
     /** Fix the map point selection after points were removed from the store by index (e.g. a CAD bar delete). */
     void pointsRemoved(java.util.List<Integer> removed) { if (selected < 0) return; if (removed.contains(Integer.valueOf(selected))) { deselectPoint(); return; } int shift = 0; for (int r : removed) if (r < selected) shift++; selected -= shift; updateSelCard(); }
@@ -540,8 +541,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         locFab.setContentDescription(ui.t("My location. Hold to toggle tracking", "موقعي. اضغط مطولًا لتبديل التتبع"));
         locFab.setOnLongClickListener(v->{toggleFollow();return true;});
         mapPositionCol.addView(locFab,ui.lp(ui.dp(46),ui.dp(46),0,0,0,10));
-        View fit=fab("fit",false,46,v->fitToWork());fit.setTag("map-fit-work");
-        fit.setContentDescription(ui.t("Fit drawing", "عرض الرسم كاملًا"));
+        FrameLayout fit=fab("fit",false,46,v->fitToWork());fit.setTag("map-fit-work");
+        mainFitIcon = new FitCameraIcon(map, fit, (Icon)fit.getChildAt(0), ui, "Fit drawing", "عرض الرسم كاملًا");
         mapPositionCol.addView(fit,ui.lp(ui.dp(46),ui.dp(46),0,0,0,10));
         left.addView(mapPositionCol);
         mapZoomCol=ui.vbox();
@@ -788,7 +789,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
     void pauseFollow() { if (followReq && !followPaused) { followPaused = true; updateFollowButton(); } }
     /** Follow recenters only in plain map view: never while guiding, on another tab, or mid-drawing. */
-    boolean followWantsRecenter() { return following() && !guiding && tab == 0 && !mapTouched && !(cad != null && cad.drawing()); }   // never while his finger is on the map (device bug Dec 9)
+    boolean followWantsRecenter() { return following() && !guiding && tab == 0 && (kmzViewer == null || !kmzViewer.isOpen()) && !mapTouched && !(cad != null && cad.drawing()); }   // never while his finger is on the map (device bug Dec 9)
     static final int FOLLOW_RED = 0xFFD63031;   // glyph color while follow is on (approved mockup, Dec 9): no pulse, button keeps its normal card background in both themes
     void updateFollowButton() {
         if (locFab == null) return;
@@ -815,8 +816,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (followReq) { followReq = false; followPaused = false; updateFollowButton(); }   // zoom-to-work cancels follow (approved, Dec 9) so the map stops dragging back
         BoundingBox bb = workBounds();
         if (bb == null) { Toast.makeText(this, ui.t("Nothing to zoom to yet", "مفيش شغل لسه"), Toast.LENGTH_SHORT).show(); return; }
-        if (workItems == 1) { map.getController().animateTo(new GeoPoint(bb.getLatNorth(), bb.getLonEast())); map.getController().setZoom(18.0); }
+        if (workItems == 1) { map.getController().setZoom(18.0); map.getController().setCenter(new GeoPoint(bb.getLatNorth(), bb.getLonEast())); }
         else map.zoomToBoundingBox(bb.increaseByScale(1.3f), false);
+        mainFitIcon.capture();
     }
 
     private static final String PLACES_ENABLED = "placesSearchEnabled";
@@ -1758,6 +1760,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private void afterProjectChange() {
         emptyCardDismissed=false;
         if (cad != null) { cad.setMode(CadUi.SELECT); cad.clearSel(); cad.updateUndo(); }
+        if (mainFitIcon != null) mainFitIcon.clear();
         selected = -1; fitted = false; arrivedNotified = false; pointFilter = ""; if (filterBox != null) filterBox.setText("");
         updateChips(); refreshAll();
         refreshSettingsView();
@@ -2525,6 +2528,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 String name = "file";
                 try (Cursor c = getContentResolver().query(u, null, null, null, null)) { if (c != null && c.moveToFirst()) { int ix = c.getColumnIndex(OpenableColumns.DISPLAY_NAME); if (ix >= 0 && c.getString(ix) != null) name = c.getString(ix); } }
                 if (isKmz(u, name, data.getType())) { importKmz(u, name, destinationProject, false); return; }
+                if (isPlainKml(u, name, data.getType())) { openPlainKml(u, name, destinationProject); return; }
                 ByteArrayOutputStream bo = new ByteArrayOutputStream();
                 try (InputStream in = getContentResolver().openInputStream(u)) {
                     byte[] b = new byte[32768]; int k, tot = 0;
@@ -2543,7 +2547,6 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 String text = new String(bytes, "UTF-8");
                 Importer.Result r;
                 if (lower.endsWith(".dxf")) r = Importer.parseDxf(text);
-                else if (lower.endsWith(".kml")) r = Importer.parseKml(text);
                 else if (lower.endsWith(".gsi") || Importer.looksLikeGsi(text)) r = Importer.parseGsi(text);
                 else if (lower.endsWith(".sdr") || Importer.looksLikeSdr(text)) r = Importer.parseSdr(text);
                 else { final String tt = text; final String nn = name; runOnUiThread(() -> pointsDialog(tt, nn)); return; }
@@ -2574,6 +2577,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 try (Cursor c = getContentResolver().query(uri, null, null, null, null)) { if (c != null && c.moveToFirst()) { int ix = c.getColumnIndex(OpenableColumns.DISPLAY_NAME); if (ix >= 0 && c.getString(ix) != null) name = c.getString(ix); } } catch (Exception ignored) { }
                 if (name.equals("file") && uri.getLastPathSegment() != null) name = uri.getLastPathSegment();
                 if (isKmz(uri, name, in.getType())) { importKmz(uri, name, destinationProject, false); return; }
+                if (isPlainKml(uri, name, in.getType())) { openPlainKml(uri, name, destinationProject); return; }
                 ByteArrayOutputStream bo = new ByteArrayOutputStream();
                 try (InputStream is = getContentResolver().openInputStream(uri)) {
                     byte[] b = new byte[32768]; int k, tot = 0;
@@ -2591,6 +2595,31 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (KmzImport.matches(name, intentMime) || KmzImport.matches(uri.getLastPathSegment(), null)) return true;
         try { return KmzImport.matches(null, getContentResolver().getType(uri)); }
         catch (RuntimeException ignored) { return false; }
+    }
+
+    private boolean isPlainKml(Uri uri, String name, String intentMime) {
+        if (KmzImport.matchesPlainKml(name, intentMime) || KmzImport.matchesPlainKml(uri.getLastPathSegment(), null)) return true;
+        try { return KmzImport.matchesPlainKml(null, getContentResolver().getType(uri)); }
+        catch (RuntimeException ignored) { return false; }
+    }
+
+    private void openPlainKml(Uri uri, String name, String projectId) throws IOException {
+        final String xml;
+        final Importer.Result geographic;
+        try (InputStream stream = getContentResolver().openInputStream(uri)) {
+            xml = KmzImport.readPlainKml(stream);
+            geographic = KmzGeometry.read(xml);
+        } catch (IOException e) {
+            throw new IOException(e instanceof KmzImport.Failure && ((KmzImport.Failure)e).reason == KmzImport.Reason.LIMIT
+                    ? ui.t("KML file is too large", "ملف KML كبير جدًا")
+                    : ui.t("Invalid or unreadable KML", "ملف KML غير صالح أو تعذرت قراءته"), e);
+        }
+        if (PointsImport.nothingToImport(geographic)) throw new IOException(ui.t("No supported points or lines in this KML", "لا توجد نقاط أو خطوط مدعومة في ملف KML"));
+        final Importer.Result oldImport = Importer.parseKml(xml);
+        final String safeName = KmzViewLibrary.label(name);
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed()) geographicOpenSheet(safeName.isEmpty() ? "KML" : safeName, geographic, oldImport, projectId, false);
+        });
     }
 
     // Use the same worker-side path for the picker and external intents.
@@ -2614,32 +2643,81 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
             if (onlyView) { kmzViewer.saveAndOpen(cleanName,result); return; }
-            LinearLayout body = ui.vbox();
-            body.addView(ui.label(kmzViewer.counts(result.points.size(),result.lines.size()),15,ui.text,true));
-            body.addView(ui.label(ui.t("WGS 84. Images, styles and external links are not shown.",
-                    "إحداثيات WGS 84. لا تُعرض الصور أو التنسيقات أو الروابط الخارجية."), 13, ui.sub, false), ui.lp(-1, -2, 0, 8, 0, 8));
-            Dialog[] dialog = new Dialog[1];
-            Button view = ui.button(ui.t("View only", "عرض فقط"), true);
-            view.setOnClickListener(v -> { dialog[0].dismiss(); kmzViewer.saveAndOpen(cleanName,result); });
-            body.addView(view, ui.lp(-1,-2,0,4,0,2));
-            body.addView(ui.label(ui.t("Show on the map and keep a local preview. Nothing is added to the project.",
-                    "اعرض الملف على الخريطة واحفظ معاينة محلية دون إضافته إلى المشروع."),12,ui.sub,false),ui.lp(-1,-2,0,0,0,7));
-            Button add = ui.button(ui.t("Import to project", "استيراد للمشروع"), false);
-            add.setOnClickListener(v -> {
-                dialog[0].dismiss();
-                if (sameKmzProject(projectId)) finishImportChecked(result, cleanName, null, Crs.geo());
-            });
-            body.addView(add, ui.lp(-1, -2, 0, 4, 0, 0));
-            body.addView(textButton(ui.t("Cancel", "إلغاء"), v -> dialog[0].dismiss()));
-            dialog[0] = sheet(ui.t("Open KMZ", "فتح KMZ"), cleanName, body, null, null);
+            geographicOpenSheet(cleanName, result, null, projectId, true);
         });
     }
 
-    private boolean sameKmzProject(String projectId) {
-        if (Objects.equals(projectId, store.currentId())) return true;
-        toast(ui.t("The project changed. Open the KMZ again to import it here.",
-                "تغيّر المشروع. افتح ملف KMZ مجددًا لاستيراده إلى المشروع الحالي."));
-        return false;
+    private void geographicOpenSheet(String file, Importer.Result geo, Importer.Result plainCurrent, String projectId, boolean kmz) {
+        LinearLayout body = ui.vbox();
+        body.addView(ui.label(kmzViewer.counts(geo.points.size(), geo.lines.size()), 15, ui.text, true));
+        body.addView(ui.label(ui.t("WGS 84. Images, styles and external links are not shown.",
+                "إحداثيات WGS 84. لا تُعرض الصور أو التنسيقات أو الروابط الخارجية."), 13, ui.sub, false), ui.lp(-1, -2, 0, 8, 0, 8));
+        Dialog[] dialog = new Dialog[1];
+        if (kmz) {
+            Button view = ui.button(ui.t("View only", "عرض فقط"), true);
+            view.setOnClickListener(v -> { dialog[0].dismiss(); kmzViewer.saveAndOpen(file, geo); });
+            body.addView(view, ui.lp(-1, -2, 0, 4, 0, 2));
+            body.addView(ui.label(ui.t("Show on the map and keep a local preview. Nothing is added to the project.",
+                    "اعرض الملف على الخريطة واحفظ معاينة محلية دون إضافته إلى المشروع."), 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 7));
+        }
+        Button add = ui.button(ui.t("Import to current project", "استيراد إلى المشروع الحالي"), !kmz);
+        add.setOnClickListener(v -> {
+            dialog[0].dismiss();
+            if (!Objects.equals(projectId, store.currentId())) {
+                toast(ui.t("The project changed. Open the file again to import it here.", "تغيّر المشروع. افتح الملف مجددًا لاستيراده إلى المشروع الحالي."));
+                return;
+            }
+            if (kmz) finishImportChecked(geo, file, null, Crs.geo());
+            else chooseLayers(PointsImport.nothingToImport(plainCurrent) ? geo : plainCurrent, file);
+        });
+        body.addView(add, ui.lp(-1, -2, 0, 4, 0, 0));
+        Button create = ui.button(ui.t("Save to a new project", "حفظ في مشروع جديد"), false);
+        final String title = ui.t("Save to a new project", "حفظ في مشروع جديد");
+        create.setOnClickListener(v -> { dialog[0].dismiss(); nameGeographicProject(title, file, geo); });
+        body.addView(create, ui.lp(-1, -2, 0, 7, 0, 0));
+        body.addView(textButton(ui.t("Cancel", "إلغاء"), v -> dialog[0].dismiss()));
+        dialog[0] = sheet(kmz ? ui.t("Open KMZ", "فتح KMZ") : ui.t("Open KML", "فتح KML"), file, body, null, null);
+    }
+
+    private void nameGeographicProject(String title, String file, Importer.Result geo) {
+        LinearLayout body = ui.vbox(); Dialog[] dialog = new Dialog[1];
+        body.addView(ui.label(ui.t("Saves the file geometry in a separate project. Your current project stays open and unchanged.",
+                "تُحفظ عناصر الملف في مشروع مستقل. يبقى المشروع الحالي مفتوحًا دون تغيير."), 13, ui.sub, false));
+        body.addView(ui.label(ui.t("Project name", "اسم المشروع"), 12, ui.sub, false), ui.lp(-1, -2, 0, 12, 0, 0));
+        EditText name = edit(ui.t("Project name", "اسم المشروع"), false); name.setSingleLine(true);
+        name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(180)});
+        String suggested = file.replaceFirst("(?i)\\.km[zl]$", "").trim();
+        name.setText(suggested.isEmpty() ? ui.t("New project", "مشروع جديد") : suggested);
+        name.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+        android.graphics.drawable.GradientDrawable input = ui.round(ui.chip, 10);
+        input.setStroke(ui.dp(1), ui.primary); name.setBackground(input);
+        name.setPaddingRelative(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8));
+        name.setMinHeight(ui.dp(44)); body.addView(name, ui.lp(-1, -2, 0, 4, 0, 0));
+        body.addView(ui.label(ui.t("Coordinate system: WGS 84", "نظام الإحداثيات: WGS 84"), 12, ui.sub, false), ui.lp(-1, -2, 0, 8, 0, 0));
+        LinearLayout buttons = ui.hbox();
+        Button save = ui.button(ui.t("Save project", "حفظ المشروع"), true);
+        Button cancel = ui.button(ui.t("Cancel", "إلغاء"), false);
+        buttons.addView(save, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1); cp.setMarginStart(ui.dp(8)); buttons.addView(cancel, cp);
+        body.addView(buttons, ui.lp(-1, -2, 0, 12, 0, 0));
+        cancel.setOnClickListener(v -> dialog[0].dismiss());
+        save.setOnClickListener(v -> {
+            String entered = KmzViewLibrary.label(name.getText().toString());
+            if (entered.isEmpty()) { name.setError(ui.t("Enter a project name", "أدخل اسم المشروع")); return; }
+            save.setEnabled(false);cancel.setEnabled(false);name.setEnabled(false);dialog[0].setCancelable(false);
+            new Thread(() -> {
+                boolean ok;
+                try { store.saveNewGeographicProject(entered, geo); ok = true; }
+                catch (Exception e) { ok = false; }
+                final boolean saved = ok;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || !dialog[0].isShowing()) return;
+                    if (saved) { dialog[0].dismiss();toast(ui.t("Saved in Projects: ", "تم الحفظ في المشاريع: ") + entered); }
+                    else { save.setEnabled(true);cancel.setEnabled(true);name.setEnabled(true);dialog[0].setCancelable(true);toast(ui.t("Could not save the new project", "تعذر حفظ المشروع الجديد")); }
+                });
+            }, "geographic-project-save").start();
+        });
+        dialog[0] = sheet(title, null, body, null, null);
     }
 
     // ------------------------------------------------------------ import sheets (cleaner layout)
@@ -2722,7 +2800,6 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             cadSheet(r, name, kb, false);
             return;
         }
-        if (lower.endsWith(".kml")) { Importer.Result r = Importer.parseKml(text); if (PointsImport.nothingToImport(r)) toast(ui.t("Nothing to import in this file", "لا يوجد ما يُستورد في الملف")); else chooseLayers(r, name); return; }
         pointsDialog(text, name);
     }
 
@@ -3631,13 +3708,24 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (rv != null) sm.registerListener(this, rv, SensorManager.SENSOR_DELAY_UI);
     }
 
+    Location previewLocation() {
+        if (loc == null || fieldBlocked() || isMockFix(loc) || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return null;
+        double lat = loc.getLatitude(), lon = loc.getLongitude();
+        if (!KmzViewLibrary.valid(lon, lat)) return null;
+        long age = android.os.SystemClock.elapsedRealtimeNanos() - loc.getElapsedRealtimeNanos();
+        return loc.getElapsedRealtimeNanos() > 0 && age >= 0 && age <= 60_000_000_000L ? loc : null;
+    }
+    void preparePreviewLocation() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, REQ_LOC);
+    }
     @Override public void onRequestPermissionsResult(int rc, String[] p, int[] r) {
         if (rc == REQ_LOC) { if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) startLocation(); else Toast.makeText(this, ui.t("Location permission is needed for guidance", "إذن الموقع مطلوب للتوجيه"), Toast.LENGTH_LONG).show(); }
     }
 
     @Override protected void onResume() { super.onResume(); map.onResume(); MockLocationService.fieldListener=fieldMonitor; refreshFieldSimulation(); startLocation(); }
     @Override protected void onDestroy() { if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; if(mockUi!=null)mockUi.close(); if(earthwork!=null)earthwork.close(); if(gradeUi!=null)gradeUi.close(); if(kmzViewer!=null)kmzViewer.close(); stopPlaceSearch(); super.onDestroy(); }
-    @Override protected void onPause() { super.onPause(); if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; map.onPause(); try { lm.removeUpdates(this); } catch (Exception ignored) { } sm.unregisterListener(this); }
+    @Override protected void onPause() { super.onPause(); if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; map.onPause(); try { lm.removeUpdates(this); } catch (Exception ignored) { } sm.unregisterListener(this); if (kmzViewer != null) kmzViewer.activityPaused(); }
 
     private static boolean isMockFix(Location l){ return Build.VERSION.SDK_INT>=31 ? l.isMock() : l.isFromMockProvider(); }
     private boolean fieldBlocked(){return MockLocationService.blocks() || foreignMock || fieldMinFixNs!=0;}
@@ -3660,6 +3748,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             fieldMapBanner.setVisibility(block?View.VISIBLE:View.GONE);
             if(block && !fieldMessage().contentEquals(fieldMapBanner.getText()))fieldMapBanner.setText(fieldMessage());
         }
+        if (block && kmzViewer != null) kmzViewer.gps(null);
         if(was&&block){updateGuide();updateSelCard();if(map!=null)map.invalidate();}
     }
     private long lastHandledMockEnd;
@@ -3689,11 +3778,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         }
         if(MockLocationService.blocks() || (fieldMinFixNs!=0 && l.getElapsedRealtimeNanos()<=fieldMinFixNs))return;
         foreignMock=false;fieldMinFixNs=0;MockLocationService.freshReceived(this);refreshFieldSimulation();
-        loc = l; maybeAutoCountry(l); updateGuide(); updateSelCard(); if (map != null) map.invalidate();
+        loc = l; if (kmzViewer != null) kmzViewer.gps(previewLocation());
+        if (kmzViewer == null || !kmzViewer.isOpen()) maybeAutoCountry(l);
+        updateGuide(); updateSelCard(); if (map != null) map.invalidate();
         if (map != null && followWantsRecenter()) map.getController().animateTo(new GeoPoint(l.getLatitude(), l.getLongitude()));   // follow: recenter, keep his zoom
     }
     @Override public void onProviderEnabled(String p) { startLocation(); }
-    @Override public void onProviderDisabled(String p) { }
+    @Override public void onProviderDisabled(String p) { if (LocationManager.GPS_PROVIDER.equals(p) && kmzViewer != null) kmzViewer.gps(null); }
     @Override public void onStatusChanged(String p, int s, Bundle b) { }
 
     private final float[] rot = new float[9], ori = new float[3];
