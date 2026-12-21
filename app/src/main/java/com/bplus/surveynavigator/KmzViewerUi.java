@@ -67,6 +67,7 @@ final class KmzViewerUi {
         dialog[0]=activity.sheet(u.t("View-only files", "ملفات العرض فقط"),null,body,null,null);
     }
     void close(){if(mapDialog!=null)mapDialog.dismiss();}
+    ElementLabelMenu previewLabels;
     private void open(KmzViewLibrary.Scene scene){
         close();
         Ui u=ui();Dialog dialog=new Dialog(activity);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -115,24 +116,38 @@ final class KmzViewerUi {
             controls.addView(c,u.lp(u.dp(48),u.dp(48),0,0,0,5));
         }
         FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-2,-2,Gravity.LEFT|Gravity.BOTTOM);cp.leftMargin=u.dp(8);cp.bottomMargin=u.dp(8);surface.addView(controls,cp);
+        ElementLabelMenu labels=previewLabels=new ElementLabelMenu(u,activity.store.prefs,ElementLabelMode.PREVIEW,()->{
+            map.labelMode(ElementLabelMode.read(activity.store.prefs,ElementLabelMode.PREVIEW),activity.store.prefs.contains(ElementLabelMode.PREVIEW));surface.invalidate();
+        });
+        map.labelMode(ElementLabelMode.read(activity.store.prefs,ElementLabelMode.PREVIEW),activity.store.prefs.contains(ElementLabelMode.PREVIEW));
+        FrameLayout labelButton=tile("element-labels","kmz-element-labels");labels.describe(labelButton);
+        labelButton.setOnClickListener(v->labels.open(surface,v));
+        FrameLayout.LayoutParams labelLayout=new FrameLayout.LayoutParams(u.dp(48),u.dp(48),Gravity.RIGHT|Gravity.BOTTOM);
+        labelLayout.rightMargin=u.dp(8);labelLayout.bottomMargin=u.dp(13);surface.addView(labelButton,labelLayout);
         FrameLayout.LayoutParams cardParams=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
         cardParams.setMargins(u.dp(6),0,u.dp(6),u.dp(6));surface.addView(card,cardParams);
         surface.addOnLayoutChangeListener((v,left,top,right,bottom,ol,ot,or,ob)->card.capHeight((int)((bottom-top)*.66f)));
         surface.getViewTreeObserver().addOnPreDrawListener(()->{
             ArrayList<Rect> obstacles=new ArrayList<>();
             if(card.getVisibility()==View.VISIBLE)obstacles.add(new Rect(card.getLeft(),card.getTop(),card.getRight(),card.getBottom()));
+            if(!labels.bounds.isEmpty())obstacles.add(new Rect(labels.bounds));
+            Rect labelsTile=new Rect(labelButton.getLeft(),labelButton.getTop(),labelButton.getRight(),labelButton.getBottom());
+            boolean hideLabelTile=card.getVisibility()==View.VISIBLE&&labelButton.getBottom()>card.getTop();
+            if(labelButton.getVisibility()!=(hideLabelTile?View.INVISIBLE:View.VISIBLE))labelButton.setVisibility(hideLabelTile?View.INVISIBLE:View.VISIBLE);
+            if(!hideLabelTile)obstacles.add(labelsTile);
             for(int i=0;i<controls.getChildCount();i++){
                 View button=controls.getChildAt(i);
-                boolean hidden=card.getVisibility()==View.VISIBLE&&controls.getTop()+button.getBottom()>card.getTop();
+                Rect cell=new Rect(controls.getLeft()+button.getLeft(),controls.getTop()+button.getTop(),controls.getLeft()+button.getRight(),controls.getTop()+button.getBottom());
+                boolean hidden=(card.getVisibility()==View.VISIBLE&&controls.getTop()+button.getBottom()>card.getTop())||Rect.intersects(cell,labels.bounds);
                 int visibility=hidden?View.INVISIBLE:View.VISIBLE;
                 if(button.getVisibility()!=visibility)button.setVisibility(visibility);
-                if(!hidden)obstacles.add(new Rect(controls.getLeft()+button.getLeft(),controls.getTop()+button.getTop(),controls.getLeft()+button.getRight(),controls.getTop()+button.getBottom()));
+                if(!hidden)obstacles.add(cell);
             }
             map.labelObstacles(obstacles);return true;
         });
         root.addView(surface,new LinearLayout.LayoutParams(-1,0,1));
         root.addView(u.label(u.t("Map tiles depend on availability. The project is unchanged.","تظهر خريطة الأساس حسب توفرها. لم يتغير المشروع."),13,u.sub,false),u.lp(-1,-2,0,9,0,0));
-        mapDialog=dialog;dialog.setOnDismissListener(d->{session.dispose();map.onDetach();if(mapDialog==dialog){mapDialog=null;follow=null;}});
+        mapDialog=dialog;dialog.setOnDismissListener(d->{labels.close();session.dispose();map.onDetach();if(mapDialog==dialog){mapDialog=null;follow=null;previewLabels=null;}});
         dialog.setContentView(root);Window w=dialog.getWindow();w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));dialog.show();w.setLayout(-1,-1);
     }
     private FrameLayout tile(String glyph, String tag) {

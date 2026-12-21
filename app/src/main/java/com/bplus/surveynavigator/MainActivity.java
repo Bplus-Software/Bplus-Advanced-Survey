@@ -62,6 +62,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private boolean guiding = false, guideMap = false;
     FrameLayout locFab; private LinearLayout mapPositionCol; private Icon locIcon; android.widget.PopupWindow addPopup, attrPopup; View attrSegBtn;
     final Rect addMenuBounds = new Rect();
+    ElementLabelMenu elementLabelMenu;
+    private List<Rect> elementLabelObstacles = java.util.Collections.emptyList();
+    List<String> displayedElementLabels(){return mapOverlay.elementLabels.names();}
     private boolean followReq = false, followPaused = false, mapTouched = false; private final float[] dragXY = new float[2];
     int workItems = 0;   // how many things workBounds() found (points + shape vertices + texts)
     // map
@@ -466,6 +469,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     private void showTab(int t) {
         if (t != 0 && addPopup != null) addPopup.dismiss();
+        if (t != 0 && elementLabelMenu != null) elementLabelMenu.close();
         if(t!=0 && cad!=null) cad.cancelPendingEdit();
         tab = t; guiding = false; applyMode();
         if (t == 1) refreshPoints();
@@ -653,6 +657,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         ib.setMinHeight(ui.dp(44)); mb.setMinHeight(ui.dp(44));
         ec.addView(ib,ui.lp(-1,-2,0,6,0,0)); ec.addView(mb,ui.lp(-1,-2,0,6,0,0));
         f.addView(ec,new FrameLayout.LayoutParams(ui.dp(290),-2,Gravity.CENTER)); emptyCard=ec;
+        elementLabelMenu=new ElementLabelMenu(ui,store.prefs,ElementLabelMode.PROJECT,()->{f.invalidate();map.invalidate();});
         cad = new CadUi(this); cad.attach(f);
         installMapControlOcclusion(f, row);
         applyStyle();
@@ -698,6 +703,14 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 layerCover.set(left, top, left + layer.getWidth(), top + layer.getHeight());
             }
             mapCover(mapFrame,mapNormalTop,headerCover);mapCover(mapFrame,cad.bar,barCover);mapCover(mapFrame,mapNormalFabs,addCover);
+            Rect active=elementLabelMenu.bounds;
+            List<Rect> obstacles=null;
+            ElementLabelMode mode=ElementLabelMode.read(store.prefs,ElementLabelMode.PROJECT);
+            if(mode.areas()||mode==ElementLabelMode.LENGTH){
+                obstacles=new ArrayList<>();
+                for(Rect r:new Rect[]{headerCover,barCover,addCover,menuCover,addMenuCover,layerCover,active})if(!r.isEmpty())obstacles.add(new Rect(r));
+                for(Rect r:cover)if(!r.isEmpty())obstacles.add(new Rect(r));
+            }
             for (ViewGroup group : controls) {
                 if (!group.isShown()) continue;
                 for (int j = group == headerRow ? 1 : 0; j < group.getChildCount(); j++) {
@@ -707,13 +720,16 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     mapFrame.offsetDescendantRectToMyCoords(v, control);
                     boolean covered = false;
                     for (Rect r : cover) if (!r.isEmpty() && Rect.intersects(r, control)) { covered = true; break; }
-                    if (!covered) covered = Rect.intersects(menuCover, control) || Rect.intersects(addMenuCover, control) || Rect.intersects(layerCover, control);
+                    if (!covered) covered = Rect.intersects(menuCover, control) || Rect.intersects(addMenuCover, control) || Rect.intersects(layerCover, control) || Rect.intersects(active,control);
                     if(!covered&&group!=headerRow)covered=Rect.intersects(headerCover,control)||Rect.intersects(barCover,control);
                     if(!covered&&group==cad.undoRedoBox)covered=Rect.intersects(addCover,control);
                     int visibility = covered ? View.INVISIBLE : View.VISIBLE;
                     if (v.getVisibility() != visibility) v.setVisibility(visibility);
+                    if(!covered && !control.isEmpty() && obstacles!=null)obstacles.add(new Rect(control));
                 }
             }
+            if(obstacles==null)obstacles=java.util.Collections.emptyList();
+            if(!obstacles.equals(elementLabelObstacles)){elementLabelObstacles=obstacles;map.postInvalidateOnAnimation();}
             return true;
         };
         mapFrame.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
@@ -1398,6 +1414,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         final List<GeoPoint> pts = new ArrayList<>();
         final List<List<GeoPoint>> lines = new ArrayList<>();
         final List<Boolean> closed = new ArrayList<>();
+        final KmzPointLabels elementLabels=new KmzPointLabels(ui);
+        final java.util.Map<Integer,ElementLabelGeometry> labelGeometry=new java.util.HashMap<>();
         final Paint pp = new Paint(Paint.ANTI_ALIAS_FLAG), tp = new Paint(Paint.ANTI_ALIAS_FLAG), lp = new Paint(Paint.ANTI_ALIAS_FLAG), gp = new Paint(Paint.ANTI_ALIAS_FLAG), halo = new Paint(Paint.ANTI_ALIAS_FLAG), hfp = new Paint(Paint.ANTI_ALIAS_FLAG), selRing = new Paint(Paint.ANTI_ALIAS_FLAG), pwp = new Paint(Paint.ANTI_ALIAS_FLAG), prp = new Paint(Paint.ANTI_ALIAS_FLAG), mkSt = new Paint(Paint.ANTI_ALIAS_FLAG), mkSh = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint gRing = new Paint(Paint.ANTI_ALIAS_FLAG), gArrow = new Paint(Paint.ANTI_ALIAS_FLAG), gTxt = new Paint(Paint.ANTI_ALIAS_FLAG), gTxtH = new Paint(Paint.ANTI_ALIAS_FLAG), gChip = new Paint(Paint.ANTI_ALIAS_FLAG), gChipT = new Paint(Paint.ANTI_ALIAS_FLAG);   // guide-on-map ring/arrow (approved Dec 10)
         final RectF tmpR = new RectF();
@@ -1413,7 +1431,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         }
         private GeoPoint pts0(Store.SLine l) { double[] ll = Crs.fromKey(l.crs).toLatLon(l.pts.get(0)[0], l.pts.get(0)[1]); return new GeoPoint(ll[0], ll[1]); }
         void rebuild() {
-            labelCache.clear();
+            labelCache.clear();labelGeometry.clear();
             pts.clear(); lines.clear(); closed.clear();
             for (Store.SPoint p : store.points) { double[] ll = p.latLon(); pts.add(new GeoPoint(ll[0], ll[1])); }
             for (Store.SLine l : store.lines) {
@@ -1651,6 +1669,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 pp.setColor(Color.WHITE); c.drawCircle(tmp2.x, tmp2.y, 16, pp);
                 pp.setColor(0xFF1971C2); c.drawCircle(tmp2.x, tmp2.y, 11, pp);
             }
+            ElementLabelMode elementMode=ElementLabelMode.read(store.prefs,ElementLabelMode.PROJECT);
             final List<RectF> placed = new ArrayList<>();   // label boxes already on screen (declutter)
             android.graphics.Rect scr = pr.getScreenRect();   // only points near the screen are drawn or labeled (performance, device feedback Dec 9)
             int mgn = 90, scrW = scr.width(), scrH = scr.height();
@@ -1667,13 +1686,42 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 int pcol = sel ? 0xFFD9480F : (store.points.get(i).reached ? 0xFF2F9E44 : PtMarker.resolve(store.prefs, canvasDark()));   // Auto = white/black by the canvas (Basem Dec 10); selected/reached keep their status colors
                 PtMarker.draw(c, pp, mkSt, mkSh, ptShape, ptSize, tmp.x, tmp.y, pcol, sel);
                 if (cadSel) c.drawCircle(tmp.x, tmp.y, 19, selRing);   // selection halo ring, visible on any base map
-                if (sel || cadSel) pointLabel(c, i, tmp.x, tmp.y, placed, sel);   // selected points keep their labels (the GPS-selected one always)
+                if (elementMode.names() && (sel || cadSel)) pointLabel(c, i, tmp.x, tmp.y, placed, sel);   // selected points keep their labels (the GPS-selected one always)
             }
-            if (showNames && !labelsSuppressed(onScreen, scrW, scrH, tp.getTextSize(), labelHideMult())) for (int i = 0; i < pts.size(); i++) {   // packed too tight to read: hide the names until he zooms in - markers all stay (Basem, Dec 10: لو الزوم بعيد اوى اخفى اسامى النقط)
+            if (elementMode.names() && showNames && !labelsSuppressed(onScreen, scrW, scrH, tp.getTextSize(), labelHideMult())) for (int i = 0; i < pts.size(); i++) {   // packed too tight to read: hide the names until he zooms in - markers all stay (Basem, Dec 10: لو الزوم بعيد اوى اخفى اسامى النقط)
                 if (i == selected || (cad != null && cad.selPts.contains(i)) || store.hidden.contains(ptLayer(store.points.get(i)))) continue;
                 pr.toPixels(pts.get(i), tmp);
                 if (tmp.x < -mgn || tmp.y < -mgn || tmp.x > scrW + mgn || tmp.y > scrH + mgn) continue;
                 pointLabel(c, i, tmp.x, tmp.y, placed, false);
+            }
+            drawElementMeasurements(c,pr,mv,elementMode,placed);
+        }
+        private void drawElementMeasurements(Canvas c,Projection pr,MapView mv,ElementLabelMode mode,List<RectF> placed){
+            if(mode==ElementLabelMode.NAME||mode==ElementLabelMode.HIDE||mv.getZoomLevelDouble()<14){elementLabels.clear();return;}
+            elementLabels.start(mv.getWidth(),mv.getHeight(),elementLabelObstacles);
+            Rect ob=new Rect();for(RectF p:placed){p.roundOut(ob);elementLabels.reserve(ob);}
+            for(int i=0;i<pts.size();i++){
+                if(store.hidden.contains(ptLayer(store.points.get(i))))continue;
+                pr.toPixels(pts.get(i),tmp);elementLabels.marker(tmp.x,tmp.y);
+            }
+            for(int i=0;i<lines.size();i++){
+                Store.SLine sl=store.lines.get(i);
+                if(store.hidden.contains(sl.layer==null?"":sl.layer)||sl.isLeader()||lines.get(i).isEmpty())continue;
+                if(mode.areas()&&!sl.closed&&!sl.isCircle()&&!sl.isHatch())continue;
+                // The first/last vertices are not enough to cull a long shape; avoid expensive measurement until it nears this viewport.
+                if(!labelGeometry.containsKey(i)){
+                    boolean nearby=false;int wx=mv.getWidth(),hy=mv.getHeight();
+                    int minX=Integer.MAX_VALUE,maxX=Integer.MIN_VALUE,minY=Integer.MAX_VALUE,maxY=Integer.MIN_VALUE;
+                    for(GeoPoint p:lines.get(i)){pr.toPixels(p,tmp);minX=Math.min(minX,tmp.x);maxX=Math.max(maxX,tmp.x);minY=Math.min(minY,tmp.y);maxY=Math.max(maxY,tmp.y);}
+                    nearby=maxX>=0&&maxY>=0&&minX<=wx&&minY<=hy;if(!nearby)continue;
+                    labelGeometry.put(i,ElementLabelGeometry.project(sl,lines.get(i),cad));
+                }
+                ElementLabelGeometry g=labelGeometry.get(i);if(g.onShape==null)continue;
+                pr.toPixels(g.onShape,tmp);
+                if(tmp.x<0||tmp.y<0||tmp.x>=mv.getWidth()||tmp.y>=mv.getHeight())continue;
+                // The CAD model does not store a shape name. Do not use layer or leader text as a name.
+                String label=mode.text(ui,"",g.area,g.length,g.perimeter);
+                elementLabels.drawFeature(c,label,tmp.x,tmp.y,g,pr);
             }
         }
         /** Basem's approved guide-on-map indicator (Dec 10): thin unfilled ring on the guidance line with small bare N/E/S/W letters on its perimeter (map-relative: N follows the map's north), a blue arrow lying on the line toward the point, and the distance on a dark chip below. */
@@ -3825,7 +3873,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     @Override protected void onResume() { super.onResume(); map.onResume(); MockLocationService.fieldListener=fieldMonitor; refreshFieldSimulation(); startLocation(); }
-    @Override protected void onDestroy() { if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; if(mockUi!=null)mockUi.close(); if(earthwork!=null)earthwork.close(); if(gradeUi!=null)gradeUi.close(); if(kmzViewer!=null)kmzViewer.close(); dismissSheet(); stopPlaceSearch(); super.onDestroy(); }
+    @Override protected void onDestroy() { if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; if(mockUi!=null)mockUi.close(); if(earthwork!=null)earthwork.close(); if(gradeUi!=null)gradeUi.close(); if(kmzViewer!=null)kmzViewer.close(); if(elementLabelMenu!=null)elementLabelMenu.close(); dismissSheet(); stopPlaceSearch(); super.onDestroy(); }
     @Override protected void onPause() { super.onPause(); if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; map.onPause(); try { lm.removeUpdates(this); } catch (Exception ignored) { } sm.unregisterListener(this); if (kmzViewer != null) kmzViewer.activityPaused(); }
 
     private static boolean isMockFix(Location l){ return Build.VERSION.SDK_INT>=31 ? l.isMock() : l.isFromMockProvider(); }

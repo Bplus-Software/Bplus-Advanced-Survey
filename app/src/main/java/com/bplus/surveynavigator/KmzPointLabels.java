@@ -24,14 +24,16 @@ final class KmzPointLabels {
         text.setTextSize(12*ui.ctx.getResources().getDisplayMetrics().scaledDensity);text.setColor(0xfff3f8ff);
         text.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));background.setColor(0xe818242e);
     }
+    void clear(){names.clear();boxes.clear();}
     void start(int w,int h,List<Rect> obstacles){
         width=w;height=h;cols=(w+cell-1)/cell;rows=(h+cell-1)/cell;
         if(occupied.length<cols*rows)occupied=new boolean[cols*rows];else Arrays.fill(occupied,0,cols*rows,false);
-        names.clear();boxes.clear();for(Rect item:obstacles)mark(item);
+        clear();for(Rect item:obstacles)mark(item);
     }
     void marker(int x,int y){
         rect.set(x-marker,y-marker,x+marker+1,y+marker+1);mark(rect);
     }
+    void reserve(Rect r){mark(r);}
     private boolean mark(Rect r){return cells(r,true);}
     private boolean cells(Rect r,boolean add){
         int x1=Math.max(0,r.left),y1=Math.max(0,r.top),x2=Math.min(width,r.right),y2=Math.min(height,r.bottom);
@@ -58,6 +60,38 @@ final class KmzPointLabels {
             else if(!Character.isISOControl(c)&&!(c>=0x202a&&c<=0x202e)&&!(c>=0x2066&&c<=0x2069))b.appendCodePoint(c);
         }
         if(i<name.length())b.append('…');return b.toString().trim();
+    }
+    void drawFeature(Canvas c,String source,int x,int y,ElementLabelGeometry g,org.osmdroid.views.Projection pr){
+        if(source.isEmpty()||x<0||x>=width||y<0||y>=height)return;
+        int split=source.indexOf('\n');
+        StaticLayout a=layout(split<0?source:source.substring(0,split));
+        StaticLayout b=split<0?null:layout(source.substring(split+1));
+        int w=Math.max(a.getWidth(),b==null?0:b.getWidth())+padding*3;
+        int h=a.getHeight()+(b==null?0:b.getHeight()+padding/2)+padding*2;
+        int left=x-w/2,top=g.perimeter?y-h/2:y-gap-h;
+        boolean placed=false;
+        if(g.hasInterior()){
+            // Try adjacent interior space before drawing across a boundary or a hole.
+            int dx=Math.max(gap,w/3),dy=h;
+            for(int i=0;i<21&&!placed;i++){
+                int layer=i/3,offset=i%3;
+                int xx=x-w/2+(offset==0?0:offset==1?dx:-dx);
+                int yy=y-h/2+(layer==0?0:layer==1?-dy:layer==2?dy:layer==3?-dy-gap:layer==4?dy+gap:layer==5?-dy/2:dy/2);
+                if(fits(xx,yy,w,h)&&g.fits(pr,rect)){left=xx;top=yy;placed=true;}
+            }
+        }
+        if(!placed&&!fits(left,top,w,h)){
+            if(g.perimeter)return;top=y+gap;
+            if(!fits(left,top,w,h))return;
+        }
+        mark(rect);boxes.add(new Rect(rect));names.add(source);
+        c.drawRoundRect(left,top,left+w,top+h,padding,padding,background);
+        c.save();c.translate(left+(w-a.getWidth())/2f,top+padding);a.draw(c);c.restore();
+        if(b!=null){c.save();c.translate(left+(w-b.getWidth())/2f,top+padding+a.getHeight()+padding/2);b.draw(c);c.restore();}
+    }
+    private boolean fits(int left,int top,int w,int h){
+        rect.set(left-1,top-1,left+w+1,top+h+1);
+        return rect.left>=2&&rect.right<=width-2&&rect.top>=2&&rect.bottom<=height-2&&!cells(rect,false);
     }
     void draw(Canvas c,String source,int x,int y){
         if(source.isEmpty()||x<0||x>=width||y<0||y>=height)return;

@@ -51,6 +51,7 @@ public final class Icon extends View {
         P.put("upd", "M21 12 A9 9 0 1 1 18 5.3 L21 8 M21 3V8H16");
         P.put("check", "M5 12 L10 17 L19 7");
         P.put("x", "M6 6 L18 18 M18 6 L6 18");
+        P.put("element-labels", "M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-5 4 1-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z M7 9h10m-10 4h6");
         P.put("preview-panel", "M4 4.5h16a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 18V6A1.5 1.5 0 0 1 4 4.5Z M10 4.5v15m3.6-9.8h4.5m-4.5 4.6h4.5");
         P.put("folder", "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z");
         P.put("more", "M12 4.2a1.4 1.4 0 1 0 0.01 0 M12 10.6a1.4 1.4 0 1 0 0.01 0 M12 17a1.4 1.4 0 1 0 0.01 0");

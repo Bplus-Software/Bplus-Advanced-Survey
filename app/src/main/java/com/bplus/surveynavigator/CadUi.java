@@ -139,7 +139,9 @@ final class CadUi {
         LinearLayout ur = ui.vbox();
         View files=a.fab("preview-panel",false,46,v->a.openSavedKmzViews());files.setTag("map-view-files");
         files.setContentDescription(ui.t("View-only files", "ملفات العرض فقط"));
-        ur.setGravity(Gravity.CENTER_HORIZONTAL);ur.addView(files,ui.lp(ui.dp(46),ui.dp(46),0,0,0,9));
+        FrameLayout labels=a.fab("element-labels",false,46,v->a.elementLabelMenu.open(f,v,a.mapHeaderBottom(),Math.max(0,f.getHeight()-bar.getTop())));labels.setTag("map-element-labels");
+        a.elementLabelMenu.describe(labels);
+        ur.setGravity(Gravity.CENTER_HORIZONTAL);ur.addView(labels,ui.lp(ui.dp(46),ui.dp(46),0,0,0,9));ur.addView(files,ui.lp(ui.dp(46),ui.dp(46),0,0,0,9));
         undoB = a.fab("undo", false, 40, v -> { if (cancelPendingEdit()) return; if (store.undo()) { clearSel(); a.deselectPoint(); changed(); } });
         redoB = a.fab("redo", false, 40, v -> { if (ownsMapTaps()) return; if (store.redo()) { clearSel(); a.deselectPoint(); changed(); } });
         undoB.setTag("map-undo");redoB.setTag("map-redo");
@@ -654,7 +656,20 @@ final class CadUi {
             View add=a.mapRail();FrameLayout.LayoutParams ap=(FrameLayout.LayoutParams)add.getLayoutParams();
             if(ap.bottomMargin!=plusBottomMargin){ap.bottomMargin=plusBottomMargin;add.setLayoutParams(ap);}
             int latest=h-plusBottomMargin-ui.dp(46+14)-groupHeight;
-            int top=Math.max(ui.dp(8),Math.min((h-groupHeight)/2,latest));
+            int oldTop=Math.max(ui.dp(8),Math.min((h-groupHeight)/2,latest));
+            int top=Math.max(0,oldTop-ui.dp(46)-ui.dp(9));
+            int headerFloor=a.mapHeaderBottom()+ui.dp(3);
+            // Keep the established rail positions normally. On short maps or with wrapped header text,
+            // keep the new button below the header and preserve the order, using closer gaps if needed.
+            int maxBottom=h-plusBottomMargin-ui.dp(46)-ui.dp(8);
+            boolean compact=top<headerFloor && headerFloor+groupHeight+ui.dp(46)+ui.dp(9)>maxBottom;
+            LinearLayout rail=(LinearLayout)undoRedoBox;
+            for(int i=0;i<3;i++){
+                View child=rail.getChildAt(i);LinearLayout.LayoutParams margin=(LinearLayout.LayoutParams)child.getLayoutParams();
+                int gap=ui.dp(compact?4:i==2?8:9);
+                if(margin.bottomMargin!=gap){margin.bottomMargin=gap;child.setLayoutParams(margin);}
+            }
+            top=Math.max(top,headerFloor);
             FrameLayout.LayoutParams p=(FrameLayout.LayoutParams)undoRedoBox.getLayoutParams();
             if(p.topMargin!=top){p.topMargin=top;undoRedoBox.setLayoutParams(p);}
         });
@@ -1999,14 +2014,14 @@ final class CadUi {
         curveInfo = a.fmtDist(len); measured = true; draft.clear(); cross.setVisibility(View.GONE); refreshCard(); map.invalidate();
     }
     /** Arc vertices in lat/lon along the true curve (for picking and measuring). */
-    private List<double[]> tessellated(Store.SLine l) {
+    List<double[]> tessellated(Store.SLine l) {
         double[] A = l.pts.get(0), M = l.pts.get(1), B = l.pts.get(2);
         Crs c = Crs.fromKey(l.crs); List<double[]> out = new ArrayList<>();
         for (double[] en : DrawGeo.arcTessellate(A[0], A[1], M[0], M[1], B[0], B[1])) out.add(c.toLatLon(en[0], en[1]));
         return out;
     }
     /** Cloud edge in lat/lon along the bulged arcs (for picking and measuring). */
-    private List<double[]> cloudPath(Store.SLine l) {
+    List<double[]> cloudPath(Store.SLine l) {
         Crs c = Crs.fromKey(l.crs); List<double[]> out = new ArrayList<>();
         for (double[] en : DrawGeo.cloudTessellate(l.pts, l.param != 0 ? l.param : DrawGeo.CLOUD_BULGE)) out.add(c.toLatLon(en[0], en[1]));
         return out;
