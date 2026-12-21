@@ -23,6 +23,9 @@ final class KmzPreviewMap extends MapView {
     private float firstX, firstY;
     private boolean touchInProgress;
     private List<Rect> labelObstacles=Collections.emptyList();
+    private ElementLabelMode labelMode=ElementLabelMode.NAME;
+    private boolean explicitLabels;
+    void labelMode(ElementLabelMode m,boolean enabled){labelMode=m;explicitLabels=enabled;invalidate();}
 
     KmzPreviewMap(MainActivity a,KmzViewLibrary.Scene scene,Selection selection){
         super(a,a.approxProvider(MainActivity.surveyBaseTileSource(a.store.mapStyle()),!"nomap".equals(a.store.mapStyle())));
@@ -106,6 +109,7 @@ final class KmzPreviewMap extends MapView {
         private final ArrayList<List<GeoPoint>> lines=new ArrayList<>();
         private final ArrayList<Boolean> closed=new ArrayList<>();
         private final List<KmzFeature> features;
+        private final Map<KmzFeature,ElementLabelGeometry> labelGeometry=new IdentityHashMap<>();
         private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Point px=new Point();
         private final Path path=new Path();
@@ -144,9 +148,35 @@ final class KmzPreviewMap extends MapView {
                 paint.setColor(hit?Color.WHITE:0xFF142B40);canvas.drawCircle(px.x,px.y,ui.dp(hit?7:5),paint);
                 paint.setColor(0xFF6CB9FA);canvas.drawCircle(px.x,px.y,ui.dp(3),paint);
             }
-            int priority=selected!=null&&selected.type==KmzFeature.Type.POINT?selected.start:-1;
-            if(priority>=0)labels.draw(canvas,pointNames[priority],xs[priority],ys[priority]);
-            for(int i=0;i<pointNames.length;i++)if(i!=priority)labels.draw(canvas,pointNames[i],xs[i],ys[i]);
+            if(labelMode.names()){
+                int priority=selected!=null&&selected.type==KmzFeature.Type.POINT?selected.start:-1;
+                if(priority>=0)labels.draw(canvas,pointNames[priority],xs[priority],ys[priority]);
+                for(int i=0;i<pointNames.length;i++)if(i!=priority)labels.draw(canvas,pointNames[i],xs[i],ys[i]);
+            }
+            if(explicitLabels&&labelMode!=ElementLabelMode.HIDE){
+                if(selected!=null)drawFeatureLabel(canvas,projection,selected);
+                for(KmzFeature f:features)if(f!=selected)drawFeatureLabel(canvas,projection,f);
+            }
+        }
+        private void drawFeatureLabel(Canvas canvas,Projection projection,KmzFeature f){
+            if(f.type==KmzFeature.Type.POINT||f.source==null)return; // older caches have no exact names or validated measurements
+            if((labelMode==ElementLabelMode.AREA&&!Double.isFinite(f.area))||(labelMode==ElementLabelMode.LENGTH&&!Double.isFinite(f.length)))return;
+            if((f.source.name==null||f.source.name.trim().isEmpty())&&labelMode==ElementLabelMode.NAME)return;
+            ElementLabelGeometry g=labelGeometry.get(f);
+            if(g==null){
+                if(!featureNear(projection,lines.get(f.start)))return;
+                g=ElementLabelGeometry.preview(f,lines);labelGeometry.put(f,g);
+            }
+            if(g.onShape==null)return;
+            projection.toPixels(g.onShape,px);
+            if(px.x<0||px.y<0||px.x>=getWidth()||px.y>=getHeight())return;
+            String content=labelMode.text(ui,f.source.name,g.area,g.length,g.perimeter);
+            labels.drawFeature(canvas,content,px.x,px.y,g,projection);
+        }
+        private boolean featureNear(Projection projection,List<GeoPoint> pts){
+            int minX=Integer.MAX_VALUE,maxX=Integer.MIN_VALUE,minY=Integer.MAX_VALUE,maxY=Integer.MIN_VALUE;
+            for(GeoPoint p:pts){projection.toPixels(p,px);minX=Math.min(minX,px.x);maxX=Math.max(maxX,px.x);minY=Math.min(minY,px.y);maxY=Math.max(maxY,px.y);}
+            return maxX>=0&&maxY>=0&&minX<=getWidth()&&minY<=getHeight();
         }
         private void drawLine(Canvas canvas,Projection projection,int i,boolean hit){
             path.rewind();boolean first=true;
