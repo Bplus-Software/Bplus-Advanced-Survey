@@ -53,9 +53,12 @@ public class R20Test {
     @Test public void plusButtonOpensAnchoredDropdown() {
         MainActivity a = app("en", "light");
         assertNull(a.addPopup);
-        a.addMenu(a.locFab);
+        android.view.View root = a.getWindow().getDecorView();
+        root.measure(android.view.View.MeasureSpec.makeMeasureSpec(480, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(850, android.view.View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, 480, 850);
+        a.addMenu(root.findViewWithTag("map-add"));
         assertNotNull(a.addPopup);
-        LinearLayout body = (LinearLayout) a.addPopup.getContentView();
+        LinearLayout body = a.addPopup.getContentView().findViewWithTag("map-add-actions");
         assertEquals(4, body.getChildCount());   // import, manual point, text, save
         body.getChildAt(1).performClick();       // add manually -> dismisses the dropdown
         assertNull(a.addPopup);

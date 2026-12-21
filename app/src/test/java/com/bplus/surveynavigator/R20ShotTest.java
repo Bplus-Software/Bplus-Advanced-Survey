@@ -27,7 +27,9 @@ public class R20ShotTest {
         c.getSharedPreferences("sn", 0).edit().clear().putString("lang", lang).putString("theme", theme).commit();
         MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
         String p = lang + "-" + theme + "-";
-        a.addMenu(a.getWindow().getDecorView());
+        View root = a.getWindow().getDecorView();
+        root.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2280, View.MeasureSpec.EXACTLY)); root.layout(0, 0, 1080, 2280);
+        a.addMenu(root.findViewWithTag("map-add"));
         shot(a.addPopup.getContentView(), dir, p + "dropdown");
         a.attrCard();
         shot(a.attrPopup.getContentView(), dir, p + "attr");

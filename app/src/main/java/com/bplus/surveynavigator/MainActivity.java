@@ -61,6 +61,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private int settingsOffset;
     private boolean guiding = false, guideMap = false;
     FrameLayout locFab; private LinearLayout mapPositionCol; private Icon locIcon; android.widget.PopupWindow addPopup, attrPopup; View attrSegBtn;
+    final Rect addMenuBounds = new Rect();
     private boolean followReq = false, followPaused = false, mapTouched = false; private final float[] dragXY = new float[2];
     int workItems = 0;   // how many things workBounds() found (points + shape vertices + texts)
     // map
@@ -225,7 +226,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         private final int[] buttonOrigin = new int[2], wrapOrigin = new int[2];
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.Path path = new android.graphics.Path();
-        PointerWrap() { super(MainActivity.this); paint.setColor(ui.card); }
+        PointerWrap() { this(ui.card); }
+        PointerWrap(int color) { super(MainActivity.this); paint.setColor(color); }
         @Override protected void dispatchDraw(Canvas c) {
             super.dispatchDraw(c);
             if (anchor == null || !anchor.isShown()) return;
@@ -448,6 +450,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); handleIncoming(i); }
 
     private void showTab(int t) {
+        if (t != 0 && addPopup != null) addPopup.dismiss();
         if(t!=0 && cad!=null) cad.cancelPendingEdit();
         tab = t; guiding = false; applyMode();
         if (t == 1) refreshPoints();
@@ -645,7 +648,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     /** Hide each covered button without taking it out of the row or changing its touch bounds.
      * Checking after layout also handles a dragged rail, a resized card, and a card that just closed. */
     private void installMapControlOcclusion(FrameLayout mapFrame, LinearLayout headerRow) {
-        Rect control = new Rect(), menuCover = new Rect(), layerCover = new Rect(), headerCover = new Rect(), barCover = new Rect(), addCover = new Rect();
+        Rect control = new Rect(), menuCover = new Rect(), addMenuCover = new Rect(), layerCover = new Rect(), headerCover = new Rect(), barCover = new Rect(), addCover = new Rect();
         int[] mapOrigin = new int[2], layerOrigin = new int[2];
         Rect[] cover = {new Rect(), new Rect(), new Rect(), new Rect(), new Rect(), new Rect()};
         View[] cards = {selCard, emptyCard, mapGuideTop, mapGuideBottom, cad.cardWrap, styleSeg};
@@ -665,6 +668,12 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 menuCover.set(cad.menuBounds);
                 menuCover.offset(-mapOrigin[0], -mapOrigin[1]);
             }
+            addMenuCover.setEmpty();
+            if (!addMenuBounds.isEmpty()) {
+                mapFrame.getLocationInWindow(mapOrigin);
+                addMenuCover.set(addMenuBounds);
+                addMenuCover.offset(-mapOrigin[0], -mapOrigin[1]);
+            }
             layerCover.setEmpty();
             View layer = layerSheetCover;
             if (layerSheetOpen() && layer != null && layer.isShown() && layer.getWidth() > 0 && layer.getHeight() > 0) {
@@ -683,7 +692,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     mapFrame.offsetDescendantRectToMyCoords(v, control);
                     boolean covered = false;
                     for (Rect r : cover) if (!r.isEmpty() && Rect.intersects(r, control)) { covered = true; break; }
-                    if (!covered) covered = Rect.intersects(menuCover, control) || Rect.intersects(layerCover, control);
+                    if (!covered) covered = Rect.intersects(menuCover, control) || Rect.intersects(addMenuCover, control) || Rect.intersects(layerCover, control);
                     if(!covered&&group!=headerRow)covered=Rect.intersects(headerCover,control)||Rect.intersects(barCover,control);
                     if(!covered&&group==cad.undoRedoBox)covered=Rect.intersects(addCover,control);
                     int visibility = covered ? View.INVISIBLE : View.VISIBLE;
@@ -1080,24 +1089,79 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         ui.dlg(this).setTitle(ui.t("Find a point", "ابحث عن نقطة")).setItems(names, (d, w) -> { select(w); focusSelected(); }).show();
     }
 
-    /** The 4 add actions, shared by the dropdown body and reachable by tests. */
+    /** All four current Add actions. Labels wrap instead of clipping at narrow widths or large fonts. */
     private LinearLayout addMenuBody(Runnable dismiss) {
-        LinearLayout b = ui.vbox(); b.setPadding(ui.dp(10), ui.dp(6), ui.dp(10), ui.dp(6));
-        String[][] items = {{"imp", ui.t("Import CAD / points file (DXF, CSV, KML, KMZ)", "استيراد ملف كاد / نقاط (DXF, CSV, KML, KMZ)"), "i"}, {"pin", ui.t("Add point manually", "إدخال نقطة يدويًا"), "m"}, {"text", ui.t("Add text at map center", "إضافة نص في وسط الخريطة"), "t"}, {"save", ui.t("Save points file (choose system and format)", "حفظ ملف النقاط (اختر النظام والصيغة)"), "s"}};
-        for (String[] it : items) {
-            LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(13), 0, ui.dp(13)); r.addView(icon(it[0], 24, ui.primary));
-            TextView t = ui.label(it[1], 15, ui.text, false); t.setPaddingRelative(ui.dp(14), 0, 0, 0); r.addView(t);
-            r.setOnClickListener(v -> { dismiss.run(); if (it[2].equals("i")) pickFile(); else if (it[2].equals("m")) addManual(); else if (it[2].equals("t")) cad.addText(); else exportFlow(); }); b.addView(r);
+        LinearLayout body = ui.vbox(); body.setPadding(ui.dp(10), ui.dp(6), ui.dp(10), ui.dp(6));
+        body.setTag("map-add-actions");
+        String[][] items = {{"imp", ui.t("Import CAD / points file (DXF, CSV, KML, KMZ)", "استيراد ملف كاد / نقاط \u2066(DXF, CSV, KML, KMZ)\u2069"), "i"}, {"pin", ui.t("Add point manually", "إدخال نقطة يدويًا"), "m"}, {"text", ui.t("Add text at map center", "إضافة نص في وسط الخريطة"), "t"}, {"save", ui.t("Save points file (choose system and format)", "حفظ ملف النقاط (اختر النظام والصيغة)"), "s"}};
+        for (String[] item : items) {
+            LinearLayout row = ui.hbox(); row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(ui.dp(4), ui.dp(10), ui.dp(4), ui.dp(10)); row.setMinimumHeight(ui.dp(48));
+            row.addView(icon(item[0], 24, ui.primary));
+            TextView label = ui.label(item[1], 15, ui.text, false); label.setPaddingRelative(ui.dp(12), 0, 0, 0);
+            row.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
+            row.setOnClickListener(v -> {
+                dismiss.run();
+                if (item[2].equals("i")) pickFile(); else if (item[2].equals("m")) addManual();
+                else if (item[2].equals("t")) cad.addText(); else exportFlow();
+            });
+            body.addView(row, new LinearLayout.LayoutParams(-1, -2));
         }
-        return b;
+        return body;
     }
-    /** + opens a small dropdown anchored at the tapped button, dismissed by any tap outside (approved mockup, Dec 9). */
+
+    /** Above the + anchor and app toolbar. Use only the safe visible map space; scroll the rows if needed. */
     void addMenu(View anchor) {
-        if (addPopup != null && addPopup.isShowing()) { addPopup.dismiss(); addPopup = null; return; }
-        addPopup = new android.widget.PopupWindow(addMenuBody(() -> { if (addPopup != null) addPopup.dismiss(); }), ui.dp(300), -2, true);
-        addPopup.setBackgroundDrawable(ui.round(ui.card, 14)); addPopup.setElevation(ui.dp(8)); addPopup.setOutsideTouchable(true);
-        addPopup.setOnDismissListener(() -> addPopup = null);
-        addPopup.showAsDropDown(anchor, 0, ui.dp(6), Gravity.BOTTOM | Gravity.END);
+        if (addPopup != null && addPopup.isShowing()) { addPopup.dismiss(); return; }
+        View mapFrame = (View)map.getParent();
+        if (anchor.getWidth() == 0 || mapFrame.getWidth() == 0) return;
+        int[] pos = new int[2], screen = new int[2], button = new int[2], bar = new int[2];
+        mapFrame.getLocationInWindow(pos); mapFrame.getLocationOnScreen(screen);
+        anchor.getLocationInWindow(button); cad.bar.getLocationInWindow(bar);
+        Rect visible = new Rect(); mapFrame.getWindowVisibleDisplayFrame(visible);
+        visible.offset(pos[0] - screen[0], pos[1] - screen[1]);
+        Rect safe = new Rect(pos[0], pos[1], pos[0] + mapFrame.getWidth(), pos[1] + mapFrame.getHeight());
+        if (!visible.isEmpty() && !safe.intersect(visible)) return;
+        int side = ui.dp(12), pointerHeight = ui.dp(11);
+        int width = Math.min(ui.dp(300), safe.width() - side * 2);
+        int left = Math.max(safe.left + side, Math.min(safe.right - side - width, button[0] + anchor.getWidth() - width));
+        int bottom = Math.min(safe.bottom, Math.min(button[1], cad.bar.isShown() && cad.bar.getHeight() > 0 ? bar[1] : safe.bottom)) - ui.dp(3);
+        int minTop = safe.top + ui.dp(8);
+        int headerTop = Math.max(minTop, pos[1] + mapHeaderBottom() + ui.dp(8));
+        // Prefer the clear area below the header, but on very short windows leave enough room to scroll a full row.
+        if (bottom - headerTop >= ui.dp(110)) minTop = headerTop;
+        int maxBody = bottom - minTop - pointerHeight;
+        if (width <= 0 || maxBody <= 0) return;
+
+        LinearLayout body = addMenuBody(() -> { if (addPopup != null) addPopup.dismiss(); });
+        body.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        body.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int bodyHeight = Math.min(body.getMeasuredHeight(), maxBody);
+        int height = bodyHeight + pointerHeight;
+        int top = bottom - height;
+        // On extra-short displays the menu can cover header text. Keep that text from competing with the rows.
+        int panelColor = top < headerTop && Color.alpha(ui.card) < 246 ? (ui.card & 0x00ffffff) | 0xf6000000 : ui.card;
+        ScrollView scroll = new ScrollView(this); scroll.setTag("map-add-scroll");
+        scroll.setBackground(ui.round(panelColor, 14)); scroll.setClipToOutline(true);
+        scroll.setVerticalScrollBarEnabled(body.getMeasuredHeight() > bodyHeight);
+        scroll.setScrollbarFadingEnabled(false);
+        if (Build.VERSION.SDK_INT >= 29) {
+            android.graphics.drawable.GradientDrawable thumb = ui.round(ui.primary, 2);
+            thumb.setSize(ui.dp(3), ui.dp(24)); scroll.setVerticalScrollbarThumbDrawable(thumb);
+        }
+        scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
+        PointerWrap panel = new PointerWrap(panelColor); panel.anchor = anchor; panel.setPadding(0, 0, 0, pointerHeight);
+        panel.addView(scroll, new FrameLayout.LayoutParams(-1, bodyHeight));
+        android.widget.PopupWindow popup = new android.widget.PopupWindow(panel, width, height, true);
+        popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT)); popup.setElevation(ui.dp(8));
+        popup.setOutsideTouchable(true); popup.setInputMethodMode(android.widget.PopupWindow.INPUT_METHOD_NOT_NEEDED);
+        addPopup = popup; addMenuBounds.set(left, top, left + width, bottom);
+        popup.setOnDismissListener(() -> {
+            if (addPopup != popup) return;
+            addPopup = null; addMenuBounds.setEmpty(); mapFrame.invalidate();
+        });
+        popup.showAtLocation(mapFrame, Gravity.TOP | Gravity.LEFT, left, top);
+        mapFrame.invalidate();
     }
 
     private void refreshMap() {
