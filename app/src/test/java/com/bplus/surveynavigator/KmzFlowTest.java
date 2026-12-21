@@ -349,4 +349,29 @@ public class KmzFlowTest {
         }
     }
 
+    @Test public void bothVisibleMapsKeepScreenOnWithoutFollowing() throws Exception {
+        RuntimeEnvironment.getApplication().getSharedPreferences("sn",0).edit().clear()
+                .putString("lang","ar").putString("theme","dark").putString("map","nomap").commit();
+        try (ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a=ctl.get(); View main=a.getWindow().getDecorView();
+            assertTrue(a.map.isShown()); assertTrue(a.map.getKeepScreenOn()); assertFalse(a.following());
+            Store.SLine sample=new Store.SLine();sample.crs=Crs.geo().key;sample.closed=true;sample.colorRgb=0x4c88c8;
+            sample.pts.add(new double[]{.001,.001});sample.pts.add(new double[]{.003,.001});sample.pts.add(new double[]{.003,.003});sample.pts.add(new double[]{.001,.003});
+            a.store.lines.add(sample);a.refreshAll();shot(main,"ar-main-awake");
+            Method tab=MainActivity.class.getDeclaredMethod("showTab", int.class);tab.setAccessible(true);
+            tab.invoke(a,2);idle();assertFalse("Tools must not leave the main map visible",a.map.isShown());
+            tab.invoke(a,3);idle();assertFalse("Settings must not leave the main map visible",a.map.isShown());
+            tab.invoke(a,1);idle();assertFalse("Points must not leave the main map visible",a.map.isShown());
+            tab.invoke(a,0);idle();assertTrue(a.map.isShown());assertTrue(a.map.getKeepScreenOn());
+            Importer.Result scene=KmzGeometry.read(KmzImportTest.KML);
+            KmzViewerUi viewer=new KmzViewerUi(a);viewer.saveAndOpen("sample-awake.kmz",scene);
+            View preview=await("إغلاق العرض");KmzPreviewMap map=preview.findViewWithTag("kmz-survey-map");
+            assertTrue(map.isShown());assertTrue(map.getKeepScreenOn());
+            assertFalse(preview.findViewWithTag("kmz-locate-follow").isSelected());
+            shot(preview,"ar-preview-awake");
+            tap(find(preview,"إغلاق العرض"));assertFalse(viewer.isOpen());assertFalse("closed dialog view must not be active",map.isShown());
+            tab.invoke(a,2);idle();assertFalse(a.map.isShown());
+        }
+    }
+
 }

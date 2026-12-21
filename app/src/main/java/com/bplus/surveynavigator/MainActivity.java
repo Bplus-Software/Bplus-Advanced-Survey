@@ -498,6 +498,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private View buildMap() {
         FrameLayout f = new FrameLayout(this);
         map = new MapView(this);
+        // The view contributes a keep-screen-on request only while the map is visible.
+        map.setKeepScreenOn(true);
         map.setMultiTouchControls(true);
         map.getZoomController().setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER);   // app-styled zoom buttons replace the library's white squares (Basem, Dec 10)
         map.setTilesScaleFactor(Math.max(1f, getResources().getDisplayMetrics().density / 2f));
