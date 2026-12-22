@@ -35,8 +35,8 @@ public class MapShortcutLayoutTest {
             assertEquals(a.ui.dp(12),map.right-right[0].right);assertEquals(a.ui.dp(12),map.right-right[3].right);
             assertTrue("add separated from redo",right[3].top-right[2].bottom>=a.ui.dp(12));
             assertTrue("add stays clear of tool bar",bar.top-right[3].bottom>=a.ui.dp(12));
-            assertTrue("location toggles tracking",a.locFab.performLongClick());assertTrue(a.following());
-            a.locFab.performLongClick();assertFalse(a.following());
+            assertTrue("location locks tracking",a.locFab.performLongClick());assertTrue(a.following());
+            a.locFab.performClick();assertFalse(a.following());
             shot(root,w,h,lang+"-main-map");
             View plus=root.findViewWithTag("map-add"); assertTrue(plus.performClick());Shadows.shadowOf(Looper.getMainLooper()).idle();assertTrue(a.addPopup.isShowing());a.addPopup.dismiss();
             if(withList){

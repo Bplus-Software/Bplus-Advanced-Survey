@@ -60,12 +60,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private int settingsAnchor = -1;
     private int settingsOffset;
     private boolean guiding = false, guideMap = false;
-    FrameLayout locFab; private LinearLayout mapPositionCol; private Icon locIcon; android.widget.PopupWindow addPopup, attrPopup; View attrSegBtn;
+    FrameLayout locFab; private LinearLayout mapPositionCol; android.widget.PopupWindow addPopup, attrPopup; View attrSegBtn;
     final Rect addMenuBounds = new Rect();
     ElementLabelMenu elementLabelMenu;
     private List<Rect> elementLabelObstacles = java.util.Collections.emptyList();
     List<String> displayedElementLabels(){return mapOverlay.elementLabels.names();}
-    private boolean followReq = false, followPaused = false, mapTouched = false; private final float[] dragXY = new float[2];
+    private MapFollow mapFollow;
+    private boolean mapForeground;
     int workItems = 0;   // how many things workBounds() found (points + shape vertices + texts)
     // map
     MapView map; private MapOverlay mapOverlay; private TilesOverlay labelOverlay;
@@ -519,26 +520,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     // ------------------------------------------------------------ map screen
     private View buildMap() {
         FrameLayout f = new FrameLayout(this);
-        map = new MapView(this);
+        map = new FollowMapView(this);
         // The view contributes a keep-screen-on request only while the map is visible.
         map.setKeepScreenOn(true);
         map.setMultiTouchControls(true);
         map.getZoomController().setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER);   // app-styled zoom buttons replace the library's white squares (Basem, Dec 10)
         map.setTilesScaleFactor(Math.max(1f, getResources().getDisplayMetrics().density / 2f));
         map.getController().setZoom(5.0); map.getController().setCenter(new GeoPoint(24.7, 46.7));
-        map.setOnTouchListener((v, ev) -> {   // follow mode: a real finger drag pauses it (a tap does not), a tap on the locate button resumes it
-            switch (ev.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    dragXY[0] = ev.getX(); dragXY[1] = ev.getY(); mapTouched = true;
-                    map.getController().stopAnimation(false);   // a finger on the map kills any in-flight recenter, so a pan can never snap back when it ends (device bug Dec 9)
-                    break;
-                case MotionEvent.ACTION_POINTER_DOWN: pauseFollow(); break;
-                case MotionEvent.ACTION_MOVE: if (Math.hypot(ev.getX() - dragXY[0], ev.getY() - dragXY[1]) > ViewConfiguration.get(this).getScaledTouchSlop() * 2) pauseFollow(); break;
-                case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL: mapTouched = false; break;
-                default: break;
-            }
-            return false;
-        });
         mapOverlay = new MapOverlay();
         f.addView(map, new FrameLayout.LayoutParams(-1, -1));
         // normal top: search pill + layers + style switch
@@ -561,9 +549,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         // Physical left in both languages: locate/follow, fit, zoom in, zoom out.
         LinearLayout left=ui.vbox();left.setTag("map-left-shortcuts");
         mapPositionCol=ui.vbox();
-        locFab=fab("loc",false,46,v->locateMe());locFab.setTag("map-locate-follow");
-        locFab.setContentDescription(ui.t("My location. Hold to toggle tracking", "موقعي. اضغط مطولًا لتبديل التتبع"));
-        locFab.setOnLongClickListener(v->{toggleFollow();return true;});
+        locFab=fab("loc",false,46,v->mapFollow.tap());locFab.setTag("map-locate-follow");
+        mapFollow=new MapFollow((FollowMapView)map,locFab,ui,this::mainFollowAvailable,
+                this::previewLocation,this::waitForMapFix);
+        locFab.setOnLongClickListener(v->{mapFollow.hold();return true;});
         mapPositionCol.addView(locFab,ui.lp(ui.dp(46),ui.dp(46),0,0,0,10));
         FrameLayout fit=fab("fit",false,46,v->fitToWork());fit.setTag("map-fit-work");
         mainFitIcon = new FitCameraIcon(map, fit, (Icon)fit.getChildAt(0), ui, "Fit drawing", "عرض الرسم كاملًا");
@@ -811,11 +800,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         h[0] = sheet(ui.t("Map style", "نمط الخريطة"), null, b, null, null);
     }
 
-    void locateMeForTest() { locateMe(); }
-    private void locateMe() {
-        if (loc != null) { map.getController().animateTo(new GeoPoint(loc.getLatitude(), loc.getLongitude())); map.getController().setZoom(19.0); }
-        else Toast.makeText(this, ui.t("Waiting for GPS", "في انتظار الـGPS"), Toast.LENGTH_SHORT).show();
-        if (followReq && followPaused) { followPaused = false; updateFollowButton(); }   // a tap resumes a paused follow
+    void waitForMapFix() {
+        Toast.makeText(this, ui.t("Waiting for GPS", "بانتظار إشارة الموقع"), Toast.LENGTH_SHORT).show();
+        preparePreviewLocation();
     }
 
     /** Guide > Map locate button: recenter on the fix, keep his zoom (approved Dec 10). */
@@ -833,25 +820,14 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
     void guideFitForTest() { guideFit(); }
 
-    // ---- follow mode: long-press the locate button toggles it; dragging the map pauses it; a tap resumes it
-    boolean following() { return followReq && !followPaused; }
-    void toggleFollow() {
-        followReq = !followReq; followPaused = false; updateFollowButton();
-        Toast.makeText(this, followReq ? ui.t("Follow on", "التتبع شغال") : ui.t("Follow off", "التتبع متوقف"), Toast.LENGTH_SHORT).show();
-        if (followReq && loc != null && map != null) map.getController().animateTo(new GeoPoint(loc.getLatitude(), loc.getLongitude()));   // center, keep his zoom
+    boolean following() { return mapFollow.active(); }
+    boolean followWantsRecenter() { return mapFollow.wantsCenter(); }
+    boolean mainMapForeground() { return mapForeground; }
+    private boolean mainFollowAvailable() {
+        return mapForeground && !guiding && tab==0 && (kmzViewer==null || !kmzViewer.isOpen())
+                && !(cad!=null && cad.drawing());
     }
-    void pauseFollow() { if (followReq && !followPaused) { followPaused = true; updateFollowButton(); } }
-    /** Follow recenters only in plain map view: never while guiding, on another tab, or mid-drawing. */
-    boolean followWantsRecenter() { return following() && !guiding && tab == 0 && (kmzViewer == null || !kmzViewer.isOpen()) && !mapTouched && !(cad != null && cad.drawing()); }   // never while his finger is on the map (device bug Dec 9)
-    static final int FOLLOW_RED = 0xFFD63031;   // glyph color while follow is on (approved mockup, Dec 9): no pulse, button keeps its normal card background in both themes
-    void updateFollowButton() {
-        if (locFab == null) return;
-        boolean on = following();
-        locFab.setBackground(ui.round(ui.card, 23f));
-        if (locIcon == null && locFab.getChildCount() > 0 && locFab.getChildAt(0) instanceof Icon) locIcon = (Icon) locFab.getChildAt(0);
-        if (locIcon != null) locIcon.setColor(on ? FOLLOW_RED : ui.primary);
-        locFab.setScaleX(1f); locFab.setScaleY(1f);
-    }
+    static final int FOLLOW_RED = 0xFFD63031; // approved static glyph; no pulse or background change
 
     // ---- zoom to fit all the work: points, shape vertices and texts
     /** Bounds of everything he has drawn or placed, in lat/lon. Null when the project is empty. */
@@ -866,8 +842,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         return count == 0 ? null : new BoundingBox(n, e, so, w);
     }
     void fitToWork() {
-        if (followReq) { followReq = false; followPaused = false; updateFollowButton(); }   // zoom-to-work cancels follow (approved, Dec 9) so the map stops dragging back
         BoundingBox bb = workBounds();
+        mapFollow.manualFraming(bb!=null);
         if (bb == null) { Toast.makeText(this, ui.t("Nothing to zoom to yet", "مفيش شغل لسه"), Toast.LENGTH_SHORT).show(); return; }
         if (workItems == 1) { map.getController().setZoom(18.0); map.getController().setCenter(new GeoPoint(bb.getLatNorth(), bb.getLonEast())); }
         else map.zoomToBoundingBox(bb.increaseByScale(1.3f), false);
@@ -3877,9 +3853,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (rc == REQ_LOC) { if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) startLocation(); else Toast.makeText(this, ui.t("Location permission is needed for guidance", "إذن الموقع مطلوب للتوجيه"), Toast.LENGTH_LONG).show(); }
     }
 
-    @Override protected void onResume() { super.onResume(); map.onResume(); MockLocationService.fieldListener=fieldMonitor; refreshFieldSimulation(); startLocation(); }
+    @Override protected void onResume() { super.onResume(); mapForeground=true; map.onResume(); MockLocationService.fieldListener=fieldMonitor; refreshFieldSimulation(); startLocation(); }
     @Override protected void onDestroy() { if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; if(mockUi!=null)mockUi.close(); if(earthwork!=null)earthwork.close(); if(gradeUi!=null)gradeUi.close(); if(kmzViewer!=null)kmzViewer.close(); if(elementLabelMenu!=null)elementLabelMenu.close(); dismissSheet(); stopPlaceSearch(); super.onDestroy(); }
-    @Override protected void onPause() { super.onPause(); if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; map.onPause(); try { lm.removeUpdates(this); } catch (Exception ignored) { } sm.unregisterListener(this); if (kmzViewer != null) kmzViewer.activityPaused(); }
+    @Override protected void onPause() { super.onPause(); mapForeground=false; ((FollowMapView)map).clearTouch(); if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; map.onPause(); try { lm.removeUpdates(this); } catch (Exception ignored) { } sm.unregisterListener(this); if (kmzViewer != null) kmzViewer.activityPaused(); }
 
     private static boolean isMockFix(Location l){ return Build.VERSION.SDK_INT>=31 ? l.isMock() : l.isFromMockProvider(); }
     private boolean fieldBlocked(){return MockLocationService.blocks() || foreignMock || fieldMinFixNs!=0;}
@@ -3935,7 +3911,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         loc = l; if (kmzViewer != null) kmzViewer.gps(previewLocation());
         if (kmzViewer == null || !kmzViewer.isOpen()) maybeAutoCountry(l);
         updateGuide(); updateSelCard(); if (map != null) map.invalidate();
-        if (map != null && followWantsRecenter()) map.getController().animateTo(new GeoPoint(l.getLatitude(), l.getLongitude()));   // follow: recenter, keep his zoom
+        if (mapFollow != null && following()) mapFollow.onFix(previewLocation());
     }
     @Override public void onProviderEnabled(String p) { startLocation(); }
     @Override public void onProviderDisabled(String p) { if (LocationManager.GPS_PROVIDER.equals(p) && kmzViewer != null) kmzViewer.gps(null); }

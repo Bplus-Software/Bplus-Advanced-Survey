@@ -24,7 +24,7 @@ final class KmzViewerUi {
     private PreviewFollow follow;
     boolean isOpen() { return mapDialog != null && mapDialog.isShowing(); }
     void gps(Location fix) { if (isOpen() && follow != null) follow.fixChanged(fix); }
-    void activityPaused() { if (follow != null) { follow.pause(); follow.fixChanged(null); } }
+    void activityPaused() { if (follow != null) { follow.map.clearTouch(); follow.fixChanged(null); } }
 
     private Ui ui(){return activity.ui;}
     KmzViewerUi(MainActivity a){activity=a;library=new KmzViewLibrary(a.getNoBackupFilesDir());}
@@ -100,19 +100,18 @@ final class KmzViewerUi {
         FrameLayout locate = tile("loc", "kmz-locate-follow");
         PreviewFollow session = new PreviewFollow(map, locate);
         follow = session;
-        locate.setOnClickListener(v -> session.locate());
-        locate.setOnLongClickListener(v -> { session.toggle(); return true; });
-        map.onManualCamera(session::pause);
+        locate.setOnClickListener(v -> session.press(false));
+        locate.setOnLongClickListener(v -> { session.press(true); return true; });
         controls.addView(locate,u.lp(u.dp(48),u.dp(48),0,0,0,5));
         FrameLayout fit = tile("fit", "kmz-fit-file");
-        fit.setOnClickListener(v -> { session.stop(); map.reset(); });
+        fit.setOnClickListener(v -> { session.camera.manualFraming(map.hasGeometryToFit()); map.reset(); });
         map.fitIcon(new FitCameraIcon(map, fit, (Icon)fit.getChildAt(0), u, "Fit file", "عرض الملف كاملًا"));
         controls.addView(fit,u.lp(u.dp(48),u.dp(48),0,0,0,5));
         for(String symbol:new String[]{"+","−"}) {
             TextView c=u.label(symbol,19,u.primary,true);c.setGravity(Gravity.CENTER);c.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);c.setBackground(u.round(u.card,8));
             c.setTag(symbol.equals("+")?"kmz-zoom-in":"kmz-zoom-out");
             c.setContentDescription(symbol.equals("+")?u.t("Zoom in","تكبير"):u.t("Zoom out","تصغير"));
-            c.setOnClickListener(v->{session.pause();map.changeZoom(symbol.equals("+")?1.5f:1/1.5f);});
+            c.setOnClickListener(v->{session.camera.userMovedMap();map.changeZoom(symbol.equals("+")?1.5f:1/1.5f);});
             controls.addView(c,u.lp(u.dp(48),u.dp(48),0,0,0,5));
         }
         FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-2,-2,Gravity.LEFT|Gravity.BOTTOM);cp.leftMargin=u.dp(8);cp.bottomMargin=u.dp(8);surface.addView(controls,cp);
@@ -159,38 +158,25 @@ final class KmzViewerUi {
     /** Only the foreground preview camera listens to follow; no project or library state is written. */
     private final class PreviewFollow {
         final KmzPreviewMap map;
-        final FrameLayout button;
-        private boolean requested, paused, showMarker, pendingLocate, disposed;
+        final MapFollow camera;
+        private boolean showMarker, disposed;
         private final Runnable expire = () -> fixChanged(null);
-        PreviewFollow(KmzPreviewMap map, FrameLayout button) { this.map=map; this.button=button; paint(); }
-        private boolean active() { return requested && !paused; }
-        private void paint() {
-            Ui u=ui(); ((Icon)button.getChildAt(0)).setColor(active()?MainActivity.FOLLOW_RED:u.primary);
-            button.setSelected(active());
-            button.setContentDescription(u.t("My location. Hold to toggle auto-follow", "موقعي. اضغط مطولًا لتبديل التتبع التلقائي"));
-            if (android.os.Build.VERSION.SDK_INT >= 30) button.setStateDescription(active() ? u.t("Auto-follow on", "التتبع التلقائي مفعّل")
-                    : paused ? u.t("Auto-follow paused", "التتبع التلقائي متوقف مؤقتًا") : u.t("Auto-follow off", "التتبع التلقائي متوقف"));
+        PreviewFollow(KmzPreviewMap map, FrameLayout button) {
+            this.map=map;
+            camera=new MapFollow(map,button,ui(),() -> !disposed && activity.mainMapForeground(),
+                    activity::previewLocation,activity::waitForMapFix);
         }
-        void locate() {
-            if (requested) paused=false;
-            showMarker=true; pendingLocate=true; paint();
-            Location fix=activity.previewLocation();
-            if (fix==null) {
-                message("Waiting for GPS", "بانتظار إشارة الموقع"); activity.preparePreviewLocation();
-            } else fixChanged(fix);
+        void press(boolean longPress) {
+            showMarker=true;
+            if (longPress) camera.hold(); else camera.tap();
+            updateMarker(activity.previewLocation());
         }
-        void toggle() {
-            if (requested) { stop(); message("Auto-follow off", "أُوقف التتبع التلقائي"); return; }
-            requested=true; paused=false; showMarker=true; pendingLocate=false; paint();
-            Location fix=activity.previewLocation();
-            if (fix==null) {
-                message("Auto-follow on. Waiting for GPS", "فُعّل التتبع التلقائي. بانتظار إشارة الموقع"); activity.preparePreviewLocation();
-            } else { fixChanged(fix); message("Auto-follow on", "فُعّل التتبع التلقائي"); }
-        }
-        void pause() { pendingLocate=false; if (active()) { paused=true; paint(); } }
-        void stop() { requested=false; paused=false; pendingLocate=false; paint(); }
-        void dispose() { disposed=true; map.removeCallbacks(expire); }
+        void dispose() { disposed=true; map.clearTouch(); map.removeCallbacks(expire); }
         void fixChanged(Location fix) {
+            updateMarker(fix);
+            if (!disposed) camera.onFix(fix);
+        }
+        private void updateMarker(Location fix) {
             if (disposed || !showMarker) return;
             map.removeCallbacks(expire);
             if (fix==null) { map.gps(null); return; }
@@ -198,9 +184,6 @@ final class KmzViewerUi {
             map.postDelayed(expire,Math.max(1,(60_000_000_000L-age)/1_000_000L));
             GeoPoint p=new GeoPoint(Math.max(-85.05112878,Math.min(85.05112878,fix.getLatitude())),fix.getLongitude());
             map.gps(p);
-            if (map.isTouchInProgress()) return;
-            if (pendingLocate) { pendingLocate=false; map.getController().setZoom(19.0); map.getController().setCenter(p); }
-            else if (active()) map.getController().setCenter(p);
         }
     }
     private static void cardClosed(FrameLayout surface){

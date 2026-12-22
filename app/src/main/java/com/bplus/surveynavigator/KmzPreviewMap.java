@@ -10,7 +10,7 @@ import org.osmdroid.views.overlay.*;
 import java.util.*;
 
 /** The normal Survey basemap in an isolated viewport, with file geometry only. */
-final class KmzPreviewMap extends MapView {
+final class KmzPreviewMap extends FollowMapView {
     interface Selection { void changed(KmzFeature feature,int tapY); }
     private final Ui ui;
     private final FileGeometry geometry;
@@ -19,9 +19,6 @@ final class KmzPreviewMap extends MapView {
     private boolean detached;
     private FitCameraIcon fitIcon;
     private GeoPoint gps;
-    private Runnable onPanOrPinch = () -> {};
-    private float firstX, firstY;
-    private boolean touchInProgress;
     private List<Rect> labelObstacles=Collections.emptyList();
     private ElementLabelChoices labelChoices;
     private final int elevationPlaces;
@@ -76,23 +73,8 @@ final class KmzPreviewMap extends MapView {
         invalidate();
     }
     void fitIcon(FitCameraIcon icon) { fitIcon = icon; }
-    void onManualCamera(Runnable action) { onPanOrPinch = action; }
     void gps(GeoPoint p) { gps = p; invalidate(); }
-    boolean isTouchInProgress() { return touchInProgress; }
-    @Override public boolean dispatchTouchEvent(MotionEvent event) {
-        switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                firstX = event.getX(); firstY = event.getY(); touchInProgress = true;
-                getController().stopAnimation(false); break;
-            case MotionEvent.ACTION_POINTER_DOWN: onPanOrPinch.run(); break;
-            case MotionEvent.ACTION_MOVE:
-                if (Math.hypot(event.getX()-firstX, event.getY()-firstY) > ViewConfiguration.get(getContext()).getScaledTouchSlop()) onPanOrPinch.run();
-                break;
-            case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL: touchInProgress = false; break;
-            default: break;
-        }
-        return super.dispatchTouchEvent(event);
-    }
+    boolean hasGeometryToFit() { return !fit.isEmpty() && getWidth()>0 && getHeight()>0; }
     @Override public void onDetach(){if(!detached){detached=true;super.onDetach();}}
     private GeoPoint vertex(double x,double y){
         GeoPoint p=new GeoPoint(Math.max(-85.05112878,Math.min(85.05112878,y)),x);fit.add(p);return p;
