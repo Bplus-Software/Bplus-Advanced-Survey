@@ -35,9 +35,11 @@ public class R20ShotTest {
         shot(a.attrPopup.getContentView(), dir, p + "attr");
         a.styleDialog();
         shot(ShadowDialog.getLatestDialog().getWindow().getDecorView(), dir, p + "styles");
-        a.toggleFollow();
+        a.locFab.performClick();
         shot(a.locFab, dir, p + "follow-on");
-        a.toggleFollow();
+        a.locFab.performLongClick();
+        shot(a.locFab, dir, p + "follow-locked");
+        a.locFab.performClick();
         shot(a.locFab, dir, p + "follow-off");
         java.lang.reflect.Method bs = MainActivity.class.getDeclaredMethod("buildSettings"); bs.setAccessible(true);
         shot((View) bs.invoke(a), dir, p + "settings");

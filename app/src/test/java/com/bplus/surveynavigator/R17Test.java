@@ -42,30 +42,20 @@ public class R17Test {
         s.points.clear(); s.lines.clear(); s.texts.clear();
         assertNull(a.workBounds());
     }
-    @Test public void followTogglePauseResumeAndGuards() {
-        MainActivity a = app("en");
+    @Test public void followModesAndDrawingGuard() {
+        MainActivity a=app("en");
         assertFalse(a.following()); assertFalse(a.followWantsRecenter());
-        assertTrue(a.locFab.performLongClick());   // long-press toggles follow on
+        assertTrue(a.locFab.performLongClick());
         assertTrue(a.following()); assertTrue(a.followWantsRecenter());
-        a.pauseFollow();                            // dragging the map pauses it
-        assertFalse(a.following()); assertFalse(a.followWantsRecenter());
-        a.pauseFollow();                            // pausing twice is a no-op
-        assertFalse(a.following());
-        android.widget.LinearLayout fabs = (android.widget.LinearLayout) a.locFab.getParent();
-        android.view.View plus = fabs.getChildAt(2);
-        plus.performLongClick();                    // long-press on other rail buttons still starts the rail drag, not follow
-        assertFalse(a.following());
-        assertTrue(a.locFab.performLongClick());    // long-press again while paused -> follow off then on? No: toggles off
-        assertFalse(a.following());
-        assertTrue(a.locFab.performLongClick());    // on again
-        assertTrue(a.following());
-        a.cad.setMode(CadUi.LINE);                  // mid-drawing: no recentering even though follow is on
+        assertTrue(a.locFab.performLongClick()); // a second hold leaves the lock on
+        assertEquals("Follow locked",a.locFab.getStateDescription().toString());
+        a.cad.setMode(CadUi.LINE);
         assertFalse(a.followWantsRecenter()); assertTrue(a.following());
         a.cad.setMode(CadUi.SELECT);
         assertTrue(a.followWantsRecenter());
-        a.pauseFollow();
-        a.locateMeForTest();                        // a tap on the button resumes a paused follow
-        assertTrue(a.following());
+        assertTrue(a.locFab.performClick()); assertFalse(a.following());
+        assertTrue(a.locFab.performClick()); assertTrue(a.following());
+        assertEquals("Following",a.locFab.getStateDescription().toString());
     }
     @Test public void mapMaxZoomIsDeepOnEveryStyle() throws Exception {
         MainActivity a = app("en");

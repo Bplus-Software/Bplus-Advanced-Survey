@@ -24,6 +24,7 @@ public final class Icon extends View {
         P.put("trav", "M4 18 L9 8 L14 15 L20 4 "+c(4,18,1.6)+c(9,8,1.6)+c(14,15,1.6)+c(20,4,1.6));
         P.put("layers", "M12 3 L2 8 L12 13 L22 8 Z M2 13 L12 18 L22 13");
         P.put("loc", c(12, 12, 3) + c(12, 12, 8) + "M12 1V4 M12 20V23 M1 12H4 M20 12H23");
+        P.put("loc-locked", "M12 1V4 M1 12H4 M12 20V23 M11.5 20A8 8 0 1 1 19.2 8.5 M11 14.8A3 3 0 1 1 14.5 10.3 M15 17h7a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Z M16 17v-1.8a2.5 2.5 0 0 1 5 0V17");
         P.put("plus", "M12 5V19 M5 12H19");
         P.put("imp", "M14 3H6 a2 2 0 0 0 -2 2 V19 a2 2 0 0 0 2 2 H18 a2 2 0 0 0 2 -2 V9 Z M14 3 V9 H20 M12 12 V18 M9 15 L12 18 L15 15");
         P.put("save", "M12 16V4 M7 9 L12 4 L17 9 M4 16V20H20V16");

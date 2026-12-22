@@ -35,7 +35,7 @@ public class Gesture23Test {
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
     }
     private static MotionEvent ev(int action, long t, float x, float y) { return MotionEvent.obtain(t, t, action, x, y, 0); }
-    private static MotionEvent pinchEv(int action, long t, float x0, float y0, float x1, float y1) {
+    static MotionEvent pinchEv(int action, long t, float x0, float y0, float x1, float y1) {
         MotionEvent.PointerProperties[] pp = new MotionEvent.PointerProperties[2];
         MotionEvent.PointerCoords[] pc = new MotionEvent.PointerCoords[2];
         for (int i = 0; i < 2; i++) { pp[i] = new MotionEvent.PointerProperties(); pp[i].id = i; pp[i].toolType = MotionEvent.TOOL_TYPE_FINGER; pc[i] = new MotionEvent.PointerCoords(); pc[i].x = i == 0 ? x0 : x1; pc[i].y = i == 0 ? y0 : y1; }
@@ -121,14 +121,16 @@ public class Gesture23Test {
     @Test public void noSnapBackWithGpsFollow() {
         setup("street");
         double[] ll = Crs.fromKey(s.crsKey()).toLatLon(553030, 2734035);
-        a.toggleFollow();   // follow on
-        Location l = new Location("gps"); l.setLatitude(ll[0] + 0.002); l.setLongitude(ll[1] + 0.002); l.setAccuracy(5);
-        a.onLocationChanged(l);   // starts an animated recenter
+        org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION);
+        a.locFab.performClick();
+        Location l = new Location("gps"); l.setLatitude(ll[0] + 0.002); l.setLongitude(ll[1] + 0.002); l.setAccuracy(5); l.setElapsedRealtimeNanos(SystemClock.elapsedRealtimeNanos());
+        a.onLocationChanged(l);
+        assertFalse("GPS fix does not animate the camera",a.map.isAnimating());
         GeoPoint before = new GeoPoint(a.map.getProjection().getCurrentCenter());
         drag(700, 900, 300, 700, 10);   // finger lands: the in-flight recenter must die, the drag must pan
         GeoPoint afterDrag = new GeoPoint(a.map.getProjection().getCurrentCenter());
         assertTrue("drag panned with follow on", Math.abs(afterDrag.getLatitude() - before.getLatitude()) + Math.abs(afterDrag.getLongitude() - before.getLongitude()) > 1e-6);
-        assertFalse("the drag paused follow", a.following());
+        assertFalse("the drag stopped normal follow", a.following());
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();   // let any leftover animation run out
         GeoPoint settled = new GeoPoint(a.map.getProjection().getCurrentCenter());
         assertEquals("no snap back after the gesture", afterDrag.getLatitude(), settled.getLatitude(), 1e-5);

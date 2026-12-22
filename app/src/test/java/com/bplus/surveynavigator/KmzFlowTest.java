@@ -60,7 +60,7 @@ public class KmzFlowTest {
         Dialog dlg=ShadowDialog.getLatestDialog();
         throw new AssertionError("Missing UI: "+text+"; latest="+(dlg==null ? "none" : contents(dlg.getWindow().getDecorView())));
     }
-    private static void shot(View root,String name)throws Exception{
+    static void shot(View root,String name)throws Exception{
         String dir=System.getenv("BPLUS_KMZ_PROOF_DIR");
         int w=1080,h=2280;
         for(int i=0;i<3;i++){
@@ -273,26 +273,46 @@ public class KmzFlowTest {
             assertTrue("left column: locate, fit, zoom in, zoom out",locate.getTop()<fit.getTop() && fit.getTop()<plus.getTop() && plus.getTop()<minus.getTop());
             assertEquals(locate.getWidth(), fit.getWidth()); assertEquals(locate.getHeight(), fit.getHeight());
             tap(fit);shot(root,"en-preview-fit-framed");assertTrue("preview framed",fit.isSelected());
-            tap(locate);assertFalse("one tap does not start follow",locate.isSelected());
-            a.onLocationChanged(fix(1.0008,2.0021));shot(root,"en-preview-locate");assertEquals(19,map.getZoomLevelDouble(),0.01);
+            tap(locate);assertTrue("one tap starts normal follow",locate.isSelected());
+            a.onLocationChanged(fix(1.0008,2.0021));shot(root,"071-en-preview-normal");assertEquals(19,map.getZoomLevelDouble(),0.01);
             assertEquals(1.0008,map.getMapCenter().getLatitude(),.00003);assertFalse(fit.isSelected());
-            assertTrue(locate.performLongClick());assertTrue(locate.isSelected());double followZoom=map.getZoomLevelDouble();
-            a.onLocationChanged(fix(1.0011,2.002));shot(root,"en-preview-follow-on");
-            assertEquals(1.0011,map.getMapCenter().getLatitude(),.00003);assertEquals(followZoom,map.getZoomLevelDouble(),.01);
-            tap(plus);assertFalse("manual zoom pauses",locate.isSelected());
-            var paused=map.getMapCenter();a.onLocationChanged(fix(1.0013,2.0023));assertEquals(paused.getLatitude(),map.getMapCenter().getLatitude(),.00003);
-            tap(locate);assertTrue("tap resumes",locate.isSelected());
-            long now=android.os.SystemClock.uptimeMillis();MotionEvent down=MotionEvent.obtain(now,now,MotionEvent.ACTION_DOWN,450,700,0),move=MotionEvent.obtain(now,now+100,MotionEvent.ACTION_MOVE,560,700,0),up=MotionEvent.obtain(now,now+110,MotionEvent.ACTION_UP,560,700,0);
-            try {map.dispatchTouchEvent(down);map.dispatchTouchEvent(move);map.dispatchTouchEvent(up);} finally {down.recycle();move.recycle();up.recycle();}
-            assertFalse("drag pauses",locate.isSelected());
-            tap(fit);shot(root,"en-preview-refit");assertTrue(fit.isSelected());assertFalse(locate.isSelected());
+            assertTrue(locate.performLongClick()); assertEquals("Follow locked",locate.getStateDescription().toString());
+            a.onLocationChanged(fix(1.0011,2.002));shot(root,"071-en-preview-locked");
+            assertEquals(1.0011,map.getMapCenter().getLatitude(),.00003);
+            tap(plus); assertTrue("zoom preserves lock",locate.isSelected()); double zoom=map.getZoomLevelDouble();
+            for (int i=0;i<6;i++) {
+                float x=450,y=700;
+                mapEvent(map,MotionEvent.ACTION_DOWN,x,y,0);
+                mapEvent(map,MotionEvent.ACTION_MOVE,x+70,y-60,40);
+                double movingLat=map.getMapCenter().getLatitude();
+                double target=1.0015+i*.0004;
+                a.onLocationChanged(fix(target,2.0023));
+                assertEquals("fix cannot steal a drag",movingLat,map.getMapCenter().getLatitude(),.00003);
+                mapEvent(map,i%2==0?MotionEvent.ACTION_UP:MotionEvent.ACTION_CANCEL,x+70,y-60,50);
+                assertTrue(locate.isSelected()); assertEquals(target,map.getMapCenter().getLatitude(),.00003);
+                assertEquals(zoom,map.getZoomLevelDouble(),.01);
+            }
+            tap(fit); assertTrue("Fit does not unlock",locate.isSelected()); assertTrue(fit.isSelected());
+            a.onLocationChanged(fix(1.007,2.007)); assertTrue("Fit remains visible through a new GPS event",fit.isSelected());
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(3100,java.util.concurrent.TimeUnit.MILLISECONDS);
+            a.onLocationChanged(fix(1.007,2.007)); assertEquals(1.007,map.getMapCenter().getLatitude(),.00003);
+            root.getViewTreeObserver().dispatchOnPreDraw();assertFalse(fit.isSelected());
+            tap(locate);assertFalse("ordinary tap unlocks and stops",locate.isSelected());
+            tap(locate);assertTrue("ordinary tap starts normal follow again",locate.isSelected());
+            mapEvent(map,MotionEvent.ACTION_DOWN,450,700,0);mapEvent(map,MotionEvent.ACTION_MOVE,560,700,40);mapEvent(map,MotionEvent.ACTION_UP,560,700,50);
+            assertFalse("drag stops normal follow",locate.isSelected());
+            tap(fit);shot(root,"071-en-preview-off");assertTrue(fit.isSelected());assertFalse(locate.isSelected());
             tap(find(root,"Close view"));assertFalse(viewer.isOpen());
             assertEquals(originalCenter.getLatitude(),a.map.getMapCenter().getLatitude(),.00003);
             assertEquals(originalZoom,a.map.getZoomLevelDouble(),0.01);assertFalse(a.following());assertEquals(csv,a.store.csv());
             assertEquals(1,new KmzViewLibrary(a.getNoBackupFilesDir()).list().size());
         }
     }
-    private static android.location.Location fix(double lat,double lon) {
+    static void mapEvent(org.osmdroid.views.MapView map,int action,float x,float y,long delta) {
+        long now=SystemClock.uptimeMillis(); MotionEvent e=MotionEvent.obtain(now,now+delta,action,x,y,0);
+        try {map.dispatchTouchEvent(e);} finally {e.recycle();}
+    }
+    static android.location.Location fix(double lat,double lon) {
         var loc=new android.location.Location(android.location.LocationManager.GPS_PROVIDER);loc.setLatitude(lat);loc.setLongitude(lon);loc.setAccuracy(4);
         loc.setTime(System.currentTimeMillis());loc.setElapsedRealtimeNanos(android.os.SystemClock.elapsedRealtimeNanos());return loc;
     }

@@ -25,16 +25,15 @@ public class R20Test {
         for (String theme : new String[]{"light", "dark"}) {
             MainActivity a = app("en", theme);
             assertFalse(a.following());
-            a.updateFollowButton();
             Icon off = (Icon) a.locFab.getChildAt(0);
             assertEquals(a.ui.primary, off.color());
-            a.toggleFollow();
+            a.locFab.performLongClick();
             assertTrue(a.following());
             Icon on = (Icon) a.locFab.getChildAt(0);
             assertEquals(MainActivity.FOLLOW_RED, on.color());
             assertEquals(1f, a.locFab.getScaleX(), 0.001f);   // no pulse animation
             assertEquals(1f, a.locFab.getScaleY(), 0.001f);
-            a.toggleFollow();
+            a.locFab.performClick();
             assertEquals(a.ui.primary, ((Icon) a.locFab.getChildAt(0)).color());
         }
     }
@@ -43,7 +42,7 @@ public class R20Test {
         MainActivity a = app("en", "light");
         Store.SPoint p = new Store.SPoint(); p.crs = "UTM:38"; p.name = "P1"; p.e = 553005; p.n = 2734010; a.store.points.add(p);
         a.refreshAll();
-        a.toggleFollow();
+        a.locFab.performClick();
         assertTrue(a.following());
         a.fitToWork();
         assertFalse(a.following());   // follow off, so the map stops dragging back (approved Dec 9)
