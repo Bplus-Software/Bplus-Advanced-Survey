@@ -54,10 +54,13 @@ public class ElementLabelsFlowTest {
             shot(root,null,"072-project-midpoint-leader");assertEquals(17,a.map.getZoomLevelDouble(),.01);
             assertEquals(List.of("Service road"),a.displayedElementLabels());
             Point tip=a.displayedLineLeaderTips().get(0);assertEquals(x,tip.x,2);assertEquals(y,tip.y,2);
-            // Never cover a point exactly on the midpoint and do not slide the arrow to a different point.
+            // Keep the name without covering a point exactly on the midpoint.
             Store.SPoint blocker=new Store.SPoint();blocker.crs="GEO";blocker.name="390";
             blocker.e=46.7;blocker.n=24.7;a.store.points.add(blocker);a.refreshAll();shot(root,null,null);
-            assertTrue(a.displayedLineLeaderTips().isEmpty());assertTrue(a.displayedElementLabels().isEmpty());
+            assertEquals(List.of("Service road"),a.displayedElementLabels());
+            Point clipped=a.displayedLineLeaderTips().get(0);
+            assertTrue(Math.hypot(clipped.x-x,clipped.y-y)>15);
+            assertTrue(Math.hypot(clipped.x-x,clipped.y-y)<45);
             a.store.points.remove(blocker);a.refreshAll();assertEquals(before,a.store.csv());assertEquals(1,a.store.lines.size());
             StringBuilder doc=new StringBuilder("<kml><Document><Placemark><name>Service road</name><LineString><coordinates>");
             for(double[] v:line.pts)doc.append(v[0]).append(',').append(v[1]).append(' ');
@@ -93,9 +96,94 @@ public class ElementLabelsFlowTest {
         labels.drawFeature(c,"Access line",450,425,geom,null,color);
         assertEquals(labels.names()+" "+labels.boxes(),List.of(new Point(450,425)),labels.leaderTips());assertTrue(labels.boxes().get(0).right<450);
         assertEquals(0,b.getPixel(505,425));
+        b.eraseColor(Color.TRANSPARENT);
+        labels.start(900,850,List.of(new Rect(385,300,515,403),new Rect(385,467,515,560)));
+        labels.marker(450,425,17);
+        labels.drawFeature(c,"Access line",450,425,geom,null,color);
+        assertEquals(List.of("Access line"),labels.names());
+        Point clipped=labels.leaderTips().get(0);
+        assertTrue(Math.hypot(clipped.x-450,clipped.y-425)<45);
+        for(int py=408;py<=442;py++)for(int px=433;px<=467;px++)assertEquals(0,b.getPixel(px,py));
         labels.start(900,850,List.of(new Rect(440,415,460,435),new Rect(385,300,515,403),new Rect(385,467,515,560)));
         labels.drawFeature(c,"Access line",450,425,geom,null,color);assertTrue(labels.names().isEmpty());
         b.recycle();
+    }
+    @Test public void denseShortLeadersAtSameZoomOnProjectAndViewOnly() throws Exception{
+        setup("ar");
+        try(var ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();View root=a.getWindow().getDecorView();settle(root);
+            a.store.prefs.edit().putBoolean("ptColorAuto",false).putInt("ptColor",0xffdd792e).apply();
+            double zoom=17.; GeoPoint center=new GeoPoint(24.7,46.7);
+            a.map.getController().setZoom(zoom);a.map.getController().setCenter(center);shot(root,null,null);
+            var pr=a.map.getProjection();Point o=pr.toPixels(center,null);
+            int x1=o.x-180,y1=o.y-95,x2=o.x+190,y2=o.y+190;
+            GeoPoint m1=new GeoPoint(pr.fromPixels(x1,y1)),m2=new GeoPoint(pr.fromPixels(x2,y2));
+            String[] names={"شارع النخيل","الممر"};
+            int[][][] vertices={{{x1,y1-415},{x1,y1},{x1,y1+415}},{{x2,y2-397},{x2,y2},{x2,y2+397}},
+                {{o.x-385,o.y-420},{o.x-285,o.y-285},{o.x-198,o.y-200},{o.x+25,o.y+30},{o.x+192,o.y+72},{o.x+355,o.y+114}},
+                {{o.x-390,o.y-147},{o.x-262,o.y+7},{o.x-135,o.y+170},{o.x-58,o.y+302},{o.x+154,o.y+468},{o.x+374,o.y+556}},
+                {{o.x-384,o.y+268},{o.x-169,o.y+332},{o.x+36,o.y+417},{o.x+174,o.y+492},{o.x+350,o.y+654}},
+                {{o.x-359,o.y-490},{o.x-75,o.y-461},{o.x+77,o.y-376},{o.x+187,o.y-323},{o.x+350,o.y-267}}};
+            StringBuilder doc=new StringBuilder("<kml><Document>");
+            for(int i0=0;i0<vertices.length;i0++){
+                Store.SLine line=new Store.SLine();line.crs="GEO";line.layer="qa";line.colorRgb=0x91d275;
+                if(i0<2)line.sourceName=names[i0];
+                doc.append("<Placemark><name>").append(line.sourceName).append("</name><LineString><coordinates>");
+                for(int[] xy:vertices[i0]){
+                    var geo=pr.fromPixels(xy[0],xy[1]);line.pts.add(new double[]{geo.getLongitude(),geo.getLatitude()});
+                    doc.append(geo.getLongitude()).append(',').append(geo.getLatitude()).append(' ');
+                }
+                doc.append("</coordinates></LineString></Placemark>");a.store.lines.add(line);
+            }
+            List<Point> markers=new ArrayList<>(List.of(new Point(x1,y1),new Point(x1,y1-55),new Point(x1,y1+56),
+                new Point(x2,y2-55),new Point(x2,y2+56)));
+            Random deterministic=new Random(198);
+            for(int[][] path:vertices)for(int j=1;j<path.length;j++){
+                int[] p=path[j-1],q=path[j];int steps=Math.max(1,(int)(Math.hypot(q[0]-p[0],q[1]-p[1])/18));
+                for(int k=0;k<steps;k++){
+                    int x=p[0]+(q[0]-p[0])*k/steps+deterministic.nextInt(23)-11;
+                    int y=p[1]+(q[1]-p[1])*k/steps+deterministic.nextInt(17)-8;
+                    // Two narrow pockets, not a blank map: leave blockers immediately above and below both midpoints.
+                    if((Math.abs(x-x1)<208&&Math.abs(y-y1)<39)||(Math.abs(x-x2)<142&&Math.abs(y-y2)<39))continue;
+                    markers.add(new Point(x,y));
+                }
+            }
+            assertTrue("dense fixture: "+markers.size(),markers.size()>=198);
+            for(int i0=0;i0<markers.size();i0++){
+                Point xy=markers.get(i0);var geo=pr.fromPixels(xy.x,xy.y);Store.SPoint p=new Store.SPoint();
+                p.name="QA"+i0;p.crs="GEO";p.n=geo.getLatitude();p.e=geo.getLongitude();a.store.points.add(p);
+                doc.append("<Placemark><name>").append(p.name).append("</name><Point><coordinates>")
+                    .append(p.e).append(',').append(p.n).append("</coordinates></Point></Placemark>");
+            }
+            doc.append("</Document></kml>");
+            for(String mode:new String[]{ElementLabelMode.PROJECT,ElementLabelMode.PREVIEW}){
+                ElementLabelChoices.save(a.store.prefs,mode,ElementLabelChoices.Group.LINES,ElementLabelMode.NAME);
+                ElementLabelChoices.save(a.store.prefs,mode,ElementLabelChoices.Group.POINTS,ElementLabelChoices.Point.HIDE);
+            }
+            String data=a.store.csv();a.refreshAll();idle();a.map.getController().setZoom(zoom);a.map.getController().setCenter(center);
+            shot(root,null,"073-project-dense-short-leaders");assertEquals(zoom,a.map.getZoomLevelDouble(),.01);
+            assertEquals(List.of(names),a.displayedElementLabels());
+            assertDenseTips(a.map.getProjection().toPixels(m1,null),a.map.getProjection().toPixels(m2,null),a.displayedLineLeaderTips());
+            KmzViewLibrary lib=new KmzViewLibrary(a.getNoBackupFilesDir());
+            String key=lib.save("اختبار داخلي.kml",KmzGeometry.read(doc.toString())).info.key;
+            File file=new File(a.getNoBackupFilesDir(),"kmz-views-v1/"+key+".view");byte[] saved=Files.readAllBytes(file.toPath());
+            KmzViewerUi viewer=new KmzViewerUi(a);Method open=KmzViewerUi.class.getDeclaredMethod("open",KmzViewLibrary.Scene.class);
+            open.setAccessible(true);open.invoke(viewer,lib.read(key));
+            View preview=ShadowDialog.getLatestDialog().getWindow().getDecorView();settle(preview);
+            KmzPreviewMap kmz=preview.findViewWithTag("kmz-survey-map");kmz.getController().setZoom(zoom);kmz.getController().setCenter(center);
+            shot(preview,null,"073-view-only-dense-short-leaders");assertEquals(zoom,kmz.getZoomLevelDouble(),.01);
+            assertEquals(List.of(names),kmz.displayedLabels());
+            assertDenseTips(kmz.getProjection().toPixels(m1,null),kmz.getProjection().toPixels(m2,null),kmz.displayedLineLeaderTips());
+            viewer.close();assertEquals(data,a.store.csv());assertEquals(vertices.length,a.store.lines.size());
+            assertArrayEquals(saved,Files.readAllBytes(file.toPath()));
+        }
+    }
+    private static void assertDenseTips(Point a,Point b,List<Point> tips){
+        assertEquals(tips.toString(),2,tips.size());
+        Point near=tips.get(0),exact=tips.get(1);
+        double gap=Math.hypot(near.x-a.x,near.y-a.y);
+        assertTrue("blocked midpoint="+a+", tip="+near,gap>18&&gap<46);
+        assertEquals(b.x,exact.x,2);assertEquals(b.y,exact.y,2);
     }
     @Test public void projectMenuAboveFilesAndDisplayOnlyModes()throws Exception{
         setup("ar");

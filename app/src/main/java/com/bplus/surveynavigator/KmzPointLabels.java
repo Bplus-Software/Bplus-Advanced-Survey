@@ -21,13 +21,22 @@ final class KmzPointLabels {
     private final Rect rect=new Rect();
     private boolean[] occupied=new boolean[0], leaderOccupied=new boolean[0];
     private final ArrayList<Rect> obstacles=new ArrayList<>();
+    private final BitSet pointObstacles=new BitSet();
     private int obstacleCount;
     private int cols,rows,width,height;
-    private final int cell,maxText,clearance,leaderStep,leaderLeg,headSize;
-    private static final int[][] DIRECTIONS={{1,0},{-1,0},{1,-1},{-1,-1},{1,1},{-1,1},{0,-1},{0,1}};
+    private final int cell,maxText,clearance,leaderStep,leaderLimit,tipLimit,headSize;
+    private static final double[][] DIRECTIONS=new double[24][2];
+    static {
+        for(int i=0;i<DIRECTIONS.length;i++){
+            double a=i*Math.PI*2/DIRECTIONS.length;
+            DIRECTIONS[i][0]=Math.cos(a);DIRECTIONS[i][1]=Math.sin(a);
+        }
+    }
+    private static final int[] CHIP_OFFSETS={0,-1,1,-2,2};
     KmzPointLabels(Ui ui){
         padding=ui.dp(5);gap=ui.dp(9);marker=ui.dp(7);cell=Math.max(2,ui.dp(5));maxText=ui.dp(156);
-        clearance=ui.dp(2);leaderStep=ui.dp(20);leaderLeg=ui.dp(9);headSize=ui.dp(6);
+        clearance=Math.max(1,ui.dp(1.5f));leaderStep=Math.max(1,ui.dp(2));
+        leaderLimit=ui.dp(44);tipLimit=ui.dp(15);headSize=Math.max(2,ui.dp(4));
         leader.setStyle(Paint.Style.STROKE);leader.setStrokeJoin(Paint.Join.ROUND);leader.setStrokeCap(Paint.Cap.ROUND);
         text.setTextSize(12*ui.ctx.getResources().getDisplayMetrics().scaledDensity);text.setColor(0xfff3f8ff);
         text.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));background.setColor(0xe818242e);
@@ -44,13 +53,15 @@ final class KmzPointLabels {
         marker(x,y,marker);
     }
     void marker(int x,int y,int radius){
-        rect.set(x-radius,y-radius,x+radius+1,y+radius+1);mark(rect);
+        rect.set(x-radius,y-radius,x+radius+1,y+radius+1);mark(rect,true);
     }
     void reserve(Rect r){mark(r);}
-    private void mark(Rect r){
+    private void mark(Rect r){mark(r,false);}
+    private void mark(Rect r,boolean point){
         if(r.left>=width||r.right<=0||r.top>=height||r.bottom<=0)return;
         if(obstacleCount==obstacles.size())obstacles.add(new Rect());
-        obstacles.get(obstacleCount++).set(r);cells(r,true,occupied);
+        obstacles.get(obstacleCount).set(r);pointObstacles.set(obstacleCount,point);obstacleCount++;
+        cells(r,true,occupied);
     }
     private boolean cells(Rect r,boolean add){return cells(r,add,occupied)||(!add&&cells(r,false,leaderOccupied));}
     private boolean cells(Rect r,boolean add,boolean[] grid){
@@ -120,31 +131,68 @@ final class KmzPointLabels {
         c.save();c.translate(left+(w-a.getWidth())/2f,top+padding);a.draw(c);c.restore();
         if(b!=null){c.save();c.translate(left+(w-b.getWidth())/2f,top+padding+a.getHeight()+padding/2);b.draw(c);c.restore();}
     }
-    /** Display-only fallback, bounded screen-space search. The tip never leaves the feature midpoint. */
+    /** Search near the fixed midpoint, closest first; don't send a leader across the map. */
     private boolean placeLeader(Canvas c,int x,int y,int w,int h,int color){
-        for(int ring=1;ring<=6;ring++)for(int[] dir:DIRECTIONS){
-            int dx=dir[0],dy=dir[1],distance=ring*leaderStep;
-            int joinX=x+dx*distance,joinY=y+dy*distance;
-            int left=dx>0?joinX:dx<0?joinX-w:joinX-w/2;
-            int top=dx!=0?joinY-h/2:dy<0?joinY-h:joinY;
-            if(!fits(left,top,w,h))continue;
-            int bendX=joinX-(dx!=0?dx*leaderLeg:0),bendY=joinY-(dx==0?dy*leaderLeg:0);
-            double norm=Math.hypot(bendX-x,bendY-y);
-            if(norm<headSize)continue;
-            double ux=(bendX-x)/norm,uy=(bendY-y)/norm;
-            int hx=(int)Math.round(x+headSize*(ux-uy*.54)),hy=(int)Math.round(y+headSize*(uy+ux*.54));
-            int kx=(int)Math.round(x+headSize*(ux+uy*.54)),ky=(int)Math.round(y+headSize*(uy-ux*.54));
-            if(!trace(x,y,bendX,bendY,false)||!trace(bendX,bendY,joinX,joinY,false)
-                    ||!trace(x,y,hx,hy,false)||!trace(x,y,kx,ky,false))continue;
-            leaderPath.rewind();leaderPath.moveTo(joinX,joinY);leaderPath.lineTo(bendX,bendY);leaderPath.lineTo(x,y);
-            leaderPath.moveTo(hx,hy);leaderPath.lineTo(x,y);leaderPath.lineTo(kx,ky);
-            leader.setStrokeWidth(clearance*1.6f);leader.setColor(0xff18242e);c.drawPath(leaderPath,leader);
-            leader.setStrokeWidth(Math.max(1,clearance*.7f));leader.setColor(color);c.drawPath(leaderPath,leader);
-            trace(x,y,bendX,bendY,true);trace(bendX,bendY,joinX,joinY,true);
-            trace(x,y,hx,hy,true);trace(x,y,kx,ky,true);
-            leaderTips.add(new Point(x,y));return true;
+        int centerBlock=pointAt(x,y);
+        if((centerBlock&2)!=0)return false; // UI/labels may never stand in for the midpoint
+        for(int distance=headSize+clearance;distance<=leaderLimit;distance+=leaderStep)for(double[] dir:DIRECTIONS){
+            double ux=dir[0],uy=dir[1];
+            int jx=x+(int)Math.round(ux*distance),jy=y+(int)Math.round(uy*distance);
+            if(jx==x&&jy==y)continue;
+            // Use the actual rasterized direction for the arrowhead and clipped endpoint.
+            double len=Math.hypot(jx-x,jy-y);ux=(jx-x)/len;uy=(jy-y)/len;
+            boolean side=Math.abs(ux)>=Math.abs(uy);
+            for(int shift:CHIP_OFFSETS){
+                int l=side?(ux>0?jx:jx-w):jx-w/2+shift*w/5;
+                int t=side?jy-h/2+shift*h/5:uy>0?jy:jy-h;
+                if(!fitsLeaderChip(l,t,w,h))continue;
+                int tx=x,ty=y;
+                if((centerBlock&1)!=0){
+                    // Step out of the marker(s) covering the real center, on this same ray.
+                    // Never skip a control, label or previous leader, or cross a second obstruction.
+                    boolean visible=false;
+                    for(int k=1;k<=tipLimit&&k+headSize<len;k++){
+                        tx=x+(int)Math.round(ux*k);ty=y+(int)Math.round(uy*k);
+                        int blocked=pointAt(tx,ty);
+                        if((blocked&2)!=0)break;
+                        if(blocked==0){visible=true;break;}
+                    }
+                    if(!visible)break;
+                }
+                if(Math.hypot(jx-tx,jy-ty)<headSize)break;
+                int hx=(int)Math.round(tx+headSize*(ux-uy*.53)),hy=(int)Math.round(ty+headSize*(uy+ux*.53));
+                int kx=(int)Math.round(tx+headSize*(ux+uy*.53)),ky=(int)Math.round(ty+headSize*(uy-ux*.53));
+                if(trace(tx,ty,jx,jy,false)&&trace(tx,ty,hx,hy,false)&&trace(tx,ty,kx,ky,false)){
+                    leaderPath.rewind();leaderPath.moveTo(jx,jy);leaderPath.lineTo(tx,ty);
+                    leaderPath.moveTo(hx,hy);leaderPath.lineTo(tx,ty);leaderPath.lineTo(kx,ky);
+                    leader.setStrokeWidth(clearance*1.7f);leader.setColor(0xff18242e);c.drawPath(leaderPath,leader);
+                    leader.setStrokeWidth(Math.max(1,clearance*.75f));leader.setColor(color);c.drawPath(leaderPath,leader);
+                    trace(tx,ty,jx,jy,true);trace(tx,ty,hx,hy,true);trace(tx,ty,kx,ky,true);
+                    leaderTips.add(new Point(tx,ty));return true;
+                }
+                break; // the attachment ray is identical for all shifts
+            }
         }
         return false;
+    }
+    private boolean fitsLeaderChip(int l,int t,int w,int h){
+        rect.set(l-1,t-1,l+w+1,t+h+1);
+        return rect.left>=2&&rect.right<=width-2&&rect.top>=2&&rect.bottom<=height-2&&obstruction(rect)==0;
+    }
+    private int pointAt(int x,int y){
+        strokeBox.set(x-clearance,y-clearance,x+clearance+1,y+clearance+1);
+        if(strokeBox.left<0||strokeBox.top<0||strokeBox.right>width||strokeBox.bottom>height)return 2;
+        return obstruction(strokeBox);
+    }
+    private int obstruction(Rect r){
+        if(cells(r,false,leaderOccupied))return 2;
+        if(!cells(r,false,occupied))return 0;
+        int type=0;
+        for(int i=0;i<obstacleCount;i++)if(Rect.intersects(r,obstacles.get(i))){
+            if(!pointObstacles.get(i))return 2;
+            type=1;
+        }
+        return type;
     }
     private final Rect strokeBox=new Rect();
     private boolean trace(int ax,int ay,int bx,int by,boolean add){
@@ -157,11 +205,8 @@ final class KmzPointLabels {
             lastX=x;lastY=y;
             if(!add&&(strokeBox.left<0||strokeBox.top<0||strokeBox.right>width||strokeBox.bottom>height))return false;
             if(add){cells(strokeBox,true,leaderOccupied);continue;}
-            if(cells(strokeBox,false,leaderOccupied))return false;
-            // The normal labels use a coarse grid. A thin shaft may safely pass through the
-            // unoccupied part of a grid cell, so confirm a broad-phase hit against actual bounds.
-            if(cells(strokeBox,false,occupied))for(int k=0;k<obstacleCount;k++)
-                if(Rect.intersects(strokeBox,obstacles.get(k)))return false;
+            // Check precise ink bounds; a coarse cell may have room for the thin stroke.
+            if(obstruction(strokeBox)!=0)return false;
         }
         return true;
     }
