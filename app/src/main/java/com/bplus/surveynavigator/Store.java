@@ -164,6 +164,20 @@ public final class Store {
         load();
     }
 
+    /** Separate in-memory drawing. Constructing it never loads, writes or changes the active project. */
+    private Store(Store active, String name, Crs crs) {
+        dir = active.dir; legacy = active.legacy; prefs = active.prefs; arabic = active.arabic;
+        cur = new Proj(); cur.name = name; cur.crs = crs.key; cur.modified = System.currentTimeMillis();
+    }
+    Store detachedDrawing(String name, Crs crs) { return new Store(this, name, crs); }
+    String saveDetachedDrawing() throws Exception {
+        if (curId != null || cur.name.trim().isEmpty() || (points.isEmpty() && lines.isEmpty() && texts.isEmpty() && inserts.isEmpty()))
+            throw new IOException("Invalid new drawing project");
+        String id; do { id = "p" + java.util.UUID.randomUUID(); } while (file(id).exists());
+        write(file(id), toJson().toString());
+        return id;
+    }
+
     private String defaultName(int n) { return (arabic ? "مشروع " : "Project ") + n; }
     private File file(String id) { return new File(dir, id + ".json"); }
     private File draft(String id) { return new File(dir, id + ".draft"); }

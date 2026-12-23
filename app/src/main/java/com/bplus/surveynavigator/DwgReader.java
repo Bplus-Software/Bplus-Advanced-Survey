@@ -26,6 +26,30 @@ public final class DwgReader {
         return out;
     }
 
+    /** Survey stores paths as vertices. Insert samples between original vertices without moving or duplicating them. */
+    private static java.util.List<double[]> curvePath(java.util.List<double[]> p, double[] bulge, boolean closed) {
+        int n = p.size(), segs = closed ? n : n - 1;
+        java.util.List<double[]> out = new java.util.ArrayList<>();
+        for (int k = 0; k < segs; k++) {
+            double[] a = p.get(k), b = p.get((k + 1) % n); out.add(a);
+            double d = Math.hypot(b[0] - a[0], b[1] - a[1]), bv = bulge[k], av = Math.abs(bv);
+            if (av < 1e-10 || d <= 1e-10) continue;
+            double sweep = 4 * Math.atan(av), radius = (d / 4) * (av + 1 / av);
+            if (!Double.isFinite(radius) || radius <= 0) continue;
+            // Target at most 5 degrees and 0.005 drawing-unit chord error. Limit expansion of large paths.
+            double angle = Math.min(Math.PI / 36, 4 * Math.asin(Math.sqrt(Math.min(1, 0.005 / (2 * radius)))));
+            int maxSteps = Math.max(2, Math.min(512, 100_000 / segs));
+            int steps = Math.max(2, Math.min(maxSteps, (int)Math.ceil(sweep / angle)));
+            java.util.List<double[]> seg = DrawGeo.bulgeSeg(a[0], a[1], b[0], b[1], bv, steps);
+            for (int q = 1; q < seg.size() - 1; q++) {
+                double[] xy = seg.get(q);
+                if (Double.isFinite(xy[0]) && Double.isFinite(xy[1])) out.add(a.length == 3 ? new double[]{xy[0],xy[1],a[2]} : xy);
+            }
+        }
+        if (!closed) out.add(p.get(n - 1));
+        return out;
+    }
+
     public static Out parse(String text) {
         Out o = new Out();
         java.util.Map<String, int[]> layerColors = new java.util.HashMap<>(); // LAYER name -> {aci, rgb}
@@ -99,6 +123,20 @@ public final class DwgReader {
                         int[] cc = color(c[2], c[3], l.layer, layerColors); l.color = cc[0]; l.colorRgb = cc[1];
                         if (l.pts.size() >= 2) sink.add(l); else o.r.skipped++;
                         break; }
+                    case "WB": { // curve per start vertex; zero elevation follows the flat-polyline rule
+                        Importer.Line l = new Importer.Line(); l.layer = c[1]; l.closed = "1".equals(c[4]);
+                        int n = Integer.parseInt(c[5]); double z = Double.parseDouble(c[6]);
+                        if (n < 2 || n != (c.length - 7) / 3 || (c.length - 7) % 3 != 0 || !Double.isFinite(z)) throw new IllegalArgumentException("Malformed curved polyline");
+                        double[] b = new double[n];
+                        for (int k = 0; k < n; k++) {
+                            double x = Double.parseDouble(c[7 + 3 * k]), y = Double.parseDouble(c[8 + 3 * k]);
+                            b[k] = Double.parseDouble(c[9 + 3 * k]);
+                            if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(b[k])) throw new IllegalArgumentException("Invalid curved vertex");
+                            l.pts.add(z == 0 ? new double[]{x,y} : new double[]{x,y,z});
+                        }
+                        l.pts = curvePath(l.pts, b, l.closed);
+                        int[] cc = color(c[2], c[3], l.layer, layerColors); l.color = cc[0]; l.colorRgb = cc[1];
+                        sink.add(l); break; }
                     case "W3": { // polyline with per-vertex Z; "nan" = vertex without an elevation
                         Importer.Line l = new Importer.Line(); l.layer = c[1]; l.closed = "1".equals(c[4]);
                         int n3 = Integer.parseInt(c[5]);

@@ -2,6 +2,7 @@
    Lines: "P\tlayer\taci\trgb\tx\ty\tz", "L\tlayer\taci\trgb\tx1\ty1\tx2\ty2",
    "W\tlayer\taci\trgb\tclosed\tn\tx\ty ..." (flat lwpolyline),
    "W3\tlayer\taci\trgb\tclosed\tn\tx\ty\tz ..." (polyline with elevations; z is "nan" when a vertex has none).
+   "WB\tlayer\taci\trgb\tclosed\tn\telev\tx\ty\tbulge ..." (curved lightweight polyline).
    aci: entity color index (0 ByBlock, 256 ByLayer, negative = layer off); rgb: 0xRRGGBB true color, 0 when none.
    Layers: "Y\tname\taci\trgb" (so ByLayer colors resolve).
    Blocks (approved Dec 9): "B\tname\tbaseX\tbaseY" opens a definition; member entity records (and nested
@@ -279,6 +280,23 @@ static void emit_ent(Buf *B, Dwg_Object *o, unsigned *skipped, Poly *P, double *
     case DWG_TYPE_LINE: { Dwg_Entity_LINE *l = o->tio.entity->tio.LINE; if (!l) break;
       put(B, "L\t"); layer(B, o); color(B, o); put(B, "\t%.6f\t%.6f\t%.6f\t%.6f\n", l->start.x - bx, l->start.y - by, l->end.x - bx, l->end.y - by); break; }
     case DWG_TYPE_LWPOLYLINE: { Dwg_Entity_LWPOLYLINE *w = o->tio.entity->tio.LWPOLYLINE; if (!w || !w->points) break;
+      /* Curvature belongs to the start vertex, including the last vertex of a closed loop. */
+      unsigned closed = (w->flag & 512) ? 1 : 0;
+      unsigned segments = w->num_points > 1 ? (unsigned)w->num_points - !closed : 0;
+      unsigned last = w->num_bulges < segments ? (unsigned)w->num_bulges : segments;
+      int curved = 0;
+      if (w->bulges) for (unsigned k = 0; k < last; k++) {
+        if (isfinite(w->bulges[k]) && w->bulges[k] != 0) { curved = 1; break; }
+      }
+      if (curved) {
+        put(B, "WB\t"); layer(B, o); color(B, o);
+        put(B, "\t%u\t%u\t%.17g", closed, (unsigned)w->num_points, w->elevation);
+        for (BITCODE_BL k = 0; k < w->num_points; k++) {
+          double b = k < last && isfinite(w->bulges[k]) ? w->bulges[k] : 0;
+          put(B, "\t%.17g\t%.17g\t%.17g", w->points[k].x - bx, w->points[k].y - by, b);
+        }
+        put(B, "\n"); break;
+      }
       if (w->elevation != 0) { // flat LWPOLYLINE keeps 2D record; non-zero elevation becomes per-vertex Z
         put(B, "W3\t"); layer(B, o); color(B, o); put(B, "\t%d\t%u", (w->flag & 512) ? 1 : 0, (unsigned)w->num_points);
         for (BITCODE_BL k = 0; k < w->num_points; k++) put(B, "\t%.6f\t%.6f\t%.6f", w->points[k].x - bx, w->points[k].y - by, w->elevation);
