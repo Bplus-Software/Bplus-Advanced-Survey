@@ -80,6 +80,7 @@ final class KmzPreviewMap extends FollowMapView {
         GeoPoint p=new GeoPoint(Math.max(-85.05112878,Math.min(85.05112878,y)),x);fit.add(p);return p;
     }
     void labelObstacles(List<Rect> obstacles){if(!obstacles.equals(labelObstacles)){labelObstacles=obstacles;invalidate();}}
+    List<Point> displayedLineLeaderTips(){return geometry.labels.leaderTips();}
     List<String> displayedLabels(){return geometry.labels.names();}
     List<Rect> displayedLabelBounds(){return geometry.labels.boxes();}
     void clearSelection(){geometry.selected=null;geometry.hitOrder=Collections.emptyList();invalidate();}
@@ -160,7 +161,9 @@ final class KmzPreviewMap extends FollowMapView {
             projection.toPixels(g.onShape,px);
             if(px.x<0||px.y<0||px.x>=getWidth()||px.y>=getHeight())return;
             String content=labelMode.text(ui,f.source.name,polygon?g.area:Double.NaN,g.length,polygon);
-            labels.drawFeature(canvas,content,px.x,px.y,g,projection);
+            Integer leaderColor=!polygon&&!g.perimeter&&labelMode.names()&&f.source.name!=null&&!f.source.name.trim().isEmpty()
+                    ? (f==selected?0xffffd381:0xff84ccff) : null;
+            labels.drawFeature(canvas,content,px.x,px.y,g,projection,leaderColor);
         }
         private boolean featureNear(Projection projection,List<GeoPoint> pts){
             int minX=Integer.MAX_VALUE,maxX=Integer.MIN_VALUE,minY=Integer.MAX_VALUE,maxY=Integer.MIN_VALUE;
