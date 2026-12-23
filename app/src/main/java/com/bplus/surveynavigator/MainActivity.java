@@ -1400,7 +1400,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         final Point tmp = new Point(), tmp2 = new Point();
         final java.util.HashMap<Integer, Object[]> labelCache = new java.util.HashMap<>();   // i -> {sp, name, z, hasZ, code, parts, one}: label strings build once per point, not once per frame (performance, approved Dec 10)
         int labelCacheSig = -1;
-        MapOverlay() {
+        final Store store;
+        final boolean readOnly;
+        MapOverlay() { this(MainActivity.this.store, false); }
+        MapOverlay(Store model, boolean readOnly) {
+            store = model; this.readOnly = readOnly;
             lp.setStyle(Paint.Style.STROKE); lp.setStrokeWidth(4); lp.setColor(0xFF0B7285);
             gp.setStyle(Paint.Style.STROKE); gp.setStrokeWidth(6); gp.setColor(0xFFD9480F); gp.setPathEffect(new DashPathEffect(new float[]{24, 14}, 0));
             tp.setTextSize(30); tp.setColor(Color.BLACK); tp.setFakeBoldText(true);
@@ -1633,7 +1637,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 drawIns(c, pr, ins, 0, new java.util.HashSet<String>());
             }
             boolean showNames = mv.getZoomLevelDouble() >= 15;
-            if (loc != null) {
+            if (!readOnly && loc != null) {
                 GeoPoint me = new GeoPoint(loc.getLatitude(), loc.getLongitude());
                 pr.toPixels(me, tmp2);
                 float rad = pr.metersToPixels(Math.max(loc.getAccuracy(), 1f));
@@ -1658,20 +1662,34 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 pr.toPixels(pts.get(i), tmp);
                 if (tmp.x < -mgn || tmp.y < -mgn || tmp.x > scrW + mgn || tmp.y > scrH + mgn) continue;   // off-screen: no marker, no label
                 onScreen++;
-                boolean sel = i == selected;
-                boolean cadSel = cad != null && !cad.selPts.isEmpty() && cad.selPts.contains(i);   // box/tap-selected survey point (device feedback Dec 9)
+                boolean sel = !readOnly && i == selected;
+                boolean cadSel = !readOnly && cad != null && !cad.selPts.isEmpty() && cad.selPts.contains(i);   // box/tap-selected survey point (device feedback Dec 9)
                 int pcol = sel ? 0xFFD9480F : (store.points.get(i).reached ? 0xFF2F9E44 : PtMarker.resolve(store.prefs, canvasDark()));   // Auto = white/black by the canvas (Basem Dec 10); selected/reached keep their status colors
                 PtMarker.draw(c, pp, mkSt, mkSh, ptShape, ptSize, tmp.x, tmp.y, pcol, sel);
                 if (cadSel) c.drawCircle(tmp.x, tmp.y, 19, selRing);   // selection halo ring, visible on any base map
                 if (choices.points!=ElementLabelChoices.Point.HIDE && (sel || cadSel)) pointLabel(c, i, tmp.x, tmp.y, placed, sel, choices.points);   // selected points keep their labels (the GPS-selected one always)
             }
             if (choices.points!=ElementLabelChoices.Point.HIDE && showNames && !labelsSuppressed(onScreen, scrW, scrH, tp.getTextSize(), labelHideMult())) for (int i = 0; i < pts.size(); i++) {   // packed too tight to read: hide the names until he zooms in - markers all stay (Basem, Dec 10: لو الزوم بعيد اوى اخفى اسامى النقط)
-                if (i == selected || (cad != null && cad.selPts.contains(i)) || store.hidden.contains(ptLayer(store.points.get(i)))) continue;
+                if ((!readOnly && (i == selected || (cad != null && cad.selPts.contains(i)))) || store.hidden.contains(ptLayer(store.points.get(i)))) continue;
                 pr.toPixels(pts.get(i), tmp);
                 if (tmp.x < -mgn || tmp.y < -mgn || tmp.x > scrW + mgn || tmp.y > scrH + mgn) continue;
                 pointLabel(c, i, tmp.x, tmp.y, placed, false, choices.points);
             }
-            drawElementMeasurements(c,pr,mv,choices,placed,ptSize);
+            if (!readOnly) drawElementMeasurements(c,pr,mv,choices,placed,ptSize);
+            else {
+                Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+                for (Store.SText t : store.texts) {
+                    double[] ll = t.latLon();
+                    pr.toPixels(new GeoPoint(ll[0], ll[1]), tmp);
+                    if (tmp.x < -90 || tmp.y < -90 || tmp.x > scrW + 90 || tmp.y > scrH + 90) continue;
+                    text.setTextSize(ui.dp(13)); text.setColor(ui.text);
+                    if (store.prefs.getBoolean("labelBg", true)) {
+                        float w = text.measureText(t.text); labelPill(c, tmp.x - 3, tmp.y - ui.dp(16), tmp.x + w + 3, tmp.y + 4);
+                        text.setColor(Color.BLACK);
+                    }
+                    c.drawText(t.text, tmp.x, tmp.y, text);
+                }
+            }
         }
         private void drawElementMeasurements(Canvas c,Projection pr,MapView mv,ElementLabelChoices choices,List<RectF> placed,int ptSize){
             if(!choices.hasShapes()||mv.getZoomLevelDouble()<14){elementLabels.clear();return;}
@@ -1801,6 +1819,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             }
         }
         @Override public boolean onSingleTapConfirmed(MotionEvent e, MapView mv) {
+            if (readOnly) return false;
             if (cad != null && cad.drawing() && cad.mode != CadUi.VERTEX && cad.mode != CadUi.POINT) {
                 String cm = store.prefs.getString("connect", "cross");
                 if (cm.equals("cross")) return false;
@@ -2667,12 +2686,12 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 }
                 byte[] bytes = bo.toByteArray();
                 String lower = name.toLowerCase(Locale.ROOT);
-                if (Importer.looksLikeDwg(bytes) || lower.endsWith(".dwg")) { final byte[] bb = bytes; final String nn = name; runOnUiThread(() -> openedFromOutside(bb, nn)); return; }
+                if (Importer.looksLikeDwg(bytes) || lower.endsWith(".dwg")) { final byte[] bb = bytes; final String nn = name; runOnUiThread(() -> openedFromOutside(bb, nn, destinationProject)); return; }
                 if (Importer.looksBinaryDxf(bytes)) throw new IOException(ui.t("Binary DXF is not supported. Save as ASCII DXF.", "DXF الثنائي غير مدعوم. احفظه بصيغة ASCII."));
                 if (lower.endsWith(".pdf")) {
                     final Importer.Result pr = pdfResult(bytes); final String pn = name;
                     final String pkb = (bytes.length / 1024 + 1) + ui.t(" KB", " ك.ب");
-                    runOnUiThread(() -> { if (pr.lines.isEmpty()) toast(ui.t("No vector lines found in this PDF", "لم يُعثر على خطوط متجهة في هذا الملف")); else cadSheet(pr, pn, pkb, false); });
+                    runOnUiThread(() -> { if (pr.lines.isEmpty()) toast(ui.t("No vector lines found in this PDF", "لم يُعثر على خطوط متجهة في هذا الملف")); else cadSheet(pr, pn, pkb); });
                     return;
                 }
                 String text = new String(bytes, "UTF-8");
@@ -2685,7 +2704,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 final Importer.Result rr = r; final String nm = name;
                 if (lower.endsWith(".dxf")) rr.originalUri = originalUri;
                 final String kbb = (bytes.length / 1024 + 1) + ui.t(" KB", " ك.ب"); final boolean isDxf = lower.endsWith(".dxf");
-                runOnUiThread(() -> { if (isDxf) cadSheet(rr, nm, kbb, false); else chooseLayers(rr, nm); });
+                runOnUiThread(() -> { if (isDxf) cadSheet(rr, nm, kbb); else chooseLayers(rr, nm); });
             } catch (Exception ex) {
                 runOnUiThread(() -> ui.dlg(this).setView(ui.msg(ex.getMessage())).setPositiveButton(ui.t("OK", "حسنًا"), null).show());
             }
@@ -2715,7 +2734,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     while ((k = is.read(b)) > 0) { tot += k; if (tot > 40_000_000) throw new IOException(ui.t("File is too large", "الملف كبير جدًا")); bo.write(b, 0, k); }
                 }
                 final byte[] bytes = bo.toByteArray(); final String nm = name;
-                runOnUiThread(() -> openedFromOutside(bytes, nm));
+                runOnUiThread(() -> openedFromOutside(bytes, nm, destinationProject));
             } catch (Exception ex) {
                 runOnUiThread(() -> ui.dlg(this).setView(ui.msg(ui.t("Could not open the file: ", "تعذر فتح الملف: ") + ex.getMessage())).setPositiveButton(ui.t("OK", "حسنًا"), null).show());
             }
@@ -2879,8 +2898,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         ui.dlg(this).setTitle(ui.t("Units in the file", "وحدة الملف")).setSingleChoiceItems(it, feet[0] ? 1 : 0, (d, w) -> { feet[0] = w == 1; d.dismiss(); after.run(); }).show();
     }
 
-    /** What to do with a DXF/DWG: import the points only, or open the whole drawing. Units default to metres and are never converted silently. */
-    private void cadSheet(final Importer.Result r, final String name, String kb, boolean dwg) {
+    /** DXF/PDF options, independent of the DWG destination sheet. */
+    private void cadSheet(final Importer.Result r, final String name, String kb) {
         final boolean[] feet = {false}; final Dialog[] h = new Dialog[1]; final LinearLayout b = ui.vbox();
         final Runnable[] draw = new Runnable[1];
         draw[0] = () -> {
@@ -2893,12 +2912,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 h[0].dismiss(); Importer.scale(r, feet[0] ? PointsImport.FOOT : 1);
                 if (PointsImport.nothingToImport(r)) toast(ui.t("Nothing to import in this file", "لا يوجد ما يُستورد في الملف")); else chooseLayers(r, name); }));
             b.addView(valueRow(ui.t("Units in the file", "وحدة الملف"), feet[0] ? ui.t("Feet (converted to metres)", "قدم (يتحول إلى متر)") : ui.t("Metres", "متر"), v -> unitsChooser(feet, draw[0])));
-            if (dwg && dwgSkipped > 0) b.addView(ui.label(ui.t("Other objects skipped: ", "كائنات أخرى تم تخطيها: ") + dwgSkipped + ui.t(" (some may be inside blocks)", " (بعضها قد يكون داخل بلوكات)"), 12, ui.sub, false), ui.lp(-1, -2, 2, 2, 2, 2));
-            if (dwg) b.addView(ui.label(ui.t("Only points, lines and polylines are read. Other objects are skipped. Not yet tested with every AutoCAD version.", "تتم قراءة النقاط والخطوط فقط. باقي الكائنات يتم تخطيها. لم تُختبر مع كل إصدارات أوتوكاد بعد."), 12, ui.sub, false), ui.lp(-1, -2, 2, 2, 2, 4));
             b.addView(textButton(ui.t("Cancel", "إلغاء"), v -> h[0].dismiss()), new LinearLayout.LayoutParams(-1, -2));
         };
         draw[0].run();
-        h[0] = sheet(name, (dwg ? ui.t("DWG drawing", "رسم DWG") : ui.t("CAD drawing", "رسم كاد")) + " \u00B7 " + r.points.size() + ui.t(" points", " نقطة") + " \u00B7 " + r.lines.size() + ui.t(" lines", " خط") + " \u00B7 \u200F" + kb, b, null, null);
+        h[0] = sheet(name, ui.t("CAD drawing", "رسم كاد") + " \u00B7 " + r.points.size() + ui.t(" points", " نقطة") + " \u00B7 " + r.lines.size() + ui.t(" lines", " خط") + " \u00B7 \u200F" + kb, b, null, null);
     }
 
     /** Vector PDF import (approved Dec 9): paths become lines on a "PDF" layer, paper millimetres read as drawing millimetres
@@ -2912,49 +2929,205 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         return r;
     }
 
-    private void openedFromOutside(byte[] bytes, String name) {
+    private void openedFromOutside(byte[] bytes, String name, String destinationProject) {
         if (bytes.length > 15_000_000) toast(ui.t("Large file (" + bytes.length / 1_000_000 + " MB). Reading may be slow, and on a small phone it may fail. Keep the app open.", "ملف كبير (" + bytes.length / 1_000_000 + " ميجا). القراءة قد تكون بطيئة وقد تفشل على الهواتف الصغيرة. ابقَ في التطبيق."));
         String lower = name.toLowerCase(Locale.ROOT);
         String kb = (bytes.length / 1024 + 1) + ui.t(" KB", " ك.ب");
-        if (Importer.looksLikeDwg(bytes) || lower.endsWith(".dwg")) { dwgChooser(bytes, name, kb); return; }
+        if (Importer.looksLikeDwg(bytes) || lower.endsWith(".dwg")) { dwgChooser(bytes, name, kb, destinationProject); return; }
         if (Importer.looksBinaryDxf(bytes)) { ui.dlg(this).setView(ui.msg(ui.t("Binary DXF is not supported. Save as ASCII DXF.", "DXF الثنائي غير مدعوم. احفظه بصيغة ASCII."))).setPositiveButton(ui.t("OK", "حسنًا"), null).show(); return; }
         if (lower.endsWith(".pdf")) {
             Importer.Result pr = pdfResult(bytes);
-            if (pr.lines.isEmpty()) toast(ui.t("No vector lines found in this PDF", "لم يُعثر على خطوط متجهة في هذا الملف")); else cadSheet(pr, name, kb, false);
+            if (pr.lines.isEmpty()) toast(ui.t("No vector lines found in this PDF", "لم يُعثر على خطوط متجهة في هذا الملف")); else cadSheet(pr, name, kb);
             return;
         }
         final String text;
         try { text = new String(bytes, "UTF-8"); } catch (Exception e) { return; }
         if (lower.endsWith(".dxf") || text.startsWith("  0\nSECTION") || text.startsWith("0\r\nSECTION") || text.startsWith("  0\r\nSECTION") || text.startsWith("0\nSECTION")) {
             final Importer.Result r = Importer.parseDxf(text);
-            cadSheet(r, name, kb, false);
+            cadSheet(r, name, kb);
             return;
         }
         pointsDialog(text, name);
     }
 
-    private int dwgSkipped;
-
-    private void dwgChooser(byte[] bytes, String name, String kb) {
+    private void dwgChooser(byte[] bytes, String name, String kb, String destinationProject) {
         toast(ui.t("Reading the drawing...", "جارٍ قراءة الرسم..."));
         new Thread(() -> {
             Importer.Result res = null; String err = null; int skippedObjs = 0;
             try {
-                File tmp = new File(getCacheDir(), "open.dwg");
-                try (java.io.FileOutputStream fo = new java.io.FileOutputStream(tmp)) { fo.write(bytes); }
-                DwgReader.Out o = DwgReader.read(tmp);
-                tmp.delete();
-                if (o.error != 0 && PointsImport.nothingToImport(o.r)) err = ui.t("This DWG could not be read (code " + o.error + ").", "تعذرت قراءة ملف DWG (الرمز " + o.error + ").");
+                File tmp = File.createTempFile("dwg-read-", ".dwg", getCacheDir());
+                DwgReader.Out o;
+                try {
+                    try (java.io.FileOutputStream fo = new java.io.FileOutputStream(tmp)) { fo.write(bytes); }
+                    o = DwgReader.read(tmp);
+                } finally { tmp.delete(); }
+                if (o.error != 0 && dwgEmpty(o.r)) err = ui.t("This DWG could not be read (code " + o.error + ").", "تعذرت قراءة ملف DWG (الرمز " + o.error + ").");
                 else { res = o.r; skippedObjs = o.skippedObjects; }
             } catch (IllegalStateException e) {
                 err = ui.t("DWG reading is not available on this phone type. In AutoCAD use SAVEAS and pick DXF.", "قراءة DWG غير متاحة على هذا النوع من الهواتف. من أوتوكاد احفظ بصيغة DXF.");
             } catch (Throwable e) { err = String.valueOf(e.getMessage()); }
             final Importer.Result rr = res; final String ee = err; final int sk = skippedObjs;
             runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
                 if (ee != null) { ui.dlg(this).setView(ui.msg(ee)).setPositiveButton(ui.t("OK", "حسنًا"), null).show(); return; }
-                dwgSkipped = sk; cadSheet(rr, name, kb, true);
+                if (dwgEmpty(rr)) { toast(ui.t("No supported drawing elements were found", "لم يُعثر على عناصر رسم مدعومة")); return; }
+                dwgDestinationSheet(rr, name, kb, sk, destinationProject);
             });
         }).start();
+    }
+
+    private enum DwgDestination { VIEW, CURRENT, NEW }
+    private Dialog dwgPreview;
+    private FollowMapView dwgPreviewMap;
+
+    private boolean sameImportProject(String id) {
+        if (Objects.equals(id, store.currentId())) return true;
+        toast(ui.t("The project changed. Open the file again to import it here.", "تغيّر المشروع. افتح الملف مجددًا لاستيراده إلى المشروع الحالي."));
+        return false;
+    }
+
+    private static boolean dwgEmpty(Importer.Result r) {
+        return r == null || (PointsImport.nothingToImport(r) && r.inserts.isEmpty());
+    }
+
+    private void dwgDestinationSheet(Importer.Result r, String file, String kb, int skipped, String projectId) {
+        LinearLayout body = ui.vbox(); Dialog[] d = new Dialog[1];
+        body.addView(ui.label(ui.t("Choose what to do with the drawing.", "اختر ما تريد فعله بالرسم."),13,ui.sub,false), ui.lp(-1,-2,0,0,0,8));
+        body.addView(optionRow("eye", ui.t("View only", "عرض فقط"),
+                ui.t("Show the drawing without adding it to any project.", "اعرض الرسم دون إضافته إلى أي مشروع."), v -> {
+                    d[0].dismiss(); dwgSettings(r, file, projectId, DwgDestination.VIEW);
+                }));
+        body.addView(optionRow("layers", ui.t("Import to current project", "استيراد إلى المشروع الحالي"),
+                ui.t("Add the selected elements to the open project.", "أضف العناصر المحددة إلى المشروع المفتوح."), v -> {
+                    d[0].dismiss(); if(sameImportProject(projectId)) dwgSettings(r, file, projectId, DwgDestination.CURRENT);
+                }));
+        body.addView(optionRow("plus", ui.t("Save to a new project", "حفظ في مشروع جديد"),
+                ui.t("Create a separate project without changing this one.", "أنشئ مشروعًا مستقلًا دون تعديل المشروع الحالي."), v -> {
+                    d[0].dismiss(); dwgSettings(r, file, projectId, DwgDestination.NEW);
+                }));
+        body.addView(ui.label(ui.t("Drawing settings", "إعدادات الرسم"),14,ui.text,true),ui.lp(-1,-2,0,8,0,1));
+        body.addView(ui.label(ui.t("Choose file units and the coordinate system before viewing or saving. Layers and points-only import are still available.",
+                "وحدة الملف ونظام الإحداثيات قبل العرض أو الحفظ. تبقى خيارات الطبقات واستيراد النقاط فقط متاحة."),12,ui.sub,false),ui.lp(-1,-2,0,1,0,4));
+        if (skipped > 0) body.addView(ui.label(ui.t("Unsupported drawing objects: ", "كائنات رسم غير مدعومة: ") + skipped,12,ui.sub,false));
+        body.addView(textButton(ui.t("Cancel", "إلغاء"), v -> d[0].dismiss()));
+        d[0] = sheet(ui.t("Open DWG", "فتح DWG"), file + " · " + kb, body, null, null);
+    }
+
+    private void dwgSettings(Importer.Result r, String file, String projectId, DwgDestination dest) {
+        final boolean[] feet={false}, points={false};
+        final Crs[] crs={Crs.fromKey(store.crsKey())};
+        final LinearLayout body=ui.vbox(); final Dialog[] d=new Dialog[1];
+        final Runnable[] paint=new Runnable[1];
+        paint[0]=()->{
+            body.removeAllViews();
+            body.addView(valueRow(ui.t("Units in the file", "وحدة الملف"), feet[0] ? ui.t("Feet (converted to metres)", "قدم (يُحوَّل إلى متر)") : ui.t("Metres", "متر"), v -> unitsChooser(feet, paint[0])));
+            body.addView(valueRow(ui.t("Coordinate system", "نظام الإحداثيات"), crs[0].label, v -> crsSheet(ui.t("Coordinate system of this file", "نظام إحداثيات الملف"), crs[0].key, c -> { crs[0]=c; paint[0].run(); })));
+            if (!r.points.isEmpty() && dest != DwgDestination.VIEW) body.addView(switchRow(ui.t("Points only", "النقاط فقط"),ui.t("Leave drawings and annotations out.","لا تشمل الخطوط أو التعليقات."),points[0],()->{points[0]=!points[0];paint[0].run();}));
+            Button next=ui.button(ui.t("Next", "التالي"),true);
+            next.setOnClickListener(v->{
+                if (feet[0] && crs[0].geographic) { toast(ui.t("Feet require a projected coordinate system.", "تتطلب وحدة القدم نظام إحداثيات مسقطًا.")); return; }
+                if (dest==DwgDestination.CURRENT && !sameImportProject(projectId)) { d[0].dismiss(); return; }
+                d[0].dismiss();
+                Importer.Result content=points[0]?PointsImport.pointsOnly(r):r;
+                pickImportLayers(content,file,true, layers -> finishDwgChoice(content, file, projectId, dest, crs[0], feet[0], layers));
+            });
+            body.addView(next,ui.lp(-1,-2,0,6,0,0));
+            body.addView(textButton(ui.t("Cancel", "إلغاء"),v->d[0].dismiss()));
+        };
+        paint[0].run();d[0]=sheet(ui.t("Drawing settings", "إعدادات الرسم"),file,body,null,null);
+    }
+
+    private void finishDwgChoice(Importer.Result source, String file, String projectId, DwgDestination dest, Crs crs, boolean feet, Set<String> layers) {
+        if (dest==DwgDestination.CURRENT && !sameImportProject(projectId)) return;
+        Importer.Result r=CadImportData.dwgSelection(source,layers,feet ? PointsImport.FOOT : 1);
+        if(dwgEmpty(r)) { toast(ui.t("Nothing to import in the selected layers", "لا يوجد ما يُستورد في الطبقات المحددة")); return; }
+        if(dest==DwgDestination.CURRENT) { finishImportChecked(r,file,null,crs); return; }
+        if(dest==DwgDestination.NEW) { nameDwgProject(file,r,crs); return; }
+        new Thread(()->{
+            Store drawing=store.detachedDrawing(file,crs);
+            CadImportData.populate(drawing,r,file,null,crs,false);
+            runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()) viewDwg(drawing,file);});
+        },"dwg-view-prep").start();
+    }
+
+    private void nameDwgProject(String file, Importer.Result r, Crs crs) {
+        LinearLayout body=ui.vbox(); final Dialog[] d=new Dialog[1];
+        body.addView(ui.label(ui.t("The current project stays open and unchanged.", "يبقى المشروع الحالي مفتوحًا دون تغيير."),13,ui.sub,false));
+        EditText name=edit(ui.t("Project name", "اسم المشروع"),false);
+        name.setSingleLine(true);name.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+        name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(180)});
+        String proposed=KmzViewLibrary.label(file.replaceFirst("(?i)\\.dwg$",""));
+        name.setText(proposed.isEmpty()?ui.t("New project", "مشروع جديد"):proposed);
+        body.addView(name,ui.lp(-1,-2,0,10,0,8));
+        Button save=ui.button(ui.t("Save project", "حفظ المشروع"),true);body.addView(save,ui.lp(-1,-2,0,6,0,0));
+        TextView cancel=textButton(ui.t("Cancel", "إلغاء"),v->d[0].dismiss());body.addView(cancel);
+        save.setOnClickListener(v->{
+            String entered=KmzViewLibrary.label(name.getText().toString());
+            if(entered.isEmpty()){name.setError(ui.t("Enter a project name", "أدخل اسم المشروع"));return;}
+            save.setEnabled(false);cancel.setEnabled(false);d[0].setCancelable(false);
+            new Thread(()->{
+                boolean ok;
+                try {
+                    Store drawing=store.detachedDrawing(entered,crs);
+                    CadImportData.populate(drawing,r,file,null,crs,false);
+                    drawing.saveDetachedDrawing();ok=true;
+                } catch(Exception e){ok=false;}
+                final boolean saved=ok;
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed()||!d[0].isShowing())return;
+                    if(saved){d[0].dismiss();toast(ui.t("Saved in Projects: ", "تم الحفظ في المشاريع: ")+entered);}
+                    else {save.setEnabled(true);cancel.setEnabled(true);d[0].setCancelable(true);toast(ui.t("Could not save the drawing as a new project", "تعذر حفظ الرسم في مشروع جديد"));}
+                });
+            },"dwg-new-project").start();
+        });
+        d[0]=sheet(ui.t("Save to a new project", "حفظ في مشروع جديد"),file,body,null,null);
+    }
+
+    private void viewDwg(Store drawing, String file) {
+        if(dwgPreview!=null)dwgPreview.dismiss();
+        Dialog d=new Dialog(this);d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout root=ui.vbox();root.setBackgroundColor(ui.card);root.setPadding(ui.dp(14),ui.dp(14),ui.dp(14),ui.dp(10));
+        LinearLayout bar=ui.hbox();bar.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titles=ui.vbox(); titles.addView(ui.label(ui.t("View only", "عرض فقط"),12,ui.primary,true));
+        TextView title=ui.label(file,17,ui.text,true);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);title.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+        titles.addView(title);bar.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
+        Button close=ui.button(ui.t("Close view", "إغلاق العرض"),false); close.setOnClickListener(v->d.dismiss());bar.addView(close);root.addView(bar,ui.lp(-1,-2,0,0,0,7));
+        String style=store.mapStyle();
+        FollowMapView view=new FollowMapView(this,approxProvider(surveyBaseTileSource(style),!"nomap".equals(style)));
+        view.setTag("dwg-preview-map");view.setContentDescription(ui.t("Read-only drawing map", "خريطة الرسم للعرض فقط"));
+        view.setMultiTouchControls(true);view.setMaxZoomLevel(22.0);view.setTilesScaleFactor(Math.max(1f,getResources().getDisplayMetrics().density/2f));
+        view.getZoomController().setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER);
+        view.setBackgroundColor(ui.dark?0xff23272d:0xfff7f8f9);
+        if("nomap".equals(style))view.getOverlayManager().getTilesOverlay().setEnabled(false);
+        else if("hybrid".equals(style)){
+            TilesOverlay layer=new TilesOverlay(approxProvider(surveyLabelTileSource()),this);
+            layer.setLoadingBackgroundColor(Color.TRANSPARENT);layer.setLoadingLineColor(Color.TRANSPARENT);view.getOverlays().add(layer);
+        }
+        MapOverlay overlay=new MapOverlay(drawing,true);overlay.rebuild();view.getOverlays().add(overlay);
+        ArrayList<GeoPoint> bounds=new ArrayList<>(overlay.pts);
+        for(List<GeoPoint> points:overlay.lines)bounds.addAll(points);
+        for(Store.SText t : drawing.texts){double[] ll=t.latLon();bounds.add(new GeoPoint(ll[0],ll[1]));}
+        for(Store.SIns i : drawing.inserts){double[] ll=Crs.fromKey(i.crs).toLatLon(i.e,i.n);if(Double.isFinite(ll[0])&&Double.isFinite(ll[1]))bounds.add(new GeoPoint(ll[0],ll[1]));}
+        if(bounds.isEmpty()) { view.onDetach(); toast(ui.t("No drawing elements fit this coordinate system", "لا توجد عناصر رسم صالحة في نظام الإحداثيات هذا")); return; }
+        Runnable fit=()->{
+            BoundingBox box=BoundingBox.fromGeoPoints(bounds);
+            if(Math.abs(box.getLatNorth()-box.getLatSouth())<1e-8&&Math.abs(box.getLonEast()-box.getLonWest())<1e-8){view.getController().setZoom(18.0);view.getController().setCenter(bounds.get(0));}
+            else view.zoomToBoundingBox(box,false,ui.dp(52),20.0,null);
+        };
+        view.getController().setCenter(bounds.get(0));view.addOnFirstLayoutListener((v,l,t,r,b)->fit.run());
+        root.addView(view,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout controls=ui.hbox();Button all=ui.button(ui.t("Fit drawing", "عرض الرسم كاملًا"),false);all.setOnClickListener(v->fit.run());
+        controls.addView(all,new LinearLayout.LayoutParams(0,-2,1));
+        for(String sign:new String[]{"−","+"}){
+            Button zoom=ui.button(sign,false);zoom.setContentDescription(sign.equals("+")?ui.t("Zoom in","تكبير"):ui.t("Zoom out","تصغير"));
+            zoom.setOnClickListener(v->view.getController().setZoom(view.getZoomLevelDouble()+(sign.equals("+")?1:-1)));
+            controls.addView(zoom,ui.lp(ui.dp(48),-2,3,0,0,0));
+        }
+        root.addView(controls,ui.lp(-1,-2,0,6,0,0));
+        root.addView(ui.label(ui.t("The project is unchanged.", "لم يتغير المشروع."),12,ui.sub,false),ui.lp(-1,-2,0,3,0,0));
+        dwgPreview=d;dwgPreviewMap=view;
+        d.setOnDismissListener(x->{view.onPause();view.onDetach();if(dwgPreview==d){dwgPreview=null;dwgPreviewMap=null;}});
+        d.setContentView(root);d.show();d.getWindow().setLayout(-1,-1);view.onResume();
     }
 
     private long lastSaveWarn;
@@ -3041,10 +3214,18 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     private void chooseLayers(Importer.Result r, String name) {
+        pickImportLayers(r, name, false, chosen -> chooseCrsFor(r, name, chosen));
+    }
+
+    private void pickImportLayers(Importer.Result r, String name, boolean dwg, java.util.function.Consumer<Set<String>> done) {
         Map<String, int[]> layers = new TreeMap<>();
-        for (Importer.Pt p : r.points) layers.computeIfAbsent(p.layer, k -> new int[2])[0]++;
-        for (Importer.Line l : r.lines) layers.computeIfAbsent(l.layer, k -> new int[2])[1]++;
-        if (layers.size() <= 1) { chooseCrsFor(r, name, null); return; }
+        for (Importer.Pt p : r.points) layers.computeIfAbsent(p.layer, k -> new int[3])[0]++;
+        for (Importer.Line l : r.lines) layers.computeIfAbsent(l.layer, k -> new int[3])[1]++;
+        if (dwg) {
+            for (Importer.Txt t : r.texts) layers.computeIfAbsent(t.layer, k -> new int[3])[2]++;
+            for (Importer.Ins t : r.inserts) layers.computeIfAbsent(t.layer, k -> new int[3])[2]++;
+        }
+        if (layers.size() <= 1) { done.accept(null); return; }
         final String[] keys = layers.keySet().toArray(new String[0]); final boolean[] on = new boolean[keys.length]; Arrays.fill(on, true);
         LinearLayout body = ui.vbox(); Dialog[] h = new Dialog[1]; TextView[] subTv = new TextView[1];
         Runnable[] upd = new Runnable[1];
@@ -3054,7 +3235,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             CheckBoxView cb = new CheckBoxView(this, ui.primary, ui.sub, Color.WHITE, ui.dp(5), ui.dp(2));
             LinearLayout t = ui.vbox(); t.setPaddingRelative(ui.dp(12), 0, ui.dp(8), 0);
             t.addView(ui.label(keys[i].isEmpty() ? "-" : keys[i], 15, ui.text, true));
-            t.addView(ui.label(c[0] + " " + ui.t("points", "نقطة") + " · " + c[1] + " " + ui.t("lines", "خط"), 12, ui.sub, false));
+            t.addView(ui.label(c[0] + " " + ui.t("points", "نقطة") + " · " + c[1] + " " + ui.t("lines", "خط") + (dwg && c[2] > 0 ? " · " + c[2] + ui.t(" other", " أخرى") : ""), 12, ui.sub, false));
             row.addView(cb, new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22))); row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
             Runnable paint = () -> cb.setChecked(on[k]);
             paint.run();
@@ -3063,10 +3244,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         }
         Button next = ui.button(ui.t("Next", "التالي"), true);
         upd[0] = () -> { int n = 0; for (boolean x : on) if (x) n++; next.setEnabled(n > 0); next.setAlpha(n > 0 ? 1f : 0.4f); };
-        next.setOnClickListener(v -> { h[0].dismiss(); Set<String> sel = new HashSet<>(); for (int i = 0; i < keys.length; i++) if (on[i]) sel.add(keys[i]); chooseCrsFor(r, name, sel.size() == keys.length ? null : sel); });
+        next.setOnClickListener(v -> { h[0].dismiss(); Set<String> sel = new HashSet<>(); for (int i = 0; i < keys.length; i++) if (on[i]) sel.add(keys[i]); done.accept(sel.size() == keys.length ? null : sel); });
         LinearLayout wrap = ui.vbox(); wrap.addView(body); wrap.addView(next, ui.lp(-1, -2, 0, 6, 0, 0));
         TextView cancel = textButton(ui.t("Cancel", "إلغاء"), v -> h[0].dismiss()); wrap.addView(cancel);
-        h[0] = sheet(ui.t("Layers to import", "الطبقات المراد استيرادها"), name, wrap, null, null);
+        h[0] = sheet(dwg ? ui.t("Drawing layers", "طبقات الرسم") : ui.t("Layers to import", "الطبقات المراد استيرادها"), name, wrap, null, null);
         upd[0].run();
     }
 
@@ -3090,30 +3271,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     /** Gate before finishImport: when imported numeric point names collide with existing ones, ask first (approved mockup, Dec 8). */
-    /** Copies hatch fields from an imported line to a stored line; definition base points shift by (ox,oy). */
-    private static void copyHatch(Importer.Line from, Store.SLine to, double ox, double oy) {
-        if (!"H".equals(from.kind)) return;
-        to.hatchSolid = from.hatchSolid; to.hatchPattern = from.hatchPattern == null ? "" : from.hatchPattern;
-        to.hatchAngle = from.hatchAngle; to.hatchScale = from.hatchScale;
-        for (java.util.List<double[]> ring : from.islands) {
-            java.util.List<double[]> r2 = new java.util.ArrayList<>();
-            for (double[] v : ring) r2.add(new double[]{v[0] - ox, v[1] - oy});
-            to.islands.add(r2);
-        }
-        for (double[] row : from.hatchDefs) { double[] r2 = row.clone(); r2[1] -= ox; r2[2] -= oy; to.hatchDefs.add(r2); }
-    }
-
-
-    private void adoptLayerStyles(Importer.Result r) {
-        for (Map.Entry<String, Importer.LayerSt> en : r.layerStyles.entrySet()) {
-            Store.SLayer d = store.layerDef(en.getKey());
-            if (d != null) continue;   // an existing project layer keeps its settings
-            d = store.layerDefOrAdd(en.getKey());
-            Importer.LayerSt ls = en.getValue(); if (ls.ltype != null) d.ltype = ls.ltype; d.weight = ls.weight;
-        }
-    }
-
     private void finishImportChecked(Importer.Result r, String name, Set<String> layers, Crs crs) {
+        final String confirmProject = store.currentId();
         Set<Integer> ex = ImportDup.existingNums(store.points);
         Importer.Result selectedPoints = new Importer.Result();
         for (Importer.Pt p : r.points) if (layers == null || layers.contains(p.layer)) selectedPoints.points.add(p);
@@ -3145,6 +3304,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 .setPositiveButton(ui.t("Import", "استيراد"), null)
                 .setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
         dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (!sameImportProject(confirmProject)) { dlg.dismiss(); return; }
             if (choice[0] == 2) { finishImport(r, name, layers, crs, true, 0, 0, 0); dlg.dismiss(); return; }
             int start = next;
             if (choice[0] == 1) {
@@ -3203,79 +3363,12 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private void finishImport(Importer.Result r, String name, Set<String> layers, Crs crs) { finishImport(r, name, layers, crs, false, 0, 0, 0); }
 
     private void finishImport(Importer.Result r, String name, Set<String> layers, Crs crs, boolean replace, int renumStart, int renumCount, int replaced0) {
-        int np = 0, nl = 0, bad = 0, nt = 0, replaced = 0;
         store.pushUndo();
-        for (Importer.Txt x : r.texts) {
-            if (layers != null && !layers.contains(x.layer)) continue;
-            Store.SText t = new Store.SText(); t.crs = crs.key; t.e = x.e; t.n = x.n; t.h = x.h; t.text = x.text; t.layer = x.layer == null || x.layer.isEmpty() ? "TEXT" : x.layer; t.color = x.color; t.colorRgb = x.colorRgb;
-            double[] ll = t.latLon(); if (Double.isNaN(ll[0]) || Math.abs(ll[0]) > 90) { bad++; continue; }
-            store.texts.add(t); nt++;
-        }
-        List<Store.SPoint> validPoints = new ArrayList<>();
-        for (Importer.Pt p : r.points) {
-            if (layers != null && !layers.contains(p.layer)) continue;
-            Store.SPoint s = new Store.SPoint(); s.name = p.name; s.e = p.e; s.n = p.n; s.z = p.z; s.hasZ = p.hz; s.crs = crs.key; s.layer = p.layer == null || p.layer.equals("0") ? "" : p.layer; s.code = p.code == null ? "" : p.code; s.zs = "file";
-            double[] ll = s.latLon();
-            if (!Double.isFinite(ll[0]) || !Double.isFinite(ll[1]) || Math.abs(ll[0]) > 90 || Math.abs(ll[1]) > 180) { bad++; continue; }
-            validPoints.add(s);
-        }
-        if (replace) {
-            Set<Integer> nums = ImportDup.existingNums(validPoints);
-            for (int i = store.points.size() - 1; i >= 0; i--) {
-                String pointName = store.points.get(i).name;
-                if (ImportDup.isNum(pointName) && nums.contains(Integer.parseInt(pointName))) { store.points.remove(i); replaced++; }
-            }
-            if (replaced > 0) selected = -1;
-        }
-        store.points.addAll(validPoints); np = validPoints.size();
-        if (!r.layouts.isEmpty()) {
-            store.layouts.clear();
-            for (Importer.Layout lo : r.layouts) { Store.SLayout sl = new Store.SLayout(); sl.name = lo.name; sl.paperW = lo.paperW; sl.paperH = lo.paperH; sl.paperName = lo.paperName == null ? "" : lo.paperName; store.layouts.add(sl); }
-        }
-        adoptLayerStyles(r);
-        for (Importer.Block b : r.blocks) {   // block definitions: member coordinates relative to the base point (approved Dec 9)
-            Store.SBlk bk = new Store.SBlk(b.name);
-            double obx = b.baseRelative ? 0 : b.bx, oby = b.baseRelative ? 0 : b.by;
-            for (Importer.Line ml : b.lines) {
-                Store.SLine sl = new Store.SLine(); sl.crs = crs.key; sl.layer = ml.layer; sl.closed = ml.closed; sl.color = ml.color; sl.colorRgb = ml.colorRgb;
-                sl.kind = ml.kind == null ? "" : ml.kind; sl.param = ml.param; sl.ltype = ml.ltype == null ? "" : ml.ltype; sl.weight = ml.weight;
-                for (double[] d : ml.pts) sl.pts.add(d.length > 2 ? new double[]{d[0] - obx, d[1] - oby, d[2]} : new double[]{d[0] - obx, d[1] - oby});
-                copyHatch(ml, sl, obx, oby);
-                bk.members.add(sl);
-            }
-            for (Importer.Ins ni : b.inserts) {   // nested inserts stay base-relative
-                Store.SIns ins = new Store.SIns(); ins.name = ni.name; ins.crs = ""; ins.e = ni.x - obx; ins.n = ni.y - oby; ins.sx = ni.sx; ins.sy = ni.sy; ins.rot = ni.rot;
-                bk.inserts.add(ins);
-            }
-            store.blocks.add(bk);
-        }
-        for (Importer.Ins i2 : r.inserts) {   // INSERT placements from the file; MINSERT grids expand (approved Dec 9)
-            double ca = Math.cos(Math.toRadians(i2.rot)), sa = Math.sin(Math.toRadians(i2.rot));
-            for (int row = 0; row < i2.nr; row++) for (int col = 0; col < i2.nc; col++) {
-                double gx = col * i2.cs, gy = row * i2.rs;
-                Store.SIns ins = new Store.SIns(); ins.name = i2.name; ins.crs = crs.key;
-                ins.e = i2.x + gx * ca - gy * sa; ins.n = i2.y + gx * sa + gy * ca;
-                ins.sx = i2.sx; ins.sy = i2.sy; ins.rot = i2.rot;
-                store.inserts.add(ins);
-            }
-        }
-        for (Importer.Line l : r.lines) {
-            if (layers != null && !layers.contains(l.layer)) continue;
-            if (l.pts.isEmpty()) { bad++; continue; }
-            Store.SLine s = new Store.SLine(); s.crs = crs.key; s.layer = l.layer; s.closed = l.closed; s.pts = l.pts; s.color = l.color; s.colorRgb = l.colorRgb; s.kind = l.kind == null ? "" : l.kind; s.param = l.param; s.ltype = l.ltype == null ? "" : l.ltype; s.weight = l.weight;
-            s.sourceName=l.sourceName;s.sourceBoundary=l.sourceBoundary;
-            copyHatch(l, s, 0, 0);
-            double[] ll = crs.toLatLon(l.pts.get(0)[0], l.pts.get(0)[1]);
-            if (Double.isNaN(ll[0]) || Math.abs(ll[0]) > 90) { bad++; continue; }
-            store.lines.add(s); nl++;
-        }
-        if (layers == null && !r.originalUri.isEmpty() && np + nl + nt + r.inserts.size() > 0) {
-            store.srcUri = r.originalUri;
-            store.srcName = name;
-        }
+        CadImportData.Counts counts = CadImportData.populate(store, r, name, layers, crs, replace);
+        if (counts.replaced > 0) selected = -1;
         store.edited(); fitted = false; afterEdit();
         ui.dlg(this).setTitle(ui.t("Import complete", "تم الاستيراد"))
-            .setView(importSummaryView(name, np, nl, nt, renumStart, renumCount, replaced, bad + r.skipped))
+            .setView(importSummaryView(name, counts.points, counts.lines, counts.texts, renumStart, renumCount, counts.replaced, counts.bad + r.skipped))
             .setPositiveButton(ui.t("OK", "حسنًا"), null).show();
     }
 
@@ -3858,9 +3951,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (rc == REQ_LOC) { if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) startLocation(); else Toast.makeText(this, ui.t("Location permission is needed for guidance", "إذن الموقع مطلوب للتوجيه"), Toast.LENGTH_LONG).show(); }
     }
 
-    @Override protected void onResume() { super.onResume(); mapForeground=true; map.onResume(); MockLocationService.fieldListener=fieldMonitor; refreshFieldSimulation(); startLocation(); }
-    @Override protected void onDestroy() { if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; if(mockUi!=null)mockUi.close(); if(earthwork!=null)earthwork.close(); if(gradeUi!=null)gradeUi.close(); if(kmzViewer!=null)kmzViewer.close(); if(elementLabelMenu!=null)elementLabelMenu.close(); dismissSheet(); stopPlaceSearch(); super.onDestroy(); }
-    @Override protected void onPause() { super.onPause(); mapForeground=false; ((FollowMapView)map).clearTouch(); if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; map.onPause(); try { lm.removeUpdates(this); } catch (Exception ignored) { } sm.unregisterListener(this); if (kmzViewer != null) kmzViewer.activityPaused(); }
+    @Override protected void onResume() { super.onResume(); mapForeground=true; map.onResume(); if(dwgPreviewMap!=null)dwgPreviewMap.onResume(); MockLocationService.fieldListener=fieldMonitor; refreshFieldSimulation(); startLocation(); }
+    @Override protected void onDestroy() { if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; if(mockUi!=null)mockUi.close(); if(earthwork!=null)earthwork.close(); if(gradeUi!=null)gradeUi.close(); if(kmzViewer!=null)kmzViewer.close(); if(dwgPreview!=null)dwgPreview.dismiss(); if(elementLabelMenu!=null)elementLabelMenu.close(); dismissSheet(); stopPlaceSearch(); super.onDestroy(); }
+    @Override protected void onPause() { super.onPause(); mapForeground=false; ((FollowMapView)map).clearTouch(); if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; map.onPause(); if(dwgPreviewMap!=null){dwgPreviewMap.clearTouch();dwgPreviewMap.onPause();} try { lm.removeUpdates(this); } catch (Exception ignored) { } sm.unregisterListener(this); if (kmzViewer != null) kmzViewer.activityPaused(); }
 
     private static boolean isMockFix(Location l){ return Build.VERSION.SDK_INT>=31 ? l.isMock() : l.isFromMockProvider(); }
     private boolean fieldBlocked(){return MockLocationService.blocks() || foreignMock || fieldMinFixNs!=0;}
