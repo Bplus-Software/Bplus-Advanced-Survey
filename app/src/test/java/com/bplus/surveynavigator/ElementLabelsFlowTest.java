@@ -26,6 +26,77 @@ public class ElementLabelsFlowTest {
         +"<Placemark><name>Access line</name><LineString><coordinates>46.6997,24.6997 46.7014,24.7001 46.7029,24.6995</coordinates></LineString></Placemark>"
         +"<Placemark><name>1,487.260 m²</name><ExtendedData><Data name=\"code\"><value>BM</value></Data></ExtendedData><Point><coordinates>46.7000,24.7007,62.7</coordinates></Point></Placemark></Document></kml>";
 
+    @Test public void crowdedProjectNamesUseTheFixedMidpoint() throws Exception {
+        setup("en");
+        try(var ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctl.get();View root=a.getWindow().getDecorView();settle(root);
+            a.map.getController().setZoom(17);a.map.getController().setCenter(new GeoPoint(24.7,46.7));shot(root,null,null);
+            var projection=a.map.getProjection();
+            GeoPoint center=new GeoPoint(24.7,46.7);
+            Point origin=projection.toPixels(center,null);
+            double lonPerPixel=.002/(projection.toPixels(new GeoPoint(24.7,46.701),null).x-projection.toPixels(new GeoPoint(24.7,46.699),null).x);
+            double latPerPixel=.002/(projection.toPixels(new GeoPoint(24.699,46.7),null).y-projection.toPixels(new GeoPoint(24.701,46.7),null).y);
+            int x=origin.x,y=origin.y;
+            Store.SLine line=new Store.SLine();line.crs="GEO";line.layer="route";line.sourceName="Service road";line.colorRgb=0x90ed74;
+            for(int offset:new int[]{-420,-140,420}){
+                line.pts.add(new double[]{46.7,24.7-offset*latPerPixel});
+            }
+            a.store.lines.add(line);a.refreshAll();
+            ElementLabelChoices.save(a.store.prefs,ElementLabelMode.PROJECT,ElementLabelChoices.Group.LINES,ElementLabelMode.NAME);
+            ElementLabelChoices.save(a.store.prefs,ElementLabelMode.PROJECT,ElementLabelChoices.Group.POINTS,ElementLabelChoices.Point.NAME);
+            shot(root,null,null);assertEquals(List.of("Service road"),a.displayedElementLabels());assertTrue(a.displayedLineLeaderTips().isEmpty());
+            for(int j=0;j<2;j++)for(int k=0;k<=2;k++){
+                Store.SPoint point=new Store.SPoint();point.crs="GEO";point.name=""+(384+j*4+k);point.e=46.7+k*52*lonPerPixel;point.n=24.7-(j==0?-88:89)*latPerPixel;a.store.points.add(point);
+            }
+            a.refreshAll();idle(); // allow the existing first-point fit, then return to the original test camera
+            a.map.getController().setZoom(17);a.map.getController().setCenter(center);
+            String before=a.store.csv();
+            shot(root,null,"072-project-midpoint-leader");assertEquals(17,a.map.getZoomLevelDouble(),.01);
+            assertEquals(List.of("Service road"),a.displayedElementLabels());
+            Point tip=a.displayedLineLeaderTips().get(0);assertEquals(x,tip.x,2);assertEquals(y,tip.y,2);
+            // Never cover a point exactly on the midpoint and do not slide the arrow to a different point.
+            Store.SPoint blocker=new Store.SPoint();blocker.crs="GEO";blocker.name="390";
+            blocker.e=46.7;blocker.n=24.7;a.store.points.add(blocker);a.refreshAll();shot(root,null,null);
+            assertTrue(a.displayedLineLeaderTips().isEmpty());assertTrue(a.displayedElementLabels().isEmpty());
+            a.store.points.remove(blocker);a.refreshAll();assertEquals(before,a.store.csv());assertEquals(1,a.store.lines.size());
+            StringBuilder doc=new StringBuilder("<kml><Document><Placemark><name>Service road</name><LineString><coordinates>");
+            for(double[] v:line.pts)doc.append(v[0]).append(',').append(v[1]).append(' ');
+            doc.append("</coordinates></LineString></Placemark>");
+            for(Store.SPoint point:a.store.points)doc.append("<Placemark><name>").append(point.name)
+                    .append("</name><Point><coordinates>").append(point.e).append(',').append(point.n).append("</coordinates></Point></Placemark>");
+            doc.append("</Document></kml>");
+            ElementLabelChoices.save(a.store.prefs,ElementLabelMode.PREVIEW,ElementLabelChoices.Group.LINES,ElementLabelMode.NAME);
+            ElementLabelChoices.save(a.store.prefs,ElementLabelMode.PREVIEW,ElementLabelChoices.Group.POINTS,ElementLabelChoices.Point.NAME);
+            KmzViewLibrary lib=new KmzViewLibrary(a.getNoBackupFilesDir());
+            String key=lib.save("Synthetic service road.kml",KmzGeometry.read(doc.toString())).info.key;
+            File saved=new File(a.getNoBackupFilesDir(),"kmz-views-v1/"+key+".view");byte[] savedBefore=Files.readAllBytes(saved.toPath());
+            KmzViewerUi viewer=new KmzViewerUi(a);Method open=KmzViewerUi.class.getDeclaredMethod("open",KmzViewLibrary.Scene.class);
+            open.setAccessible(true);open.invoke(viewer,lib.read(key));
+            View view=ShadowDialog.getLatestDialog().getWindow().getDecorView();settle(view);
+            KmzPreviewMap kmz=view.findViewWithTag("kmz-survey-map");
+            kmz.getController().setZoom(17);kmz.getController().setCenter(center);shot(view,null,"072-preview-midpoint-leader");
+            assertTrue(kmz.displayedLabels().contains("Service road"));
+            Point aim=kmz.getProjection().toPixels(center,null);
+            Point end=kmz.displayedLineLeaderTips().get(0);assertEquals(aim.x,end.x,2);assertEquals(aim.y,end.y,2);
+            viewer.close();assertEquals(before,a.store.csv());assertArrayEquals(savedBefore,Files.readAllBytes(saved.toPath()));
+        }
+    }
+    @Test public void midpointLeaderRouteAvoidsOccupiedCellsAndLeavesNormalLabelsAlone(){
+        setup("en");var context=RuntimeEnvironment.getApplication();Ui ui=new Ui(context,new Store(context));
+        KmzPointLabels labels=new KmzPointLabels(ui);
+        var geom=new ElementLabelGeometry(new GeoPoint(0.,0.),Double.NaN,80,false);
+        Bitmap b=Bitmap.createBitmap(900,850,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);
+        int color=0xff84ccff;
+        labels.start(900,850,List.of());labels.drawFeature(c,"Access line",450,425,geom,null,color);
+        assertEquals(List.of("Access line"),labels.names()); assertTrue(labels.leaderTips().isEmpty());
+        labels.start(900,850,List.of(new Rect(385,300,515,403),new Rect(385,467,515,560),new Rect(480,405,570,445)));
+        labels.drawFeature(c,"Access line",450,425,geom,null,color);
+        assertEquals(labels.names()+" "+labels.boxes(),List.of(new Point(450,425)),labels.leaderTips());assertTrue(labels.boxes().get(0).right<450);
+        assertEquals(0,b.getPixel(505,425));
+        labels.start(900,850,List.of(new Rect(440,415,460,435),new Rect(385,300,515,403),new Rect(385,467,515,560)));
+        labels.drawFeature(c,"Access line",450,425,geom,null,color);assertTrue(labels.names().isEmpty());
+        b.recycle();
+    }
     @Test public void projectMenuAboveFilesAndDisplayOnlyModes()throws Exception{
         setup("ar");
         try(var ctl=Robolectric.buildActivity(MainActivity.class).setup()){

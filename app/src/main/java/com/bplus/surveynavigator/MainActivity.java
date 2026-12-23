@@ -65,6 +65,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     ElementLabelMenu elementLabelMenu;
     private List<Rect> elementLabelObstacles = java.util.Collections.emptyList();
     List<String> displayedElementLabels(){return mapOverlay.elementLabels.names();}
+    List<Point> displayedLineLeaderTips(){return mapOverlay.elementLabels.leaderTips();}
     private MapFollow mapFollow;
     private boolean mapForeground;
     int workItems = 0;   // how many things workBounds() found (points + shape vertices + texts)
@@ -1670,15 +1671,17 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 if (tmp.x < -mgn || tmp.y < -mgn || tmp.x > scrW + mgn || tmp.y > scrH + mgn) continue;
                 pointLabel(c, i, tmp.x, tmp.y, placed, false, choices.points);
             }
-            drawElementMeasurements(c,pr,mv,choices,placed);
+            drawElementMeasurements(c,pr,mv,choices,placed,ptSize);
         }
-        private void drawElementMeasurements(Canvas c,Projection pr,MapView mv,ElementLabelChoices choices,List<RectF> placed){
+        private void drawElementMeasurements(Canvas c,Projection pr,MapView mv,ElementLabelChoices choices,List<RectF> placed,int ptSize){
             if(!choices.hasShapes()||mv.getZoomLevelDouble()<14){elementLabels.clear();return;}
             elementLabels.start(mv.getWidth(),mv.getHeight(),elementLabelObstacles);
             Rect ob=new Rect();for(RectF p:placed){p.roundOut(ob);elementLabels.reserve(ob);}
             for(int i=0;i<pts.size();i++){
                 if(store.hidden.contains(ptLayer(store.points.get(i))))continue;
-                pr.toPixels(pts.get(i),tmp);elementLabels.marker(tmp.x,tmp.y);
+                pr.toPixels(pts.get(i),tmp);
+                boolean highlighted=i==selected||(cad!=null&&cad.selPts.contains(i));
+                elementLabels.marker(tmp.x,tmp.y,Math.max(ui.dp(7),highlighted?22:(int)PtMarker.radius(ptSize)+4));
             }
             for(int i=0;i<lines.size();i++){
                 Store.SLine sl=store.lines.get(i);
@@ -1701,7 +1704,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 // Do not pass shell-only dimensions off as measurements of the source polygon.
                 double area=sl.sourceBoundary==1?Double.NaN:g.area,length=sl.sourceBoundary==1?Double.NaN:g.length;
                 String label=mode.text(ui,sl.sourceName,area,length,g.perimeter);
-                elementLabels.drawFeature(c,label,tmp.x,tmp.y,g,pr);
+                Integer leaderColor=!g.perimeter&&mode.names()&&sl.sourceName!=null&&!sl.sourceName.trim().isEmpty()
+                        ? Aci.lineColor(sl,darkMap()) : null;
+                elementLabels.drawFeature(c,label,tmp.x,tmp.y,g,pr,leaderColor);
             }
         }
         /** Basem's approved guide-on-map indicator (Dec 10): thin unfilled ring on the guidance line with small bare N/E/S/W letters on its perimeter (map-relative: N follows the map's north), a blue arrow lying on the line toward the point, and the distance on a dark chip below. */
