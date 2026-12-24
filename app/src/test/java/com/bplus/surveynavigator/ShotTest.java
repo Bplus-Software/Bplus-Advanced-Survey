@@ -50,7 +50,8 @@ public class ShotTest {
         double[] ll = s.points.get(2).latLon(); loc.setLatitude(ll[0] - 0.0002); loc.setLongitude(ll[1] - 0.0002); loc.setAccuracy(3.8f);
         a.onLocationChanged(loc);
         Method gd = MainActivity.class.getDeclaredMethod("setGuiding", boolean.class); gd.setAccessible(true);
-        Method cs = null; for (Method mm : MainActivity.class.getDeclaredMethods()) if (mm.getName().equals("crsSheet")) { cs = mm; cs.setAccessible(true); }
+        Class<?> cb = Class.forName("com.bplus.surveynavigator.MainActivity$CrsCb");
+        Method cs = MainActivity.class.getDeclaredMethod("crsSheet", String.class, String.class, cb); cs.setAccessible(true);
         java.lang.reflect.Field gmF = MainActivity.class.getDeclaredField("guideMap"); gmF.setAccessible(true);
         Method am = MainActivity.class.getDeclaredMethod("applyMode"); am.setAccessible(true);
         Method ug = MainActivity.class.getDeclaredMethod("updateGuide"); ug.setAccessible(true);
@@ -76,7 +77,6 @@ public class ShotTest {
         for (Store.Proj pp : s.projects()) if (pp.name.startsWith("Jeddah")) { Method pm = MainActivity.class.getDeclaredMethod("projectMenu", Store.Proj.class); pm.setAccessible(true); pm.invoke(a, pp); }
         shotView(org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView(), dir, pre + "aprojmenu", 1080, 1600);
         st.invoke(a, 0);
-        Class<?> cb = Class.forName("com.bplus.surveynavigator.MainActivity$CrsCb");
         cs.invoke(a, "نظام الإحداثيات", "UTM:38", null);
         android.app.Dialog dl = org.robolectric.shadows.ShadowDialog.getLatestDialog();
         shotView(dl.getWindow().getDecorView(), dir, pre + "6crs_sheet", 1080, 1500);
