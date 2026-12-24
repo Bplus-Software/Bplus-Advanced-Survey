@@ -29,7 +29,7 @@ public class MapTwistFlowTest {
         try(var ctl=Robolectric.buildActivity(MainActivity.class).setup()) {
             var a=ctl.get(); View root=a.getWindow().getDecorView(); drawSample(a); settle(root,360,760); position(a); settle(root,360,760);
             FollowMapView map=(FollowMapView)a.map;
-            NorthControl north=root.findViewWithTag("map-north-reset"); assertTrue(north.isShown());
+            NorthControl north=root.findViewWithTag("map-compass-mode"); assertTrue(north.isShown());
             Rect before=box(north); Rect[] fixed=allBoxes(root);
             assertAligned(north,fixed);
             assertEquals(0,map.getMapOrientation(),0);
@@ -51,7 +51,7 @@ public class MapTwistFlowTest {
             assertEquals(c0.getLatitude(),c1.getLatitude(),.000004);
             assertEquals(c0.getLongitude(),c1.getLongitude(),.000004);
             double z=map.getZoomLevelDouble();var center=map.getMapCenter();
-            assertTrue(north.performClick()); settle(root,360,760);
+            assertTrue(root.findViewWithTag("map-north-reset").performClick()); settle(root,360,760);
             assertEquals(0,map.getMapOrientation(),0);assertEquals(0,north.orientation(),0);
             assertEquals(z,map.getZoomLevelDouble(),0);
             assertEquals(center.getLatitude(),map.getMapCenter().getLatitude(),1e-8);
@@ -68,7 +68,7 @@ public class MapTwistFlowTest {
         try(var ctl=Robolectric.buildActivity(MainActivity.class).setup()) {
             var a=ctl.get();View root=a.getWindow().getDecorView();drawSample(a);settle(root,320,760);position(a);settle(root,320,760);
             FollowMapView map=(FollowMapView)a.map;
-            NorthControl north=root.findViewWithTag("map-north-reset"); assertAligned(north,allBoxes(root));
+            NorthControl north=root.findViewWithTag("map-compass-mode"); assertAligned(north,allBoxes(root));
             twist(map,-30,1);settle(root,320,760);
             assertEquals(-30,map.getMapOrientation(),1);
             assertEquals(-30,north.orientation(),1);
@@ -81,7 +81,7 @@ public class MapTwistFlowTest {
             try {map.dispatchTouchEvent(down);map.dispatchTouchEvent(up);} finally {down.recycle();up.recycle();}
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(400));
             assertEquals("touch maps to the rotated survey point",0,a.selected);
-            assertTrue(north.performClick());assertEquals(0,map.getMapOrientation(),0);
+            assertTrue(root.findViewWithTag("map-north-reset").performClick());assertEquals(0,map.getMapOrientation(),0);
         }
     }
     @Test public void selectedDrawingPinchStillScalesTheShapeRatherThanTheCamera() {

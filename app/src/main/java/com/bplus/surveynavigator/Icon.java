@@ -15,6 +15,8 @@ public final class Icon extends View {
     static {
         P.put("map", "M9 4 L3 6 L3 20 L9 18 L15 20 L21 18 L21 4 L15 6 Z M9 4 L9 18 M15 6 L15 20");
         P.put("list", "M8 6H21 M8 12H21 M8 18H21 M3 6H3.01 M3 12H3.01 M3 18H3.01");
+        P.put("directions", "M5 19V9H19 M14 4 L19 9 L14 14");
+        P.put("directions-rtl", "M19 19V9H5 M10 4 L5 9 L10 14");
         P.put("nav", "M12 2 L19 21 L12 17 L5 21 Z");
         P.put("set", "M4 6H13 M17 6H20 M4 12H7 M11 12H20 M4 18H15 M19 18H20 " + c(15, 6, 2) + c(9, 12, 2) + c(17, 18, 2));
         P.put("draw", "M12 19 L19 12 L22 15 L15 22 L12 19 Z M18 13 L16.5 5.5 L2 2 L5.5 16.5 L13 18 L18 13 Z M2 2 L9.586 9.586 " + c(11, 11, 2));   // pen nib: the Draw tool shows a pen, not a wrench (approved mockup drawsheet28, Dec 10)

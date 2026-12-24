@@ -22,6 +22,14 @@ enum ElementLabelMode {
             default: return ui.t("Name", "الاسم");
         }
     }
+    ElementLabelMode withoutName() {
+        switch(this){
+            case NAME: return HIDE;
+            case NAME_LENGTH: return LENGTH;
+            case NAME_AREA: return AREA;
+            default: return this;
+        }
+    }
     boolean names() { return this == NAME || this == NAME_AREA || this == NAME_LENGTH; }
     boolean areas() { return this == AREA || this == NAME_AREA; }
     String text(Ui ui, String name, double area, double length, boolean perimeter) {

@@ -7,6 +7,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Context;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.UriPermission;
 import android.content.pm.PackageManager;
@@ -88,6 +89,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private boolean foreignMock;
     private final Runnable fieldMonitor=this::refreshFieldSimulation;
     private boolean arrivedNotified = false;
+    private View compassDirections, mapDirections;
     private StakeView stakeView; private TextView stakeDist, stakeNE, stakeAcc, stakeName, stakeMsg; TextView stakeTarget, mapGuideTarget;   // package-visible for tests
     private LinearLayout pointsList; private String pointFilter = ""; private EditText filterBox;
     private boolean msMode = false; private final java.util.LinkedHashSet<Integer> msSel = new java.util.LinkedHashSet<>(); private LinearLayout msBar;
@@ -530,7 +532,29 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     // ------------------------------------------------------------ map screen
     private FrameLayout northRow;
-    private NorthControl northReset;
+    private NorthControl northControl;
+    private final MapHeading mapHeading=new MapHeading();
+    private boolean headingSensorRegistered;
+    private long trueMapHeadingAt;
+    private float trueMapHeading;
+    private void tapMapHeading() {
+        if(mapHeading.next()==MapHeading.Mode.FOLLOW_PHONE && !headingSensorRegistered) {
+            Toast.makeText(this,ui.t("Phone heading sensor unavailable", "مستشعر اتجاه الهاتف غير متاح"),Toast.LENGTH_SHORT).show();return;
+        }
+        mapHeading.tap();northControl.mode(mapHeading.mode());
+        if(mapHeading.mode()==MapHeading.Mode.LOCK_NORTH) ((FollowMapView)map).resetNorth();
+        else if(trueMapHeadingAt>0 && SystemClock.elapsedRealtime()-trueMapHeadingAt<=3000) applyPhoneHeading(trueMapHeading);
+        else Toast.makeText(this,ui.t("Waiting for phone heading and GPS", "بانتظار اتجاه الهاتف وإشارة GPS"),Toast.LENGTH_SHORT).show();
+    }
+    private void resetMapHeading() {
+        mapHeading.reset();northControl.mode(mapHeading.mode());((FollowMapView)map).resetNorth();
+    }
+    void applyPhoneHeading(float heading) {
+        if(!Float.isFinite(heading)||mapHeading.mode()!=MapHeading.Mode.FOLLOW_PHONE||!mapForeground||guiding||tab!=0
+                ||(kmzViewer!=null&&kmzViewer.isOpen())||drawingPreview!=null&&drawingPreview.isShowing())return;
+        float angle=MapHeading.mapAngle(heading);
+        if(Math.abs(MapHeading.delta(angle,map.getMapOrientation()))>=.8f)map.setMapOrientation(angle);
+    }
     private View buildMap() {
         FrameLayout f = new FrameLayout(this);
         map = new FollowMapView(this);
@@ -559,11 +583,15 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         top.addView(styleSeg, ui.lp(-1, -2, 0, 10, 0, 0));
         rebuildStyleSeg();
         northRow=new FrameLayout(this);
-        northReset=new NorthControl(this,ui);
-        northReset.setOnClickListener(v -> ((FollowMapView)map).resetNorth());
-        northRow.addView(northReset,new FrameLayout.LayoutParams(ui.dp(46),ui.dp(46),Gravity.LEFT));
-        ((FollowMapView)map).enableTwist(() -> !guiding, northReset::orientation);
-        f.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP)); mapNormalTop = top;
+        northControl=new NorthControl(this,ui);
+        northControl.setOnClickListener(v -> tapMapHeading());
+        northRow.addView(northControl,new FrameLayout.LayoutParams(ui.dp(46),ui.dp(46),Gravity.LEFT));
+        TextView resetHeading=NorthControl.resetButton(ui);
+        resetHeading.setOnClickListener(v -> resetMapHeading());
+        FrameLayout.LayoutParams resetBounds=new FrameLayout.LayoutParams(ui.dp(46),ui.dp(44),Gravity.TOP|Gravity.LEFT);
+        resetBounds.topMargin=ui.dp(52);northRow.addView(resetHeading,resetBounds);
+        ((FollowMapView)map).enableTwist(() -> !guiding&&mapHeading.allowsTwist(), northControl::orientation);
+        f.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP)); mapNormalTop = top; top.setTag("map-normal-header");
         // Physical left in both languages: locate/follow, fit, zoom in, zoom out.
         LinearLayout left=ui.vbox();left.setTag("map-left-shortcuts");
         mapPositionCol=ui.vbox();
@@ -623,6 +651,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         gCard.addView(ui.divider(), ui.lp(-1, 1, 0, 0, 0, 6));   /* explicit 1dp: a bare View with wrap height fills the AT_MOST spec and blows the card up (render test caught it) */
         mapGuideTarget = ui.fitLine("", 12, ui.sub); mapGuideTarget.setPadding(0, 0, 0, ui.dp(2));   // target coordinate + elevation, its own line (Basem, Dec 10: بيظهر الاحداثي والمنسوب)
         gCard.addView(mapGuideTarget, new LinearLayout.LayoutParams(-1, -2));
+        mapDirections=directionsButton("guide-map-google-maps");
+        LinearLayout.LayoutParams md=ui.lp(ui.dp(152),ui.dp(44),0,0,0,6);md.gravity=Gravity.END;
+        gb.addView(mapDirections,md);
         gb.addView(gCard, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout grow = ui.hbox();
         Button done = ui.button(ui.t("Done", "تمت"), true); done.setOnClickListener(v -> donePoint());
@@ -666,22 +697,23 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         f.addView(ec,new FrameLayout.LayoutParams(ui.dp(290),-2,Gravity.CENTER)); emptyCard=ec;
         elementLabelMenu=new ElementLabelMenu(ui,store.prefs,ElementLabelMode.PROJECT,()->{f.invalidate();map.invalidate();});
         cad = new CadUi(this); cad.attach(f);
-        FrameLayout.LayoutParams np=new FrameLayout.LayoutParams(ui.dp(46),ui.dp(46),Gravity.TOP|Gravity.LEFT);
+        FrameLayout.LayoutParams np=new FrameLayout.LayoutParams(ui.dp(46),ui.dp(96),Gravity.TOP|Gravity.LEFT);
         np.leftMargin=ui.dp(12); f.addView(northRow,np);
-        f.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
-            if (northRow.getVisibility()==View.GONE) return;
-            int y=top.getBottom()+ui.dp(7), size=ui.dp(46), gap=ui.dp(6);
-            // At short heights/large fonts the row below the basemap can meet Locate. Use the
-            // next clear spot in the same rail rather than moving or covering old shortcuts.
-            int x=np.leftMargin, beforeLocate=left.getTop()-gap;
-            if (y+size>beforeLocate) {
+        Runnable placeCompass=() -> {
+            if(northRow.getVisibility()==View.GONE||northRow.getHeight()==0||left.getHeight()==0)return;
+            int x=np.leftMargin,y=top.getBottom()+ui.dp(7),height=northRow.getHeight(),gap=ui.dp(6);
+            // Fit both complete touch targets together; compute from current child bounds.
+            if(y+height>left.getTop()-gap){
                 int afterZoom=left.getBottom()+gap;
-                if (afterZoom+size<=cad.bar.getTop()-gap) y=afterZoom;
-                else x=left.getRight()+ui.dp(8); // very short landscape: leave both sets of controls usable
+                if(afterZoom+height<=cad.bar.getTop()-gap)y=afterZoom;
+                else if(left.getBottom()+height<=cad.bar.getTop())y=left.getBottom();
+                else x=left.getRight()+ui.dp(8); // avoid taking any legacy shortcut's touch area
             }
-            northRow.layout(x,y,x+size,y+size);
-        });
-        installMapControlOcclusion(f, row);
+            northRow.offsetLeftAndRight(x-northRow.getLeft());
+            northRow.offsetTopAndBottom(y-northRow.getTop());
+        };
+        f.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> placeCompass.run());
+        installMapControlOcclusion(f,row,placeCompass);
         applyStyle();
         return f;
     }
@@ -689,14 +721,15 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     /** Hide each covered button without taking it out of the row or changing its touch bounds.
      * Checking after layout also handles a dragged rail, a resized card, and a card that just closed. */
-    private void installMapControlOcclusion(FrameLayout mapFrame, LinearLayout headerRow) {
-        Rect control = new Rect(), menuCover = new Rect(), addMenuCover = new Rect(), layerCover = new Rect(), headerCover = new Rect(), barCover = new Rect(), addCover = new Rect(), northCover = new Rect();
+    private void installMapControlOcclusion(FrameLayout mapFrame, LinearLayout headerRow, Runnable placeCompass) {
+        Rect control = new Rect(), menuCover = new Rect(), addMenuCover = new Rect(), layerCover = new Rect(), headerCover = new Rect(), barCover = new Rect(), addCover = new Rect();
         int[] mapOrigin = new int[2], layerOrigin = new int[2];
         Rect[] cover = {new Rect(), new Rect(), new Rect(), new Rect(), new Rect(), new Rect()};
         View[] cards = {selCard, emptyCard, mapGuideTop, mapGuideBottom, cad.cardWrap, styleSeg};
         ViewGroup[] controls = {northRow, headerRow, (ViewGroup)mapNormalFabs, mapPositionCol, mapZoomCol, (ViewGroup)mapGuideFabs, (ViewGroup)cad.undoRedoBox};
         android.view.ViewTreeObserver.OnPreDrawListener listener = () -> {
             if (!mapFrame.isShown()) return true;
+            placeCompass.run();
             for (int i = 0; i < cards.length; i++) {
                 View v = cards[i]; Rect r = cover[i]; r.setEmpty();
                 if (v.isShown() && (v != cad.cardWrap || cad.card.isShown())) {
@@ -725,7 +758,6 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 layerCover.set(left, top, left + layer.getWidth(), top + layer.getHeight());
             }
             mapCover(mapFrame,mapNormalTop,headerCover);mapCover(mapFrame,cad.bar,barCover);mapCover(mapFrame,mapNormalFabs,addCover);
-            northCover.setEmpty();
             Rect active=elementLabelMenu.bounds;
             List<Rect> obstacles=null;
             ElementLabelChoices choices=ElementLabelChoices.read(store.prefs,ElementLabelMode.PROJECT);
@@ -744,12 +776,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     boolean covered = false;
                     for (Rect r : cover) if (!r.isEmpty() && Rect.intersects(r, control)) { covered = true; break; }
                     if (!covered) covered = Rect.intersects(menuCover, control) || Rect.intersects(addMenuCover, control) || Rect.intersects(layerCover, control) || Rect.intersects(active,control);
-                    if(!covered&&group!=headerRow)covered=Rect.intersects(headerCover,control)||Rect.intersects(barCover,control)||Rect.intersects(northCover,control);
+                    if(!covered&&group!=headerRow)covered=Rect.intersects(headerCover,control)||Rect.intersects(barCover,control);
                     if(!covered&&group==cad.undoRedoBox)covered=Rect.intersects(addCover,control);
                     int visibility = covered ? View.INVISIBLE : View.VISIBLE;
                     if (v.getVisibility() != visibility) v.setVisibility(visibility);
                     if(!covered && !control.isEmpty()) {
-                        if (group==northRow) northCover.set(control);
                         if (obstacles!=null) obstacles.add(new Rect(control));
                     }
                 }
@@ -1756,7 +1787,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             for(int i=0;i<lines.size();i++){
                 Store.SLine sl=store.lines.get(i);
                 if(store.hidden.contains(sl.layer==null?"":sl.layer)||sl.isLeader()||lines.get(i).isEmpty())continue;
-                ElementLabelMode mode=choices.shape(sl.closed||sl.isCircle()||sl.isHatch()||sl.isCloud());
+                boolean closedShape=sl.closed||sl.isCircle()||sl.isHatch()||sl.isCloud();
+                ElementLabelMode mode=choices.shape(closedShape);
+                if(!closedShape&&mv.getZoomLevelDouble()<16)mode=mode.withoutName();
                 if(mode==ElementLabelMode.HIDE||sl.sourceBoundary==2)continue;
                 if(mode==ElementLabelMode.NAME&&(sl.sourceName==null||sl.sourceName.trim().isEmpty()))continue;
                 // The first/last vertices are not enough to cull a long shape; avoid expensive measurement until it nears this viewport.
@@ -3537,7 +3570,20 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     // ------------------------------------------------------------ guide (compass page)
     private View buildGuide() {
         LinearLayout root = ui.vbox(); root.setBackgroundColor(ui.bg);
-        ScrollView sv = new ScrollView(this); LinearLayout col = ui.vbox(); col.setGravity(Gravity.CENTER_HORIZONTAL); sv.addView(col);
+        LinearLayout col = ui.vbox(); col.setGravity(Gravity.CENTER_HORIZONTAL);
+        ScrollView sv=new ScrollView(this) {
+            @Override protected void onMeasure(int widthSpec,int heightSpec){
+                super.onMeasure(widthSpec,heightSpec);
+                if(stakeView==null||stakeView.getParent()!=col)return;
+                // Reclaim some dial space first on short screens; keep text at the chosen font scale.
+                // At extreme sizes the content still scrolls, while both actions remain reachable.
+                ViewGroup.LayoutParams dial=stakeView.getLayoutParams();
+                int other=col.getMeasuredHeight()-stakeView.getMeasuredHeight();
+                int size=Math.max(ui.dp(132),Math.min(ui.dp(230),Math.min(getMeasuredWidth()-ui.dp(36),getMeasuredHeight()-other)));
+                if(dial.width!=size||dial.height!=size){dial.width=size;dial.height=size;stakeView.forceLayout();col.forceLayout();super.onMeasure(widthSpec,heightSpec);}
+            }
+        };
+        sv.addView(col);
         LinearLayout top = ui.hbox(); top.setPadding(ui.dp(14), ui.dp(28), ui.dp(14), 0);
         FrameLayout back = fab("x", false, 40, v -> setGuiding(false));
         top.addView(back, new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)));
@@ -3555,6 +3601,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         stakeMsg = ui.label("", 15, ui.sub, false); stakeMsg.setGravity(Gravity.CENTER); stakeMsg.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); stakeMsg.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(4));
         col.addView(stakeMsg, new LinearLayout.LayoutParams(-1, -2));
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        compassDirections=directionsButton("guide-compass-google-maps");
+        LinearLayout.LayoutParams cd=ui.lp(ui.dp(152),ui.dp(44),0,0,0,0);cd.gravity=Gravity.END;cd.setMarginEnd(ui.dp(12));
+        root.addView(compassDirections,cd);
         LinearLayout bar = ui.hbox(); bar.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(16)); bar.setBackgroundColor(ui.card);
         bar.addView(fab(ui.ar ? "next" : "prev", false, 48, v -> step(-1)), new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
         Button done = ui.button(ui.t("Point done", "تمت النقطة"), true); done.setOnClickListener(v -> donePoint());
@@ -3562,6 +3611,36 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         bar.addView(fab(ui.ar ? "prev" : "next", false, 48, v -> step(1)), new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
         root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         return root;
+    }
+
+    private View directionsButton(String tag) {
+        int ink=ui.dark?0xffb5d9fa:0xff2c6599;
+        android.graphics.drawable.GradientDrawable outline=ui.round(ui.card,10);
+        outline.setStroke(ui.dp(1),ui.dark?0xff677c8f:0xffc6d8e8);
+        LinearLayout btn=new LinearLayout(this){
+            @Override public CharSequence getAccessibilityClassName(){return Button.class.getName();}
+        };
+        btn.setGravity(Gravity.CENTER);btn.setLayoutDirection(ui.ar?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);
+        btn.setPadding(ui.dp(8),0,ui.dp(8),0);
+        btn.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x334c88c8),
+                new android.graphics.drawable.InsetDrawable(outline,0,ui.dp(3),0,ui.dp(3)),null));
+        Icon route=icon(ui.ar?"directions-rtl":"directions",16,ink);btn.addView(route,new LinearLayout.LayoutParams(ui.dp(16),ui.dp(16)));
+        TextView label=ui.label(ui.t("Google Maps","خرائط جوجل"),13,ink,true);
+        label.setSingleLine(true);label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        if(Build.VERSION.SDK_INT>=26) label.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.setMarginStart(ui.dp(6));btn.addView(label,lp);
+        btn.setContentDescription(ui.t("Open directions to this point in Google Maps", "فتح الاتجاهات إلى هذه النقطة في خرائط جوجل"));
+        btn.setTag(tag);btn.setFocusable(true);btn.setOnClickListener(v -> openCurrentPointDirections());return btn;
+    }
+    private void openCurrentPointDirections() {
+        if(!guiding||selected<0||selected>=store.points.size())return;
+        Uri destination=PointDirections.destination(store.points.get(selected));
+        if(destination==null){Toast.makeText(this,ui.t("This point has no valid map coordinates", "لا تتوفر إحداثيات صالحة لهذه النقطة"),Toast.LENGTH_SHORT).show();return;}
+        Intent directions=new Intent(Intent.ACTION_VIEW,destination).addCategory(Intent.CATEGORY_BROWSABLE);
+        try {startActivity(new Intent(directions).setPackage("com.google.android.apps.maps"));return;} catch(ActivityNotFoundException|SecurityException ignored) {}
+        try {startActivity(directions);} catch(ActivityNotFoundException|SecurityException ignored) {
+            Toast.makeText(this,ui.t("No app can open these directions", "لا يوجد تطبيق يمكنه فتح هذه الاتجاهات"),Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void step(int d) {
@@ -3592,6 +3671,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private void updateGuide() {
         if (stakeView == null) return;
         boolean has = selected >= 0 && selected < store.points.size();
+        if(compassDirections!=null)compassDirections.setVisibility(has?View.VISIBLE:View.GONE);
+        if(mapDirections!=null)mapDirections.setVisibility(has?View.VISIBLE:View.GONE);
         if (!has) {
             stakeName.setText(ui.t("No point selected", "لم يتم اختيار نقطة"));
             stakeDist.setText("--"); stakeNE.setText(""); stakeAcc.setText(""); if (stakeTarget != null) stakeTarget.setText("");
@@ -4094,8 +4175,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             if(last != null && isMockFix(last)) onLocationChanged(last);
             else if (!fieldBlocked() && last != null && System.currentTimeMillis() - last.getTime() < 60000) loc = last;
         } catch (SecurityException ignored) { }
-        Sensor rv = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
-        if (rv != null) sm.registerListener(this, rv, SensorManager.SENSOR_DELAY_UI);
+    }
+
+    private void startHeadingSensor() {
+        Sensor rv=sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+        headingSensorRegistered=rv!=null&&sm.registerListener(this,rv,SensorManager.SENSOR_DELAY_UI);
     }
 
     Location previewLocation() {
@@ -4113,9 +4197,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (rc == REQ_LOC) { if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) startLocation(); else Toast.makeText(this, ui.t("Location permission is needed for guidance", "إذن الموقع مطلوب للتوجيه"), Toast.LENGTH_LONG).show(); }
     }
 
-    @Override protected void onResume() { super.onResume(); mapForeground=true; map.onResume(); if(drawingPreviewMap!=null)drawingPreviewMap.onResume(); MockLocationService.fieldListener=fieldMonitor; refreshFieldSimulation(); startLocation(); }
+    @Override protected void onResume() { super.onResume(); mapForeground=true; map.onResume(); if(drawingPreviewMap!=null)drawingPreviewMap.onResume(); MockLocationService.fieldListener=fieldMonitor; refreshFieldSimulation(); startHeadingSensor(); startLocation(); }
     @Override protected void onDestroy() { if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; if(mockUi!=null)mockUi.close(); if(earthwork!=null)earthwork.close(); if(gradeUi!=null)gradeUi.close(); if(kmzViewer!=null)kmzViewer.close(); if(drawingPreview!=null)drawingPreview.dismiss(); if(elementLabelMenu!=null)elementLabelMenu.close(); dismissSheet(); stopPlaceSearch(); super.onDestroy(); }
-    @Override protected void onPause() { super.onPause(); mapForeground=false; ((FollowMapView)map).clearTouch(); if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; map.onPause(); if(drawingPreviewMap!=null){drawingPreviewMap.clearTouch();drawingPreviewMap.onPause();} try { lm.removeUpdates(this); } catch (Exception ignored) { } sm.unregisterListener(this); if (kmzViewer != null) kmzViewer.activityPaused(); }
+    @Override protected void onPause() { super.onPause(); mapForeground=false; ((FollowMapView)map).clearTouch(); if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; map.onPause(); if(drawingPreviewMap!=null){drawingPreviewMap.clearTouch();drawingPreviewMap.onPause();} try { lm.removeUpdates(this); } catch (Exception ignored) { } sm.unregisterListener(this);headingSensorRegistered=false;trueMapHeadingAt=0; if (kmzViewer != null) kmzViewer.activityPaused(); }
 
     private static boolean isMockFix(Location l){ return Build.VERSION.SDK_INT>=31 ? l.isMock() : l.isFromMockProvider(); }
     private boolean fieldBlocked(){return MockLocationService.blocks() || foreignMock || fieldMinFixNs!=0;}
@@ -4177,16 +4261,35 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     @Override public void onProviderDisabled(String p) { if (LocationManager.GPS_PROVIDER.equals(p) && kmzViewer != null) kmzViewer.gps(null); }
     @Override public void onStatusChanged(String p, int s, Bundle b) { }
 
-    private final float[] rot = new float[9], ori = new float[3];
+    private final float[] rot = new float[9], screenRot=new float[9], ori = new float[3];
+    private long declinationFix;
+    private float declination;
     @Override public void onSensorChanged(SensorEvent e) {
-        SensorManager.getRotationMatrixFromVector(rot, e.values);
-        SensorManager.getOrientation(rot, ori);
-        float az = (float) Math.toDegrees(ori[0]);
-        if (loc != null) { GeomagneticField g = new GeomagneticField((float) loc.getLatitude(), (float) loc.getLongitude(), (float) loc.getAltitude(), System.currentTimeMillis()); az += g.getDeclination(); }
-        az = (az + 360) % 360;
-        if (!hasHeading) { heading = az; hasHeading = true; }
-        else { float d = ((az - heading + 540) % 360) - 180; heading = (heading + d * 0.2f + 360) % 360; }
-        if (guiding) updateGuide();
+        if(!mapForeground||e.values.length<3)return;
+        SensorManager.getRotationMatrixFromVector(rot,e.values);
+        int rotation=getWindowManager().getDefaultDisplay().getRotation();
+        boolean remapped=false;
+        if(rotation==Surface.ROTATION_90)remapped=SensorManager.remapCoordinateSystem(rot,SensorManager.AXIS_Y,SensorManager.AXIS_MINUS_X,screenRot);
+        else if(rotation==Surface.ROTATION_180)remapped=SensorManager.remapCoordinateSystem(rot,SensorManager.AXIS_MINUS_X,SensorManager.AXIS_MINUS_Y,screenRot);
+        else if(rotation==Surface.ROTATION_270)remapped=SensorManager.remapCoordinateSystem(rot,SensorManager.AXIS_MINUS_Y,SensorManager.AXIS_X,screenRot);
+        SensorManager.getOrientation(remapped?screenRot:rot,ori);
+        float az=(float)Math.toDegrees(ori[0]);if(!Float.isFinite(az))return;
+        Location fix=previewLocation();
+        if(fix!=null && declinationFix!=fix.getElapsedRealtimeNanos()) {
+            declination=new GeomagneticField((float)fix.getLatitude(),(float)fix.getLongitude(),(float)fix.getAltitude(),System.currentTimeMillis()).getDeclination();
+            declinationFix=fix.getElapsedRealtimeNanos();
+        }
+        if(fix!=null && e.accuracy!=SensorManager.SENSOR_STATUS_UNRELIABLE) {
+            // Do not claim a magnetic bearing is geographic north when true-north correction is unavailable.
+            final long now=SystemClock.elapsedRealtime(); final float corrected=MapHeading.wrap(az+declination);
+            trueMapHeading=now-trueMapHeadingAt>3000||trueMapHeadingAt==0?corrected:MapHeading.wrap(trueMapHeading+MapHeading.delta(corrected,trueMapHeading)*.35f);
+            trueMapHeadingAt=now;applyPhoneHeading(trueMapHeading);
+        }else trueMapHeadingAt=0;
+        if(loc!=null)az+=fix!=null?declination:new GeomagneticField((float)loc.getLatitude(),(float)loc.getLongitude(),(float)loc.getAltitude(),System.currentTimeMillis()).getDeclination();
+        az=MapHeading.wrap(az);
+        if(!hasHeading){heading=az;hasHeading=true;}
+        else heading=MapHeading.wrap(heading+MapHeading.delta(az,heading)*.2f);
+        if(guiding)updateGuide();
     }
     @Override public void onAccuracyChanged(Sensor s, int a) { }
 }
