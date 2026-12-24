@@ -80,6 +80,9 @@ public class MapHeadingModeFlowTest {
             ElementLabelChoices.save(a.store.prefs,ElementLabelMode.PROJECT,ElementLabelChoices.Group.LINES,ElementLabelMode.NAME_LENGTH);
             shot(root,null);assertFalse(a.displayedElementLabels().isEmpty());assertTrue(a.displayedElementLabels().stream().allMatch(x->x.endsWith(" m")&&!x.contains("\n")));
             a.map.getController().setZoom(16);a.map.getController().setCenter(CENTER);settle(root,360,760);shot(root,null);
+            assertTrue(a.displayedElementLabels().stream().allMatch(x->!x.contains("\n")));
+            // From far zoom, only restore the name after crossing the upper edge of the band.
+            a.map.getController().setZoom(16.15);a.map.getController().setCenter(CENTER);settle(root,360,760);shot(root,null);
             assertTrue(a.displayedElementLabels().stream().anyMatch(x->x.startsWith("Access road\n")));
             assertEquals("Access road",a.store.lines.get(0).sourceName);
         }
