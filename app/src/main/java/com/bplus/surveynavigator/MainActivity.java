@@ -1461,6 +1461,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         final List<List<GeoPoint>> lines = new ArrayList<>();
         final List<Boolean> closed = new ArrayList<>();
         final KmzPointLabels elementLabels=new KmzPointLabels(ui);
+        private final LineNameZoom lineNameZoom=new LineNameZoom();
         final java.util.Map<Integer,ElementLabelGeometry> labelGeometry=new java.util.HashMap<>();
         final Paint pp = new Paint(Paint.ANTI_ALIAS_FLAG), tp = new Paint(Paint.ANTI_ALIAS_FLAG), lp = new Paint(Paint.ANTI_ALIAS_FLAG), gp = new Paint(Paint.ANTI_ALIAS_FLAG), halo = new Paint(Paint.ANTI_ALIAS_FLAG), hfp = new Paint(Paint.ANTI_ALIAS_FLAG), selRing = new Paint(Paint.ANTI_ALIAS_FLAG), pwp = new Paint(Paint.ANTI_ALIAS_FLAG), prp = new Paint(Paint.ANTI_ALIAS_FLAG), mkSt = new Paint(Paint.ANTI_ALIAS_FLAG), mkSh = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint gRing = new Paint(Paint.ANTI_ALIAS_FLAG), gArrow = new Paint(Paint.ANTI_ALIAS_FLAG), gTxt = new Paint(Paint.ANTI_ALIAS_FLAG), gTxtH = new Paint(Paint.ANTI_ALIAS_FLAG), gChip = new Paint(Paint.ANTI_ALIAS_FLAG), gChipT = new Paint(Paint.ANTI_ALIAS_FLAG);   // guide-on-map ring/arrow (approved Dec 10)
@@ -1762,7 +1763,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             if (rotated) c.restore();
         }
         private void drawElementMeasurements(Canvas c,Projection pr,MapView mv,ElementLabelChoices choices,List<RectF> placed,int ptSize,boolean rotated){
-            if(!choices.hasShapes()||mv.getZoomLevelDouble()<14){elementLabels.clear();return;}
+            double zoom=mv.getZoomLevelDouble();
+            boolean showLineNames=lineNameZoom.update(zoom);
+            if(!choices.hasShapes()||zoom<14){elementLabels.clear();return;}
             elementLabels.start(mv.getWidth(),mv.getHeight(),elementLabelObstacles);
             Rect ob=new Rect();for(RectF p:placed){p.roundOut(ob);elementLabels.reserve(ob);}
             for(int i=0;i<pts.size();i++){
@@ -1777,7 +1780,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 if(store.hidden.contains(sl.layer==null?"":sl.layer)||sl.isLeader()||lines.get(i).isEmpty())continue;
                 boolean closedShape=sl.closed||sl.isCircle()||sl.isHatch()||sl.isCloud();
                 ElementLabelMode mode=choices.shape(closedShape);
-                if(!closedShape&&mv.getZoomLevelDouble()<16)mode=mode.withoutName();
+                if(!closedShape&&!showLineNames)mode=mode.withoutName();
                 if(mode==ElementLabelMode.HIDE||sl.sourceBoundary==2)continue;
                 if(mode==ElementLabelMode.NAME&&(sl.sourceName==null||sl.sourceName.trim().isEmpty()))continue;
                 // The first/last vertices are not enough to cull a long shape; avoid expensive measurement until it nears this viewport.

@@ -101,6 +101,7 @@ final class KmzPreviewMap extends FollowMapView {
         private final Map<KmzFeature,Rect> annotationHits=new IdentityHashMap<>();
         private final int[] xs,ys;
         private final KmzPointLabels labels;
+        private final LineNameZoom lineNameZoom=new LineNameZoom();
         private final ArrayList<List<GeoPoint>> lines=new ArrayList<>();
         private final ArrayList<Boolean> closed=new ArrayList<>();
         private final List<KmzFeature> features;
@@ -160,9 +161,10 @@ final class KmzPreviewMap extends FollowMapView {
                 if(priority>=0)labels.draw(canvas,pointNames[priority],xs[priority],ys[priority]);
                 for(int i=0;i<pointNames.length;i++)if(i!=priority)labels.draw(canvas,pointNames[i],xs[i],ys[i]);
             }
+            boolean showLineNames=lineNameZoom.update(getZoomLevelDouble());
             if(labelChoices.hasShapes()){
-                if(selected!=null)drawFeatureLabel(canvas,projection,selected,rotated);
-                for(KmzFeature f:features)if(f!=selected)drawFeatureLabel(canvas,projection,f,rotated);
+                if(selected!=null)drawFeatureLabel(canvas,projection,selected,rotated,showLineNames);
+                for(KmzFeature f:features)if(f!=selected)drawFeatureLabel(canvas,projection,f,rotated,showLineNames);
             }
             if(drawing!=null&&!hideDrawingText&&getZoomLevelDouble()>=16){
                 for(KmzFeature f:features){
@@ -174,11 +176,11 @@ final class KmzPreviewMap extends FollowMapView {
             }
             if(rotated)canvas.restore();
         }
-        private void drawFeatureLabel(Canvas canvas,Projection projection,KmzFeature f,boolean rotated){
+        private void drawFeatureLabel(Canvas canvas,Projection projection,KmzFeature f,boolean rotated,boolean showLineNames){
             if(f.type==KmzFeature.Type.POINT||f.source==null||drawing!=null&&drawing.blocks.contains(f))return; // older caches have no exact names or validated measurements
             boolean polygon=f.type==KmzFeature.Type.POLYGON||f.type==KmzFeature.Type.OUTLINE;
             ElementLabelMode labelMode=labelChoices.shape(polygon);
-            if(!polygon&&getZoomLevelDouble()<16)labelMode=labelMode.withoutName();
+            if(!polygon&&!showLineNames)labelMode=labelMode.withoutName();
             if(labelMode==ElementLabelMode.HIDE)return;
             if((labelMode==ElementLabelMode.AREA&&!Double.isFinite(f.area))||(labelMode==ElementLabelMode.LENGTH&&!Double.isFinite(f.length)))return;
             if((f.source.name==null||f.source.name.trim().isEmpty())&&labelMode==ElementLabelMode.NAME)return;
