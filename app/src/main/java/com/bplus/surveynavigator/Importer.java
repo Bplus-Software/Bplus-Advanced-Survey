@@ -7,6 +7,7 @@ import java.util.*;
 public final class Importer {
     public static final class Pt {
         public String name; public double e, n, z; public boolean hz; public String layer = ""; public String code = "";
+        boolean cadNameFromDrawingText;
         public Pt(String name, double e, double n, double z) { this.name = name; this.e = e; this.n = n; this.z = z; }
         public Pt hasZ(boolean v) { hz = v; return this; }
     }
@@ -528,7 +529,7 @@ public final class Importer {
         }
         pairs.sort((a, b) -> a[0] != b[0] ? Double.compare(a[0], b[0]) : Double.compare(a[1], b[1]));
         boolean[] pu = new boolean[r.points.size()], tu = new boolean[r.texts.size()]; int named = 0;
-        for (double[] q : pairs) { int pi = (int) q[2], ti = (int) q[3]; if (pu[pi] || tu[ti]) continue; pu[pi] = tu[ti] = true; r.points.get(pi).name = r.texts.get(ti).text; named++; }
+        for (double[] q : pairs) { int pi = (int) q[2], ti = (int) q[3]; if (pu[pi] || tu[ti]) continue; pu[pi] = tu[ti] = true; Pt point=r.points.get(pi); point.name=r.texts.get(ti).text; point.cadNameFromDrawingText=true; named++; }
         java.util.List<Txt> rest = new java.util.ArrayList<>();
         for (int ti = 0; ti < r.texts.size(); ti++) if (!tu[ti]) rest.add(r.texts.get(ti));
         r.texts = rest;

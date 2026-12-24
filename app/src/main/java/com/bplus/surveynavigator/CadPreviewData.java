@@ -21,8 +21,9 @@ final class CadPreviewData {
         List<Importer.Pt> points=new ArrayList<>();List<Importer.Line> lines=new ArrayList<>();List<KmzFeature> features=new ArrayList<>();
         for(Store.SPoint p:drawing.points){
             double[] ll=p.latLon();if(!valid(ll))continue;
-            // CAD POINT readers assign their own sequence IDs; do not call them source names.
-            KmzFeature.Source src=source(null,p.layer);
+            // Preserve labels already tied to original drawing text by the CAD reader.
+            // Never present a generated sequence ID as source text.
+            KmzFeature.Source src=source("dxf-preview-map".equals(mapTag)&&p.cadNameFromDrawingText?p.name:null,p.layer);
             if(p.code!=null&&!p.code.isEmpty())field(src,"code",p.code);
             KmzFeature f=new KmzFeature(KmzFeature.Type.POINT,src,points.size(),1,true,p.hasZ?p.z:Double.NaN,"");
             points.add(new Importer.Pt(p.name,ll[1],ll[0],p.z));features.add(f);drawingCoordinates.put(f,new double[]{p.e,p.n});

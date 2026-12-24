@@ -13,6 +13,8 @@ import java.util.List;
 public final class Store {
     public static final class SPoint {
         public String name; public double e, n, z; public boolean hasZ; public String crs; public boolean reached; public String layer = ""; public String code = ""; public String zs = ""; public String zg = "";   /* zs: Z source ("" unknown, file, manual, vertices, converted); zg: geoid label when the app applied one (approved Dec 11) */
+        // Temporary CAD view provenance; never written to a project.
+        boolean cadNameFromDrawingText;
         public double[] latLon() { return Crs.fromKey(crs).toLatLon(e, n); }
     }
     public static final class SLine {
