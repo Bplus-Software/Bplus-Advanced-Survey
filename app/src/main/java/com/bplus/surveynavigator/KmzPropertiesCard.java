@@ -72,6 +72,8 @@ final class KmzPropertiesCard extends LinearLayout {
         if(f.source!=null){
             heading("Original file data","بيانات الملف الأصلية");
             if(isAnnotation(f))row(t("Original text","النص الأصلي"),drawing.annotations.get(f),false);
+            else if(drawing!=null&&f.type==KmzFeature.Type.POINT&&f.source.name!=null)
+                row(t("Name from nearby drawing text","الاسم من نص الرسم المجاور"),f.source.name,false);
             else row(t("Original name","الاسم الأصلي"),f.source.name==null?unavailable():f.source.name,false);
             if(f.type==KmzFeature.Type.POINT&&!isAnnotation(f)){
                 String zLabel=drawing!=null&&drawing.convertedFeet?t("Elevation converted to metres","المنسوب محوّل إلى متر"):t("Altitude in file","المنسوب في الملف");

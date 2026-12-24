@@ -37,7 +37,7 @@ final class CadImportData {
     static Importer.Result dwgSelection(Importer.Result src, Set<String> layers, double f) {
         Importer.Result dst = new Importer.Result(); dst.skipped = src.skipped;
         for (Importer.Pt p : src.points) if(picked(layers,p.layer)) {
-            Importer.Pt q = new Importer.Pt(p.name,p.e*f,p.n*f,p.z*f).hasZ(p.hz);q.layer=p.layer;q.code=p.code;dst.points.add(q);
+            Importer.Pt q = new Importer.Pt(p.name,p.e*f,p.n*f,p.z*f).hasZ(p.hz);q.layer=p.layer;q.code=p.code;q.cadNameFromDrawingText=p.cadNameFromDrawingText;dst.points.add(q);
         }
         for (Importer.Line l : src.lines) if(picked(layers,l.layer)) dst.lines.add(dwgLine(l,f));
         for (Importer.Txt t : src.texts) if(picked(layers,t.layer)) {
@@ -83,7 +83,7 @@ final class CadImportData {
         List<Store.SPoint> validPoints = new ArrayList<>();
         for (Importer.Pt p : r.points) {
             if (layers != null && !layers.contains(p.layer)) continue;
-            Store.SPoint s = new Store.SPoint(); s.name = p.name; s.e = p.e; s.n = p.n; s.z = p.z; s.hasZ = p.hz; s.crs = crs.key; s.layer = p.layer == null || p.layer.equals("0") ? "" : p.layer; s.code = p.code == null ? "" : p.code; s.zs = "file";
+            Store.SPoint s = new Store.SPoint(); s.name = p.name; s.e = p.e; s.n = p.n; s.z = p.z; s.hasZ = p.hz; s.crs = crs.key; s.layer = p.layer == null || p.layer.equals("0") ? "" : p.layer; s.code = p.code == null ? "" : p.code; s.zs = "file"; s.cadNameFromDrawingText=p.cadNameFromDrawingText;
             double[] ll = s.latLon();
             if (!Double.isFinite(ll[0]) || !Double.isFinite(ll[1]) || Math.abs(ll[0]) > 90 || Math.abs(ll[1]) > 180) { bad++; continue; }
             validPoints.add(s);
