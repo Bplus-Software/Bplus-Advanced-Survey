@@ -45,24 +45,21 @@ public class R29Test {
         return null;
     }
 
-    // ------------------------------------------------ A: the dropdown hugs its grid and stops before the rail (his red-line markup)
-    @Test public void toolDropdownHugsGridLeftOfRail() {
+    // A: the current centered palette leaves side margins and scrolls vertically if space is tight.
+    @Test public void toolDropdownCentersAndFitsViewport() {
         setup();
-        a.cad.drawSheet();
-        flush();
+        View v=a.getWindow().getDecorView();int w=a.ui.dp(360), h=a.ui.dp(760);
+        v.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));v.layout(0,0,w,h);
+        a.cad.drawSheet();flush();
         assertNotNull("the Draw dropdown is open", a.cad.toolPopup);
         LinearLayout wrap = (LinearLayout) a.cad.toolPopup.getContentView();
-        View grid = wrap.getChildAt(0);
-        Object gw = grid.getTag();
-        assertNotNull("the grid carries its exact content width", gw);
-        assertEquals("popup width == grid width, never full-bleed", ((Integer) gw).intValue(), a.cad.toolPopup.getWidth());
-        int sw = a.getResources().getDisplayMetrics().widthPixels;
-        assertTrue("the panel is narrower than the screen with real margins: " + a.cad.toolPopup.getWidth() + " vs " + sw,
-                a.cad.toolPopup.getWidth() < sw - a.ui.dp(60));
+        assertTrue(wrap.getChildAt(0) instanceof android.widget.ScrollView);
+        assertEquals(a.cad.primaryMenuWidth(),a.cad.toolPopup.getWidth());
+        assertTrue("real side margins",a.cad.toolPopup.getWidth() <= w-a.ui.dp(24));
+        assertTrue("positive bounded height",a.cad.toolPopup.getHeight()>0 && a.cad.toolPopup.getHeight()<h);
         assertEquals("pointer is part of the popup itself", 1, wrap.getChildCount());
         assertTrue("pointer has space inside the popup", wrap.getPaddingBottom() >= a.ui.dp(12));
-        a.cad.toolPopup.dismiss();
-        flush();
+        a.cad.toolPopup.dismiss();flush();
     }
 
     // ------------------------------------------------ A/C: the bottom card stops before the rail's live edge

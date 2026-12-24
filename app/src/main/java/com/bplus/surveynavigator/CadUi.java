@@ -3325,7 +3325,7 @@ final class CadUi {
                 field(box,fieldLabel(ui.t("North (m, negative = south)", "شمال (م، سالب = جنوب)")),dn);
                 ui.dlg(a).setTitle(act.equals("move") ? ui.t("Move", "تحريك") : ui.t("Copy", "نسخ")).setView(box).setPositiveButton(ui.t("OK", "حسنًا"), (d, w) -> {
                     try { double e = Double.parseDouble(de.getText().toString()), n = Double.parseDouble(dn.getText().toString());
-                if (!Double.isFinite(e) || !Double.isFinite(n)) throw new NumberFormatException();
+                        if (!Double.isFinite(e) || !Double.isFinite(n)) throw new NumberFormatException();
                         store.pushUndo(); List<double[]> m = Geo.move(lls(l), e, n);
                         if (act.equals("move")) writeBack(l, m); else { Store.SLine c = new Store.SLine(); c.crs = l.crs; c.layer = l.layer; c.closed = l.closed; c.pts = new ArrayList<>(l.pts); c.kind = l.kind; c.param = l.param; c.color = l.color; c.colorRgb = l.colorRgb; writeBack(c, m); store.lines.add(c); selIdx = store.lines.size() - 1; }
                         store.edited(); changed();
