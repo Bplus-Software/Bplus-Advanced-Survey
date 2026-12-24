@@ -200,13 +200,13 @@ public class Ui22Test {
     @Test public void railKeepsEdgeInset() throws Exception {
         setup("en");
         s.prefs.edit().putFloat("railX", 0.999f).putFloat("railY", 0.4f).apply();   // saved flush at the right edge (his device state)
-        Field ff = MainActivity.class.getDeclaredField("mapNormalFabs"); ff.setAccessible(true);
-        View fabs = (View) ff.get(a);
-        Method m = MainActivity.class.getDeclaredMethod("applyRailPos", android.widget.FrameLayout.class, LinearLayout.class); m.setAccessible(true);
-        android.widget.FrameLayout root = (android.widget.FrameLayout) fabs.getParent();
-        m.invoke(a, root, fabs);
-        android.widget.FrameLayout.LayoutParams p = (android.widget.FrameLayout.LayoutParams) fabs.getLayoutParams();
-        int rightEdge = p.leftMargin + fabs.getWidth();
-        assertTrue("rail keeps a 12dp inset from the right edge", rightEdge <= root.getWidth() - a.ui.dp(12) + 1);
+        View container = a.mapRail();
+        android.widget.FrameLayout root = (android.widget.FrameLayout) container.getParent();
+        int w=a.ui.dp(360), h=a.ui.dp(760);
+        root.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));
+        root.layout(0,0,w,h);
+        View add=container.findViewWithTag("map-add"); assertNotNull(add);
+        assertEquals("standalone Add keeps its fixed right inset even with the old rail position saved",a.ui.dp(12),root.getWidth()-container.getRight());
+        assertEquals("standalone Add keeps its fixed bottom inset",a.ui.dp(108),root.getHeight()-container.getBottom());
     }
 }

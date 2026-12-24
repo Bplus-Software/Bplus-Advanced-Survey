@@ -159,11 +159,11 @@ public class R28Test {
         assertEquals("3 cells + 2 vertical hairlines - NO blank padding cells", 5, row2.getChildCount());
         View cell = row1.getChildAt(0);
         int cellW = cell.getLayoutParams().width;
-        assertTrue("cell width never exceeds 56dp, got " + cellW, cellW <= a.ui.dp(56));
-        int gridW = ((Integer) g.getTag());
-        assertEquals("grid width = cells + hairlines + padding", 5 * cellW + 4 * a.ui.dp(1) + a.ui.dp(4), gridW);
-        assertTrue("the whole grid stops before the rail's default edge, got " + gridW,
-                gridW <= a.getResources().getDisplayMetrics().widthPixels - a.ui.dp(66) - a.ui.dp(12));   // 58dp rail + 8dp gap + 12dp left margin
+        int gridW = a.cad.primaryMenuWidth();
+        assertTrue("caption cell has at least 54dp",cellW >= a.ui.dp(54));
+        assertTrue("full row plus real hairlines and padding fits the centered window",
+                5 * cellW + 4 * a.ui.dp(1) + a.ui.dp(8) <= gridW);
+        assertEquals(gridW, hd.getLayoutParams().width);
     }
 
     // ------------------------------------------------ Select similar keeps the tapped element marked (device feedback Dec 10)

@@ -100,8 +100,12 @@ public class R15Test {
         File dir = new File(System.getProperty("shots", "/tmp/shots")); dir.mkdirs();
         for (String lang : new String[]{"ar", "en"}) {
             MainActivity a = app(lang); layout(a); boolean ar = lang.equals("ar");
-            a.cad.setMode(CadUi.CIRCLE); assertEquals(0, edits(a.cad.card)); tap(a, 553000, 2734000); assertEquals(1, edits(a.cad.card));
-            assertNotNull(find(a.cad.card, ar ? "تحديد نصف القطر" : "Set radius")); assertNotNull(find(a.cad.card, ar ? "إنشاء الدائرة" : "Create circle")); assertNotNull(find(a.cad.card, ar ? "القطر" : "Diameter"));
+            a.cad.setMode(CadUi.CIRCLE); assertEquals(0, edits(a.cad.card)); tap(a, 553000, 2734000);
+            assertEquals("typing is optional until the user picks it",0,edits(a.cad.card));
+            assertNotNull(find(a.cad.card, ar ? "استخدم نصف القطر من الخريطة" : "Use map radius"));
+            View type=find(a.cad.card,ar ? "اكتب المقاس" : "Type a size");assertNotNull(type);assertTrue(type.performClick());
+            assertEquals(1, edits(a.cad.card));
+            assertNotNull(find(a.cad.card, ar ? "إنشاء" : "Create")); assertNotNull(find(a.cad.card, ar ? "القطر" : "Diameter"));
             layout(a); shot(a, dir, "r15-circle-" + lang);
             a.cad.setMode(CadUi.SELECT); a.cad.setMode(CadUi.RECT); assertEquals(0, edits(a.cad.card)); tap(a, 553000, 2734000); assertEquals(2, edits(a.cad.card));
             assertNotNull(find(a.cad.card, ar ? "إنشاء المستطيل" : "Create rectangle")); assertNotNull(find(a.cad.card, ar ? "الركن المقابل" : "Opposite corner"));

@@ -100,8 +100,8 @@ public class R30Test {
         for (View button : new View[]{a.cad.drawBtn, a.cad.editBtn, a.cad.measBtn}) {
             button.performClick(); idle();
             LinearLayout panel = (LinearLayout) a.cad.toolPopup.getContentView();
-            assertEquals(-2, a.cad.toolPopup.getHeight());
-            int w = a.cad.toolPopup.getWidth(); layout(panel, w, 0);
+            int hCap = a.cad.toolPopup.getHeight(); assertTrue(hCap > 0 && hCap < a.ui.dp(760));
+            int w = a.cad.toolPopup.getWidth(); layout(panel, w, hCap);
             int[] aXY = new int[2], pXY = new int[2]; button.getLocationOnScreen(aXY); panel.getLocationOnScreen(pXY);
             int cx = aXY[0] + button.getWidth() / 2 - pXY[0], h = panel.getHeight();
             assertTrue(cx > 0 && cx < w);
@@ -177,9 +177,12 @@ public class R30Test {
         Dialog detail = layerDetails();
         find(detail.getWindow().getDecorView(), "Lineweight").performClick(); idle();
         LinearLayout weights = (LinearLayout) find(a.openSheet.getWindow().getDecorView(), "inlineWeight");
-        assertNotNull(weights); assertEquals(2, weights.getChildCount());
-        assertEquals(4, ((ViewGroup) weights.getChildAt(0)).getChildCount());
-        assertEquals(3, ((ViewGroup) weights.getChildAt(1)).getChildCount());
+        assertNotNull(weights);
+        assertTrue("default lineweight is a separate full-width choice",weights.getChildAt(0) instanceof TextView);
+        int count=1;for(int i=1;i<weights.getChildCount();i++) {
+            int columns=((ViewGroup)weights.getChildAt(i)).getChildCount();assertTrue(columns>0 && columns<=3);count+=columns;
+        }
+        assertEquals(Store.LWEIGHTS.length,count);
         find(weights, "1.00 mm").performClick(); idle(); assertEquals(100, a.store.layerDef("DRAW").weight);
         a.store.layerDef("DRAW").color = 123;
         find(a.openSheet.getWindow().getDecorView(), "Color").performClick(); idle();

@@ -328,13 +328,23 @@ public class Layout31Test {
         if (clear) assertTrue("uncovered zoom-out works", a.map.getZoomLevelDouble() < z0);
         else assertEquals("covered zoom cannot fire", z0, a.map.getZoomLevelDouble(),0);
         if (!a.cad.card.isShown()) { selectLine(); layoutMap(); }
-        float[] plus = center(((ViewGroup) a.mapRail()).getChildAt(2));   // uncovered Add opens its menu
+        View add = root.findViewWithTag("map-add");
+        assertNotNull("Add is a standalone map control", add);
+        float[] plus = center(add);
+        boolean addUncovered = add.getVisibility() == View.VISIBLE;
         tap(root, plus[0], plus[1]);
-        assertNotNull("Add still opens its menu with the card open", a.addPopup);
-        a.addPopup.dismiss(); idle();
+        if (addUncovered) {
+            assertNotNull("Uncovered Add opens its menu", a.addPopup);
+            a.addPopup.dismiss(); idle();
+        } else assertNull("Covered Add cannot open a menu", a.addPopup);
+        if (!a.cad.card.isShown()) { selectLine(); layoutMap(); }
         float[] x = center(a.cad.cardX);   // (c) the X closes the card
         tap(root, x[0], x[1]);
         assertEquals("the close X works", View.GONE, a.cad.card.getVisibility());
+        layoutMap();
+        assertEquals(View.VISIBLE, add.getVisibility());
+        assertArrayEquals("the Add button returns at the same pixels", plus, center(add), 0f);
+        tap(root, plus[0], plus[1]); assertNotNull("Add works once uncovered",a.addPopup);a.addPopup.dismiss();idle();
         a.finish();   // Arabic: same routing on the RTL layout
         RuntimeEnvironment.getApplication().getSharedPreferences("sn", 0).edit().putString("lang", "ar").commit();
         a = Robolectric.buildActivity(MainActivity.class).setup().get();

@@ -50,6 +50,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private KmzViewerUi kmzViewer;
     private byte[] pendingBytes;
     private String pendingExport, pendingMime;
+    // Both flags and the picker payload belong to the UI thread.
+    private boolean exportPreparing, exportPickerOpen;
     Store store; Ui ui;
     private FrameLayout content; private final View[] panels = new View[4]; private View guidePanel; private int tab = 0;
     private LinearLayout nav;
@@ -2476,6 +2478,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     private void doExport(final ExportCfg c) {
+        if (exportBusy()) return;
         pendingBytes = null; pendingExport = null;
         final String fname = exportFileName(c);
         final java.util.List<Store.SPoint> pts = c.only != null ? c.only : store.points;
@@ -2487,8 +2490,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             default: break;
         }
         if (pendingExport != null) { pendingName = fname; newFileDialog(); return; }
-        final boolean dxf = c.format.equals("dxf");
-        if (dxf) {   // Java writers: AC1018 (exact 24-bit color, default) or R12 (ACI only)
+        if (c.format.equals("dxf")) {   // Java writers: AC1018 (exact 24-bit color, default) or R12 (ACI only)
             pendingExport = c.ver == -1 ? Exporter.dxf(store.points, store.lines, store.texts, c.crs, c.withPoints, c.withLines, c.pdmode, c.pdsize)
                                         : Exporter.dxf2000(store.points, store.lines, store.texts, c.crs, c.withPoints, c.withLines, c.pdmode, c.pdsize, store.layers);
             pendingMime = "application/dxf"; pendingName = fname;
@@ -2499,26 +2501,31 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             final byte[] spec;
             try { spec = Exporter.dwgSpec(store.points, store.lines, store.texts, c.crs, c.withPoints, c.withLines).getBytes("UTF-8"); }
             catch (Exception ex) { toast(ui.t("Could not create the file: ", "تعذر إنشاء الملف: ") + ex.getMessage()); return; }
-            toast(dxf ? ui.t("Creating the DXF file...", "جارٍ إنشاء ملف DXF...") : ui.t("Creating the DWG file...", "جارٍ إنشاء ملف DWG..."));
+            final int version = c.ver, pointMode = c.pdmode;
+            final double pointSize = c.pdsize;
+            final File cache = getCacheDir();
+            exportPreparing = true;
+            toast(ui.t("Creating the DWG file...", "جارٍ إنشاء ملف DWG..."));
             new Thread(() -> {
-                File tmp = new File(getCacheDir(), dxf ? "export.dxf" : "export.dwg"); byte[] out = null; String err = null; tmp.delete();
-                try {
-                    int rc = dxf ? DwgNative.writeDxf(tmp.getAbsolutePath(), spec, c.ver, c.pdmode, c.pdsize) : DwgNative.write(tmp.getAbsolutePath(), spec, c.ver, c.pdmode, c.pdsize);
-                    if (rc != 0 || !tmp.exists() || tmp.length() < 100) err = ui.t("Could not create the file (code ", "تعذر إنشاء الملف (الرمز ") + rc + ").";
-                    else {
-                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(); byte[] buf = new byte[8192];
-                        try (java.io.FileInputStream fi = new java.io.FileInputStream(tmp)) { int n; while ((n = fi.read(buf)) > 0) bo.write(buf, 0, n); }
-                        out = bo.toByteArray();
-                    }
-                } catch (Throwable ex) { err = ui.t("Could not create the file: ", "تعذر إنشاء الملف: ") + ex.getMessage(); }
-                finally { tmp.delete(); }
-                final byte[] fo = out; final String fe = err;
+                byte[] out = null;
+                String error = null;
+                try { out = DwgExportFile.build(cache, spec, version, pointMode, pointSize, DwgNative::write); }
+                catch (IOException | RuntimeException | LinkageError ex) { error = ex.getMessage(); }
+                final byte[] result = out;
+                final String failure = error;
                 runOnUiThread(() -> {
-                    if (fe != null) { toast(fe); return; }
-                    pendingBytes = fo; pendingMime = dxf ? "application/dxf" : "application/octet-stream"; pendingName = fname; pendingExport = "";
-                    newFileDialog();
+                    exportPreparing = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    if (result == null) {
+                        toast(ui.t("Could not create the DWG file", "تعذر إنشاء ملف DWG") + (failure == null ? "" : ": " + failure));
+                        return;
+                    }
+                    try { saveBytes(result, "application/octet-stream", fname); }
+                    catch (android.content.ActivityNotFoundException ex) {
+                        toast(ui.t("No app can save this file", "لا يوجد تطبيق لحفظ هذا الملف"));
+                    }
                 });
-            }).start();
+            }, "dwg-export").start();
             return;
         }
         toast(ui.t("DWG export is not available on this phone type. Use DXF.", "تصدير DWG غير متاح على هذا النوع من الهواتف. استخدم DXF."));
@@ -2527,7 +2534,21 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private String pendingName;
 
     /** Save arbitrary bytes through the system create-document dialog (used by reports). */
-    void saveBytes(byte[] data, String mime, String name) { pendingBytes = data; pendingExport = ""; pendingMime = mime; pendingName = name; newFileDialog(); }
+    void saveBytes(byte[] data, String mime, String name) {
+        if (exportBusy()) return;
+        pendingBytes = data; pendingExport = ""; pendingMime = mime; pendingName = name;
+        newFileDialog();
+    }
+
+    private boolean exportBusy() {
+        if (!exportPreparing && !exportPickerOpen) return false;
+        toast(ui.t("Finish the current export first", "أكمل عملية التصدير الحالية أولًا"));
+        return true;
+    }
+
+    private void clearExport() {
+        exportPickerOpen = false; pendingBytes = null; pendingExport = null; pendingMime = null; pendingName = null;
+    }
 
     void goToMap() { showTab(0); }
 
@@ -2564,8 +2585,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     private void newFileDialog() {
+        if (exportBusy() || pendingExport == null) return;
         Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(pendingMime).putExtra(Intent.EXTRA_TITLE, pendingName);
-        startActivityForResult(i, REQ_SAVE);
+        exportPickerOpen = true;
+        try { startActivityForResult(i, REQ_SAVE); }
+        catch (RuntimeException ex) { clearExport(); throw ex; }
     }
 
     /** True when the system gave us write access to the DXF this project was imported from. */
@@ -2578,11 +2602,12 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     void exportSheet() {
         if(cad!=null) cad.cancelPendingEdit();
         final boolean[] replace = {false}; final Dialog[] h = new Dialog[1]; final LinearLayout b = ui.vbox();
+        final String project = store.currentId(), original = store.srcUri, title = store.srcName, draft = pendingExport;
         Runnable[] draw = new Runnable[1];
         draw[0] = () -> {
             b.removeAllViews();
             LinearLayout fr = ui.hbox(); fr.addView(icon("folder", 18, ui.sub));
-            TextView ft = ui.label(ui.t("Original file: ", "الملف الأصلي: ") + store.srcName, 13, ui.sub, false); ft.setPaddingRelative(ui.dp(8), 0, 0, 0); ft.setTextDirection(View.TEXT_DIRECTION_LOCALE); fr.addView(ft); b.addView(fr, ui.lp(-1, -2, 0, 4, 0, 10));
+            TextView ft = ui.label(ui.t("Original file: ", "الملف الأصلي: ") + title, 13, ui.sub, false); ft.setPaddingRelative(ui.dp(8), 0, 0, 0); ft.setTextDirection(View.TEXT_DIRECTION_LOCALE); fr.addView(ft); b.addView(fr, ui.lp(-1, -2, 0, 4, 0, 10));
             String[][] o = {{"save", ui.t("Replace original file", "استبدال الملف الأصلي"), ui.t("Same name, same place", "نفس الاسم ونفس المكان")}, {"plus", ui.t("Save as new file", "حفظ كملف جديد"), ui.t("You pick name and place", "تختار الاسم والمكان")}};
             for (int i = 0; i < 2; i++) {
                 final int k = i; boolean on = (i == 0) == replace[0];
@@ -2596,7 +2621,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 r.setOnClickListener(v -> { replace[0] = k == 0; draw[0].run(); }); b.addView(r, ui.lp(-1, -2, 0, 0, 0, 8));
             }
             b.addView(ui.label(ui.t("If the original is read-only (for example a file received in WhatsApp) the system refuses and you can save a new file instead.", "لو الملف الأصلي للقراءة فقط (مثل ملف جاي من واتساب) النظام يرفض وتقدر تحفظ ملف جديد."), 12, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 10));
-            Button ex = ui.button(ui.t("Export", "تصدير"), true); ex.setOnClickListener(v -> { h[0].dismiss(); if (replace[0]) confirmReplace(); else newFileDialog(); });
+            Button ex = ui.button(ui.t("Export", "تصدير"), true); ex.setOnClickListener(v -> {
+                h[0].dismiss();
+                if (!sameExportDraft(draft)) return;
+                if (replace[0]) {
+                    if (sameOriginalForReplace(project, original)) confirmReplace();
+                } else newFileDialog();
+            });
             b.addView(ex, new LinearLayout.LayoutParams(-1, ui.dp(50)));
         };
         draw[0].run();
@@ -2604,18 +2635,30 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     void confirmReplace() {
+        final String project = store.currentId(), original = store.srcUri, draft = pendingExport;
         cad.choice(ui.t("Replace file?", "استبدال الملف؟"),
                 ui.t("This overwrites ", "سيتم الكتابة فوق ") + ui.iso(store.srcName) + ui.t(". Only points, lines, shapes and texts are written. Anything else in the original (blocks, hatches, dimensions) is not kept. It cannot be undone.", ". يُكتب فقط النقاط والخطوط والأشكال والنصوص. أي شيء آخر في الأصل (بلوكات، تظليل، أبعاد) لا يُحفظ. لا يمكن التراجع."),
-                new String[]{ui.t("Save as new", "حفظ كجديد"), ui.t("Replace", "استبدال")}, new int[]{1, 3}, new Runnable[]{this::newFileDialog, this::doReplace}, true);
+                new String[]{ui.t("Save as new", "حفظ كجديد"), ui.t("Replace", "استبدال")}, new int[]{1, 3}, new Runnable[]{() -> { if (sameExportDraft(draft)) newFileDialog(); }, () -> doReplace(project, original, draft)}, true);
     }
 
-    private void doReplace() {
+    private boolean sameExportDraft(String draft) {
+        return draft != null && pendingExport == draft && !exportBusy();
+    }
+
+    private boolean sameOriginalForReplace(String project, String original) {
+        if (project.equals(store.currentId()) && original != null && original.equals(store.srcUri) && canReplace()) return true;
+        toast(ui.t("The original file changed or is no longer writable. Start the export again.", "تغيّر الملف الأصلي أو لم يعد قابلًا للكتابة. ابدأ التصدير مرة أخرى."));
+        return false;
+    }
+
+    private void doReplace(String project, String original, String draft) {
+        if (!sameExportDraft(draft) || !sameOriginalForReplace(project, original)) return;
         try {
-            writeExport(Uri.parse(store.srcUri), pendingExport.getBytes("UTF-8"));
-            Toast.makeText(this, ui.t("Original file replaced", "تم استبدال الملف الأصلي"), Toast.LENGTH_LONG).show(); pendingExport = null;
+            writeExport(Uri.parse(original), draft.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            Toast.makeText(this, ui.t("Original file replaced", "تم استبدال الملف الأصلي"), Toast.LENGTH_LONG).show(); clearExport();
         } catch (Exception ex) {
             cad.choice(ui.t("Could not replace", "تعذر الاستبدال"), ui.t("Writing the original did not finish. The file provider may have made a partial change. Save a new copy instead?", "الكتابة على الملف الأصلي ما اكتملتش، وممكن يكون اتغير جزئيًا. تحفظ نسخة جديدة بدلًا منه؟"),
-                    new String[]{ui.t("Cancel", "إلغاء"), ui.t("Save as new", "حفظ كجديد")}, new int[]{1, 0}, new Runnable[]{null, this::newFileDialog}, true);
+                    new String[]{ui.t("Cancel", "إلغاء"), ui.t("Save as new", "حفظ كجديد")}, new int[]{1, 0}, new Runnable[]{null, () -> { if (sameExportDraft(draft)) newFileDialog(); }}, true);
         }
     }
 
@@ -2633,7 +2676,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         } catch (Exception ex) {
             Toast.makeText(this, ui.t("Could not save: ", "تعذر الحفظ: ") + ex.getMessage(), Toast.LENGTH_LONG).show();
         }
-        pendingExport = null; pendingBytes = null;
+        finally { clearExport(); }
     }
 
 
@@ -2652,7 +2695,12 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if(req==EarthworkUi.REQUEST_FILE){if(earthwork!=null)earthwork.onFile(res==RESULT_OK && data!=null ? data.getData() : null);return;}
-        if (req == REQ_SAVE && res == RESULT_OK && data != null && data.getData() != null && pendingExport != null) { finishSave(data.getData()); return; }
+        if (req == REQ_SAVE) {
+            if (!exportPickerOpen) return;
+            if (res == RESULT_OK && data != null && data.getData() != null && pendingExport != null) finishSave(data.getData());
+            else clearExport();
+            return;
+        }
         if (req == REQ_CONV_FILE && res == RESULT_OK && data != null && data.getData() != null) { if (activeConvert != null) activeConvert.onFile(data.getData()); return; }
         if (req == REQ_GEOID_FILE && res == RESULT_OK && data != null && data.getData() != null) { importGeoid(data.getData()); return; }
         if (req == REQ_KMZ_VIEW) {

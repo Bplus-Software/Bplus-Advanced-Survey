@@ -8,7 +8,8 @@ public final class DwgNative {
     private static boolean ok;
     static { try { System.loadLibrary("dwgjni"); ok = true; } catch (Throwable t) { ok = false; } }
     public static boolean available() { return ok; }
-    static native byte[] read(String path);
-    static native int write(String path, byte[] spec, int ver, int pdmode, double pdsize);
-    static native int writeDxf(String path, byte[] spec, int ver, int pdmode, double pdsize);
+    // Serialise entry to LibreDWG. The JNI writers set process-wide options during a write.
+    static synchronized native byte[] read(String path);
+    static synchronized native int write(String path, byte[] spec, int ver, int pdmode, double pdsize);
+    static synchronized native int writeDxf(String path, byte[] spec, int ver, int pdmode, double pdsize);
 }
