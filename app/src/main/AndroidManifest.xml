@@ -67,6 +67,13 @@
                 <data android:mimeType="application/vnd.google-earth.kml+xml"/>
                 <data android:mimeType="application/vnd.google-earth.kmz"/>
             </intent-filter>
+            <!-- Some apps expose drawings as generic binary streams through opaque content URIs.
+                 Only the CAD gate in handleIncoming may accept these unidentified files. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="content" android:mimeType="application/octet-stream"/>
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
@@ -79,6 +86,14 @@
                 <data android:pathPattern=".*\\..*\\.dwg"/>
                 <data android:pathPattern=".*\\.DWG"/>
                 <data android:pathPattern=".*\\..*\\.DWG"/>
+                <data android:pathSuffix=".dwg"/>
+                <data android:pathSuffix=".dwG"/>
+                <data android:pathSuffix=".dWg"/>
+                <data android:pathSuffix=".dWG"/>
+                <data android:pathSuffix=".Dwg"/>
+                <data android:pathSuffix=".DwG"/>
+                <data android:pathSuffix=".DWg"/>
+                <data android:pathSuffix=".DWG"/>
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
@@ -92,6 +107,14 @@
                 <data android:pathPattern=".*\\..*\\.dxf"/>
                 <data android:pathPattern=".*\\.DXF"/>
                 <data android:pathPattern=".*\\..*\\.DXF"/>
+                <data android:pathSuffix=".dxf"/>
+                <data android:pathSuffix=".dxF"/>
+                <data android:pathSuffix=".dXf"/>
+                <data android:pathSuffix=".dXF"/>
+                <data android:pathSuffix=".Dxf"/>
+                <data android:pathSuffix=".DxF"/>
+                <data android:pathSuffix=".DXf"/>
+                <data android:pathSuffix=".DXF"/>
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>

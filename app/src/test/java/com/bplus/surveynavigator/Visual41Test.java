@@ -503,7 +503,7 @@ public class Visual41Test {
         invoke(a,"newProjectSheet",new Class<?>[]{String.class,String.class},"","UTM:38");dialog("dialog-new-project");
         invoke(a,"pointsDialog",new Class<?>[]{String.class,String.class},"name,e,n,z\nP1,669460,2734272,12\n", "survey.csv");dialog("dialog-import-points");
         Importer.Result ir=Importer.parseDxf("0\nSECTION\n2\nENTITIES\n0\nLINE\n8\nSURVEY\n10\n0\n20\n0\n11\n1\n21\n2\n0\nENDSEC\n0\nEOF\n");
-        invoke(a,"cadSheet",new Class<?>[]{Importer.Result.class,String.class,String.class,boolean.class},ir,"drawing.dxf","10 KB",false);dialog("dialog-import-cad");
+        invoke(a,"cadSheet",new Class<?>[]{Importer.Result.class,String.class,String.class,String.class},ir,"drawing.dxf","10 KB",a.store.currentId());dialog("dialog-import-cad");
         a.cad.startCloudDraw();for(int n=0;n<3;n++)a.cad.tapFree(this.pt[0]+n*.0001,this.pt[1]+(n%2)*.00015);a.cad.done();dialog("draw-cloud-opts");a.cad.setMode(CadUi.SELECT);
         invoke(a,"updateSheet",new Class<?>[]{UpdateRules.Offer.class},new UpdateRules.Offer("1.0.41","https://example.invalid/app.apk","https://example.invalid/sums.txt",""));dialog("dialog-update");
         invoke(a,"select",new Class<?>[]{int.class},0);invoke(a,"setGuiding",new Class<?>[]{boolean.class},true);shot("guide-compass");

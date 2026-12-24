@@ -249,8 +249,12 @@ public final class Store {
         File original = file(curId);
         if (!original.exists()) return;
         File recovery = File.createTempFile(original.getName() + ".bad-", ".bak", dir);
-        try { java.nio.file.Files.copy(original.toPath(), recovery.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING); }
-        catch (IOException ex) { recovery.delete(); throw ex; }
+        // java.nio.file was added to Android at API 26, but recovery must work on API 24 and 25 too.
+        try (FileInputStream in = new FileInputStream(original); FileOutputStream out = new FileOutputStream(recovery)) {
+            byte[] buffer = new byte[8192];
+            for (int count; (count = in.read(buffer)) != -1;) out.write(buffer, 0, count);
+            out.getFD().sync();
+        } catch (IOException ex) { recovery.delete(); throw ex; }
     }
     private void problem(String kind) { java.util.function.Consumer<String> c = onProblem; if (c != null) try { c.accept(kind); } catch (RuntimeException ignored) { } }
 

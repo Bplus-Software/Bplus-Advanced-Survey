@@ -1,0 +1,4 @@
+Synthetic DWG generated with ezdxf R2013 and GNU LibreDWG 0.15 dxf2dwg --as r2000. No user content.
+Layers ROAD (ACI 5) and SURVEY (ACI 3), metres. ROAD closed LWPolyline with elevation 28.5:
+(x, y, bulge) = (500000, 2700000, -1), (500040, 2700000, 0), (500040, 2699910, -1), (500000, 2699910, 0).
+SURVEY point (500010, 2700010, 32.5).

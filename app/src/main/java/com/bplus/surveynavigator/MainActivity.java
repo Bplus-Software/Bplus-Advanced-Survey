@@ -446,8 +446,15 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     private void chooseCrsFor(Importer.Result r, String name, Set<String> layers) {
+        chooseCrsFor(r, name, layers, store.currentId());
+    }
+
+    private void chooseCrsFor(Importer.Result r, String name, Set<String> layers, String destinationProject) {
+        if (!sameImportProject(destinationProject)) return;
         if (r.geographic) { finishImportChecked(r, name, layers, Crs.geo()); return; }
-        crsSheet(ui.t("Coordinate system of this file", "نظام إحداثيات الملف"), store.crsKey(), c -> finishImportChecked(r, name, layers, c));
+        crsSheet(ui.t("Coordinate system of this file", "نظام إحداثيات الملف"), store.crsKey(), c -> {
+            if (sameImportProject(destinationProject)) finishImportChecked(r, name, layers, c);
+        });
     }
 
     // ------------------------------------------------------------ build
@@ -2691,7 +2698,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 if (lower.endsWith(".pdf")) {
                     final Importer.Result pr = pdfResult(bytes); final String pn = name;
                     final String pkb = (bytes.length / 1024 + 1) + ui.t(" KB", " ك.ب");
-                    runOnUiThread(() -> { if (pr.lines.isEmpty()) toast(ui.t("No vector lines found in this PDF", "لم يُعثر على خطوط متجهة في هذا الملف")); else cadSheet(pr, pn, pkb); });
+                    runOnUiThread(() -> { if (pr.lines.isEmpty()) toast(ui.t("No vector lines found in this PDF", "لم يُعثر على خطوط متجهة في هذا الملف")); else cadSheet(pr, pn, pkb, destinationProject); });
                     return;
                 }
                 String text = new String(bytes, "UTF-8");
@@ -2704,7 +2711,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 final Importer.Result rr = r; final String nm = name;
                 if (lower.endsWith(".dxf")) rr.originalUri = originalUri;
                 final String kbb = (bytes.length / 1024 + 1) + ui.t(" KB", " ك.ب"); final boolean isDxf = lower.endsWith(".dxf");
-                runOnUiThread(() -> { if (isDxf) cadSheet(rr, nm, kbb); else chooseLayers(rr, nm); });
+                runOnUiThread(() -> { if (isDxf) cadSheet(rr, nm, kbb, destinationProject); else chooseLayers(rr, nm); });
             } catch (Exception ex) {
                 runOnUiThread(() -> ui.dlg(this).setView(ui.msg(ex.getMessage())).setPositiveButton(ui.t("OK", "حسنًا"), null).show());
             }
@@ -2726,19 +2733,60 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 String name = "file";
                 try (Cursor c = getContentResolver().query(uri, null, null, null, null)) { if (c != null && c.moveToFirst()) { int ix = c.getColumnIndex(OpenableColumns.DISPLAY_NAME); if (ix >= 0 && c.getString(ix) != null) name = c.getString(ix); } } catch (Exception ignored) { }
                 if (name.equals("file") && uri.getLastPathSegment() != null) name = uri.getLastPathSegment();
-                if (isKmz(uri, name, in.getType())) { importKmz(uri, name, destinationProject, false); return; }
-                if (isPlainKml(uri, name, in.getType())) { openPlainKml(uri, name, destinationProject); return; }
+                String mime = in.getType();
+                boolean candidate = Intent.ACTION_VIEW.equals(in.getAction()) && "content".equals(uri.getScheme())
+                        && !IncomingCad.existingNonCadPath(uri.getPath());
+                if (candidate && mime == null) {
+                    try { mime = getContentResolver().getType(uri); }
+                    catch (RuntimeException ignored) { }
+                }
+                boolean cadOnly = candidate && IncomingCad.generic(mime, null);
+                if (!cadOnly && isKmz(uri, name, mime)) { importKmz(uri, name, destinationProject, false); return; }
+                if (!cadOnly && isPlainKml(uri, name, mime)) { openPlainKml(uri, name, destinationProject); return; }
                 ByteArrayOutputStream bo = new ByteArrayOutputStream();
-                try (InputStream is = getContentResolver().openInputStream(uri)) {
+                IncomingCad.Kind kind = IncomingCad.Kind.NONE;
+                try (InputStream raw = getContentResolver().openInputStream(uri)) {
+                    if (raw == null) throw new IOException(ui.t("File not available", "الملف غير متاح"));
+                    BufferedInputStream is = new BufferedInputStream(raw);
+                    if (cadOnly) {
+                        is.mark(IncomingCad.HEADER_LIMIT + 1);
+                        kind = IncomingCad.sniff(is);
+                        if (kind == IncomingCad.Kind.NONE) {
+                            incomingDrawingNotice(ui.t("This file is not a supported DXF or DWG drawing.", "هذا الملف ليس رسم DXF أو DWG مدعومًا."));
+                            return;
+                        }
+                        if (kind == IncomingCad.Kind.BINARY_DXF) { incomingBinaryDxfNotice(); return; }
+                        is.reset();
+                    }
                     byte[] b = new byte[32768]; int k, tot = 0;
                     while ((k = is.read(b)) > 0) { tot += k; if (tot > 40_000_000) throw new IOException(ui.t("File is too large", "الملف كبير جدًا")); bo.write(b, 0, k); }
                 }
                 final byte[] bytes = bo.toByteArray(); final String nm = name;
-                runOnUiThread(() -> openedFromOutside(bytes, nm, destinationProject));
+                if (kind == IncomingCad.Kind.DWG) {
+                    runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) dwgChooser(bytes, nm, incomingKilobytes(bytes), destinationProject); });
+                } else if (kind == IncomingCad.Kind.ASCII_DXF) {
+                    Importer.Result r = Importer.parseDxf(IncomingCad.removeBom(new String(bytes, java.nio.charset.StandardCharsets.UTF_8)));
+                    if (PointsImport.nothingToImport(r)) { incomingDrawingNotice(ui.t("Nothing to import in this file", "لا يوجد ما يُستورد في الملف")); return; }
+                    runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) cadSheet(r, nm, incomingKilobytes(bytes), destinationProject); });
+                } else {
+                    runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) openedFromOutside(bytes, nm, destinationProject); });
+                }
             } catch (Exception ex) {
-                runOnUiThread(() -> ui.dlg(this).setView(ui.msg(ui.t("Could not open the file: ", "تعذر فتح الملف: ") + ex.getMessage())).setPositiveButton(ui.t("OK", "حسنًا"), null).show());
+                incomingDrawingNotice(ui.t("Could not open the file: ", "تعذر فتح الملف: ") + ex.getMessage());
             }
-        }).start();
+        }, "open-external-file").start();
+    }
+
+    private String incomingKilobytes(byte[] bytes) { return (bytes.length / 1024 + 1) + ui.t(" KB", " ك.ب"); }
+
+    private void incomingDrawingNotice(String text) {
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed()) ui.dlg(this).setView(ui.msg(text)).setPositiveButton(ui.t("OK", "حسنًا"), null).show();
+        });
+    }
+
+    private void incomingBinaryDxfNotice() {
+        incomingDrawingNotice(ui.t("Binary DXF is not supported. Save as ASCII DXF.", "DXF الثنائي غير مدعوم. احفظه بصيغة ASCII."));
     }
 
     private boolean isKmz(Uri uri, String name, String intentMime) {
@@ -2899,18 +2947,22 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     /** DXF/PDF options, independent of the DWG destination sheet. */
-    private void cadSheet(final Importer.Result r, final String name, String kb) {
+    private void cadSheet(final Importer.Result r, final String name, String kb, final String destinationProject) {
+        if (!sameImportProject(destinationProject)) return;
         final boolean[] feet = {false}; final Dialog[] h = new Dialog[1]; final LinearLayout b = ui.vbox();
         final Runnable[] draw = new Runnable[1];
         draw[0] = () -> {
             b.removeAllViews();
             if (!r.points.isEmpty()) b.addView(optionRow("pin", ui.t("Import points", "استيراد النقاط"), ui.t("Only the points go to your list", "النقاط فقط تُضاف إلى قائمتك"), v -> {
-                h[0].dismiss(); Importer.scale(r, feet[0] ? PointsImport.FOOT : 1);
+                h[0].dismiss(); if (!sameImportProject(destinationProject)) return;
+                Importer.scale(r, feet[0] ? PointsImport.FOOT : 1);
                 Importer.Result o = PointsImport.pointsOnly(r);
-                if (o.points.isEmpty()) toast(ui.t("Nothing to import in this file", "لا يوجد ما يُستورد في الملف")); else chooseCrsFor(o, name, null); }));
+                if (o.points.isEmpty()) toast(ui.t("Nothing to import in this file", "لا يوجد ما يُستورد في الملف")); else chooseCrsFor(o, name, null, destinationProject); }));
             b.addView(optionRow("layers", ui.t("Open the whole drawing", "فتح الرسم كاملًا"), ui.t("Points, lines and layers", "النقاط والخطوط والطبقات"), v -> {
-                h[0].dismiss(); Importer.scale(r, feet[0] ? PointsImport.FOOT : 1);
-                if (PointsImport.nothingToImport(r)) toast(ui.t("Nothing to import in this file", "لا يوجد ما يُستورد في الملف")); else chooseLayers(r, name); }));
+                h[0].dismiss(); if (!sameImportProject(destinationProject)) return;
+                Importer.scale(r, feet[0] ? PointsImport.FOOT : 1);
+                if (PointsImport.nothingToImport(r)) toast(ui.t("Nothing to import in this file", "لا يوجد ما يُستورد في الملف"));
+                else pickImportLayers(r, name, false, chosen -> chooseCrsFor(r, name, chosen, destinationProject)); }));
             b.addView(valueRow(ui.t("Units in the file", "وحدة الملف"), feet[0] ? ui.t("Feet (converted to metres)", "قدم (يتحول إلى متر)") : ui.t("Metres", "متر"), v -> unitsChooser(feet, draw[0])));
             b.addView(textButton(ui.t("Cancel", "إلغاء"), v -> h[0].dismiss()), new LinearLayout.LayoutParams(-1, -2));
         };
@@ -2937,14 +2989,14 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (Importer.looksBinaryDxf(bytes)) { ui.dlg(this).setView(ui.msg(ui.t("Binary DXF is not supported. Save as ASCII DXF.", "DXF الثنائي غير مدعوم. احفظه بصيغة ASCII."))).setPositiveButton(ui.t("OK", "حسنًا"), null).show(); return; }
         if (lower.endsWith(".pdf")) {
             Importer.Result pr = pdfResult(bytes);
-            if (pr.lines.isEmpty()) toast(ui.t("No vector lines found in this PDF", "لم يُعثر على خطوط متجهة في هذا الملف")); else cadSheet(pr, name, kb);
+            if (pr.lines.isEmpty()) toast(ui.t("No vector lines found in this PDF", "لم يُعثر على خطوط متجهة في هذا الملف")); else cadSheet(pr, name, kb, destinationProject);
             return;
         }
         final String text;
         try { text = new String(bytes, "UTF-8"); } catch (Exception e) { return; }
         if (lower.endsWith(".dxf") || text.startsWith("  0\nSECTION") || text.startsWith("0\r\nSECTION") || text.startsWith("  0\r\nSECTION") || text.startsWith("0\nSECTION")) {
             final Importer.Result r = Importer.parseDxf(text);
-            cadSheet(r, name, kb);
+            cadSheet(r, name, kb, destinationProject);
             return;
         }
         pointsDialog(text, name);

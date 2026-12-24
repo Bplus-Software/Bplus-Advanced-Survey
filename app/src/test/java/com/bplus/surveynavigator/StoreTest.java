@@ -34,6 +34,28 @@ public class StoreTest {
         assertEquals(1, pd.listFiles((d, n) -> n.contains(".bad-")).length);
     }
 
+    @Test @Config(sdk = {24, 25, 33}) public void corruptedProjectIsCopiedByteForByteAndDraftCanBeSaved() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        Store start = new Store(c);
+        String id = start.currentId();
+        Store.SPoint p = new Store.SPoint(); p.name = "Draft point"; p.e = 500000; p.n = 2700000; p.crs = "UTM:38";
+        start.points.add(p); start.edited();
+        File dir = new File(c.getFilesDir(), "projects");
+        File saved = new File(dir, id + ".json");
+        byte[] damaged = new byte[22000]; new java.util.Random(42).nextBytes(damaged); damaged[0]='?';
+        java.nio.file.Files.write(saved.toPath(), damaged);
+        Store recovery = new Store(c);
+        assertTrue(recovery.badProject); assertTrue(recovery.dirty); assertEquals(id, recovery.currentId());
+        assertEquals("Draft point", recovery.points.get(0).name);
+        File[] backups = dir.listFiles((d,n) -> n.startsWith(id + ".json.bad-") && n.endsWith(".bak"));
+        assertNotNull(backups); assertEquals(1, backups.length);
+        assertArrayEquals(damaged, java.nio.file.Files.readAllBytes(backups[0].toPath()));
+        assertArrayEquals(damaged, java.nio.file.Files.readAllBytes(saved.toPath()));
+        assertTrue(recovery.save());
+        assertArrayEquals(damaged, java.nio.file.Files.readAllBytes(backups[0].toPath()));
+        assertEquals("Draft point", new Store(c).points.get(0).name);
+    }
+
     @Test public void upgradeFrom103KeepsPointsAndCrs() throws Exception {
         Context c = RuntimeEnvironment.getApplication(); writeOld(c);
         Store s = new Store(c);
