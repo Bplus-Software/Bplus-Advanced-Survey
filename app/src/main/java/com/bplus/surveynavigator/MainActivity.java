@@ -2751,15 +2751,15 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 }
                 String text = new String(bytes, "UTF-8");
                 Importer.Result r;
-                if (lower.endsWith(".dxf")) r = Importer.parseDxf(text);
+                if (lower.endsWith(".dxf")) r = Importer.parseDxf(IncomingCad.removeBom(text));
                 else if (lower.endsWith(".gsi") || Importer.looksLikeGsi(text)) r = Importer.parseGsi(text);
                 else if (lower.endsWith(".sdr") || Importer.looksLikeSdr(text)) r = Importer.parseSdr(text);
                 else { final String tt = text; final String nn = name; runOnUiThread(() -> pointsDialog(tt, nn)); return; }
-                if (PointsImport.nothingToImport(r)) throw new IOException(ui.t("Nothing to import in this file", "لا يوجد ما يُستورد في الملف"));
+                if (PointsImport.nothingToImport(r) && (!lower.endsWith(".dxf") || r.inserts.isEmpty())) throw new IOException(ui.t("Nothing to import in this file", "لا يوجد ما يُستورد في الملف"));
                 final Importer.Result rr = r; final String nm = name;
                 if (lower.endsWith(".dxf")) rr.originalUri = originalUri;
                 final String kbb = (bytes.length / 1024 + 1) + ui.t(" KB", " ك.ب"); final boolean isDxf = lower.endsWith(".dxf");
-                runOnUiThread(() -> { if (isDxf) cadSheet(rr, nm, kbb, destinationProject); else chooseLayers(rr, nm); });
+                runOnUiThread(() -> { if (isDxf) dxfDestinationSheet(rr, nm, kbb, destinationProject); else chooseLayers(rr, nm); });
             } catch (Exception ex) {
                 runOnUiThread(() -> ui.dlg(this).setView(ui.msg(ex.getMessage())).setPositiveButton(ui.t("OK", "حسنًا"), null).show());
             }
@@ -2814,8 +2814,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) dwgChooser(bytes, nm, incomingKilobytes(bytes), destinationProject); });
                 } else if (kind == IncomingCad.Kind.ASCII_DXF) {
                     Importer.Result r = Importer.parseDxf(IncomingCad.removeBom(new String(bytes, java.nio.charset.StandardCharsets.UTF_8)));
-                    if (PointsImport.nothingToImport(r)) { incomingDrawingNotice(ui.t("Nothing to import in this file", "لا يوجد ما يُستورد في الملف")); return; }
-                    runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) cadSheet(r, nm, incomingKilobytes(bytes), destinationProject); });
+                    runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) dxfDestinationSheet(r, nm, incomingKilobytes(bytes), destinationProject); });
                 } else {
                     runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) openedFromOutside(bytes, nm, destinationProject); });
                 }
@@ -2994,7 +2993,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         ui.dlg(this).setTitle(ui.t("Units in the file", "وحدة الملف")).setSingleChoiceItems(it, feet[0] ? 1 : 0, (d, w) -> { feet[0] = w == 1; d.dismiss(); after.run(); }).show();
     }
 
-    /** DXF/PDF options, independent of the DWG destination sheet. */
+    /** Existing vector PDF options. DXF uses the drawing destination chooser. */
     private void cadSheet(final Importer.Result r, final String name, String kb, final String destinationProject) {
         if (!sameImportProject(destinationProject)) return;
         final boolean[] feet = {false}; final Dialog[] h = new Dialog[1]; final LinearLayout b = ui.vbox();
@@ -3040,11 +3039,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             if (pr.lines.isEmpty()) toast(ui.t("No vector lines found in this PDF", "لم يُعثر على خطوط متجهة في هذا الملف")); else cadSheet(pr, name, kb, destinationProject);
             return;
         }
-        final String text;
-        try { text = new String(bytes, "UTF-8"); } catch (Exception e) { return; }
+        final String text = IncomingCad.removeBom(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
         if (lower.endsWith(".dxf") || text.startsWith("  0\nSECTION") || text.startsWith("0\r\nSECTION") || text.startsWith("  0\r\nSECTION") || text.startsWith("0\nSECTION")) {
             final Importer.Result r = Importer.parseDxf(text);
-            cadSheet(r, name, kb, destinationProject);
+            dxfDestinationSheet(r, name, kb, destinationProject);
             return;
         }
         pointsDialog(text, name);
@@ -3061,7 +3059,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     try (java.io.FileOutputStream fo = new java.io.FileOutputStream(tmp)) { fo.write(bytes); }
                     o = DwgReader.read(tmp);
                 } finally { tmp.delete(); }
-                if (o.error != 0 && dwgEmpty(o.r)) err = ui.t("This DWG could not be read (code " + o.error + ").", "تعذرت قراءة ملف DWG (الرمز " + o.error + ").");
+                if (o.error != 0 && drawingEmpty(o.r)) err = ui.t("This DWG could not be read (code " + o.error + ").", "تعذرت قراءة ملف DWG (الرمز " + o.error + ").");
                 else { res = o.r; skippedObjs = o.skippedObjects; }
             } catch (IllegalStateException e) {
                 err = ui.t("DWG reading is not available on this phone type. In AutoCAD use SAVEAS and pick DXF.", "قراءة DWG غير متاحة على هذا النوع من الهواتف. من أوتوكاد احفظ بصيغة DXF.");
@@ -3070,15 +3068,16 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 if (ee != null) { ui.dlg(this).setView(ui.msg(ee)).setPositiveButton(ui.t("OK", "حسنًا"), null).show(); return; }
-                if (dwgEmpty(rr)) { toast(ui.t("No supported drawing elements were found", "لم يُعثر على عناصر رسم مدعومة")); return; }
+                if (drawingEmpty(rr)) { toast(ui.t("No supported drawing elements were found", "لم يُعثر على عناصر رسم مدعومة")); return; }
                 dwgDestinationSheet(rr, name, kb, sk, destinationProject);
             });
         }).start();
     }
 
-    private enum DwgDestination { VIEW, CURRENT, NEW }
-    private Dialog dwgPreview;
-    private FollowMapView dwgPreviewMap;
+    private enum DrawingDestination { VIEW, CURRENT, NEW }
+    private enum DrawingFormat { DXF, DWG }
+    private Dialog drawingPreview;
+    private FollowMapView drawingPreviewMap;
 
     private boolean sameImportProject(String id) {
         if (Objects.equals(id, store.currentId())) return true;
@@ -3086,34 +3085,44 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         return false;
     }
 
-    private static boolean dwgEmpty(Importer.Result r) {
+    private static boolean drawingEmpty(Importer.Result r) {
         return r == null || (PointsImport.nothingToImport(r) && r.inserts.isEmpty());
     }
 
     private void dwgDestinationSheet(Importer.Result r, String file, String kb, int skipped, String projectId) {
+        drawingDestinationSheet(r, file, kb, skipped, projectId, DrawingFormat.DWG);
+    }
+
+    private void dxfDestinationSheet(Importer.Result r, String file, String kb, String projectId) {
+        if (drawingEmpty(r)) { toast(ui.t("Nothing to import in this file", "لا يوجد ما يُستورد في الملف")); return; }
+        drawingDestinationSheet(r, file, kb, 0, projectId, DrawingFormat.DXF);
+    }
+
+    private void drawingDestinationSheet(Importer.Result r, String file, String kb, int skipped, String projectId, DrawingFormat format) {
         LinearLayout body = ui.vbox(); Dialog[] d = new Dialog[1];
         body.addView(ui.label(ui.t("Choose what to do with the drawing.", "اختر ما تريد فعله بالرسم."),13,ui.sub,false), ui.lp(-1,-2,0,0,0,8));
         body.addView(optionRow("eye", ui.t("View only", "عرض فقط"),
                 ui.t("Show the drawing without adding it to any project.", "اعرض الرسم دون إضافته إلى أي مشروع."), v -> {
-                    d[0].dismiss(); dwgSettings(r, file, projectId, DwgDestination.VIEW);
+                    d[0].dismiss(); drawingSettings(r, file, projectId, DrawingDestination.VIEW, format);
                 }));
         body.addView(optionRow("layers", ui.t("Import to current project", "استيراد إلى المشروع الحالي"),
                 ui.t("Add the selected elements to the open project.", "أضف العناصر المحددة إلى المشروع المفتوح."), v -> {
-                    d[0].dismiss(); if(sameImportProject(projectId)) dwgSettings(r, file, projectId, DwgDestination.CURRENT);
+                    d[0].dismiss(); if(sameImportProject(projectId)) drawingSettings(r, file, projectId, DrawingDestination.CURRENT, format);
                 }));
         body.addView(optionRow("plus", ui.t("Save to a new project", "حفظ في مشروع جديد"),
                 ui.t("Create a separate project without changing this one.", "أنشئ مشروعًا مستقلًا دون تعديل المشروع الحالي."), v -> {
-                    d[0].dismiss(); dwgSettings(r, file, projectId, DwgDestination.NEW);
+                    d[0].dismiss(); drawingSettings(r, file, projectId, DrawingDestination.NEW, format);
                 }));
         body.addView(ui.label(ui.t("Drawing settings", "إعدادات الرسم"),14,ui.text,true),ui.lp(-1,-2,0,8,0,1));
         body.addView(ui.label(ui.t("Choose file units and the coordinate system before viewing or saving. Layers and points-only import are still available.",
                 "وحدة الملف ونظام الإحداثيات قبل العرض أو الحفظ. تبقى خيارات الطبقات واستيراد النقاط فقط متاحة."),12,ui.sub,false),ui.lp(-1,-2,0,1,0,4));
         if (skipped > 0) body.addView(ui.label(ui.t("Unsupported drawing objects: ", "كائنات رسم غير مدعومة: ") + skipped,12,ui.sub,false));
         body.addView(textButton(ui.t("Cancel", "إلغاء"), v -> d[0].dismiss()));
-        d[0] = sheet(ui.t("Open DWG", "فتح DWG"), file + " · " + kb, body, null, null);
+        String title = format == DrawingFormat.DXF ? ui.t("Open DXF", "فتح DXF") : ui.t("Open DWG", "فتح DWG");
+        d[0] = sheet(title, file + " · " + kb, body, null, null);
     }
 
-    private void dwgSettings(Importer.Result r, String file, String projectId, DwgDestination dest) {
+    private void drawingSettings(Importer.Result r, String file, String projectId, DrawingDestination dest, DrawingFormat format) {
         final boolean[] feet={false}, points={false};
         final Crs[] crs={Crs.fromKey(store.crsKey())};
         final LinearLayout body=ui.vbox(); final Dialog[] d=new Dialog[1];
@@ -3122,14 +3131,14 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             body.removeAllViews();
             body.addView(valueRow(ui.t("Units in the file", "وحدة الملف"), feet[0] ? ui.t("Feet (converted to metres)", "قدم (يُحوَّل إلى متر)") : ui.t("Metres", "متر"), v -> unitsChooser(feet, paint[0])));
             body.addView(valueRow(ui.t("Coordinate system", "نظام الإحداثيات"), crs[0].label, v -> crsSheet(ui.t("Coordinate system of this file", "نظام إحداثيات الملف"), crs[0].key, c -> { crs[0]=c; paint[0].run(); })));
-            if (!r.points.isEmpty() && dest != DwgDestination.VIEW) body.addView(switchRow(ui.t("Points only", "النقاط فقط"),ui.t("Leave drawings and annotations out.","لا تشمل الخطوط أو التعليقات."),points[0],()->{points[0]=!points[0];paint[0].run();}));
+            if (!r.points.isEmpty() && dest != DrawingDestination.VIEW) body.addView(switchRow(ui.t("Points only", "النقاط فقط"),ui.t("Leave drawings and annotations out.","لا تشمل الخطوط أو التعليقات."),points[0],()->{points[0]=!points[0];paint[0].run();}));
             Button next=ui.button(ui.t("Next", "التالي"),true);
             next.setOnClickListener(v->{
                 if (feet[0] && crs[0].geographic) { toast(ui.t("Feet require a projected coordinate system.", "تتطلب وحدة القدم نظام إحداثيات مسقطًا.")); return; }
-                if (dest==DwgDestination.CURRENT && !sameImportProject(projectId)) { d[0].dismiss(); return; }
+                if (dest==DrawingDestination.CURRENT && !sameImportProject(projectId)) { d[0].dismiss(); return; }
                 d[0].dismiss();
                 Importer.Result content=points[0]?PointsImport.pointsOnly(r):r;
-                pickImportLayers(content,file,true, layers -> finishDwgChoice(content, file, projectId, dest, crs[0], feet[0], layers));
+                pickImportLayers(content,file,true, layers -> finishDrawingChoice(content, file, projectId, dest, crs[0], feet[0], layers, format));
             });
             body.addView(next,ui.lp(-1,-2,0,6,0,0));
             body.addView(textButton(ui.t("Cancel", "إلغاء"),v->d[0].dismiss()));
@@ -3137,26 +3146,30 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         paint[0].run();d[0]=sheet(ui.t("Drawing settings", "إعدادات الرسم"),file,body,null,null);
     }
 
-    private void finishDwgChoice(Importer.Result source, String file, String projectId, DwgDestination dest, Crs crs, boolean feet, Set<String> layers) {
-        if (dest==DwgDestination.CURRENT && !sameImportProject(projectId)) return;
+    private void finishDrawingChoice(Importer.Result source, String file, String projectId, DrawingDestination dest, Crs crs, boolean feet, Set<String> layers, DrawingFormat format) {
+        if (dest==DrawingDestination.CURRENT && !sameImportProject(projectId)) return;
         Importer.Result r=CadImportData.dwgSelection(source,layers,feet ? PointsImport.FOOT : 1);
-        if(dwgEmpty(r)) { toast(ui.t("Nothing to import in the selected layers", "لا يوجد ما يُستورد في الطبقات المحددة")); return; }
-        if(dest==DwgDestination.CURRENT) { finishImportChecked(r,file,null,crs); return; }
-        if(dest==DwgDestination.NEW) { nameDwgProject(file,r,crs); return; }
+        if(drawingEmpty(r)) { toast(ui.t("Nothing to import in the selected layers", "لا يوجد ما يُستورد في الطبقات المحددة")); return; }
+        if(dest==DrawingDestination.CURRENT) {
+            // Preserve the existing original-DXF association only for a complete in-app import.
+            if (format == DrawingFormat.DXF && layers == null) r.originalUri = source.originalUri;
+            finishImportChecked(r,file,null,crs); return;
+        }
+        if(dest==DrawingDestination.NEW) { nameDrawingProject(file,r,crs,format); return; }
         new Thread(()->{
             Store drawing=store.detachedDrawing(file,crs);
             CadImportData.populate(drawing,r,file,null,crs,false);
-            runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()) viewDwg(drawing,file);});
-        },"dwg-view-prep").start();
+            runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()) viewDrawing(drawing,file,format);});
+        },"cad-view-prep").start();
     }
 
-    private void nameDwgProject(String file, Importer.Result r, Crs crs) {
+    private void nameDrawingProject(String file, Importer.Result r, Crs crs, DrawingFormat format) {
         LinearLayout body=ui.vbox(); final Dialog[] d=new Dialog[1];
         body.addView(ui.label(ui.t("The current project stays open and unchanged.", "يبقى المشروع الحالي مفتوحًا دون تغيير."),13,ui.sub,false));
         EditText name=edit(ui.t("Project name", "اسم المشروع"),false);
         name.setSingleLine(true);name.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
         name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(180)});
-        String proposed=KmzViewLibrary.label(file.replaceFirst("(?i)\\.dwg$",""));
+        String proposed=KmzViewLibrary.label(file.replaceFirst(format == DrawingFormat.DXF ? "(?i)\\.dxf$" : "(?i)\\.dwg$", ""));
         name.setText(proposed.isEmpty()?ui.t("New project", "مشروع جديد"):proposed);
         body.addView(name,ui.lp(-1,-2,0,10,0,8));
         Button save=ui.button(ui.t("Save project", "حفظ المشروع"),true);body.addView(save,ui.lp(-1,-2,0,6,0,0));
@@ -3170,7 +3183,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 try {
                     Store drawing=store.detachedDrawing(entered,crs);
                     CadImportData.populate(drawing,r,file,null,crs,false);
-                    drawing.saveDetachedDrawing();ok=true;
+                    drawing.saveDetachedDrawing(); ok=true;
                 } catch(Exception e){ok=false;}
                 final boolean saved=ok;
                 runOnUiThread(()->{
@@ -3178,13 +3191,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     if(saved){d[0].dismiss();toast(ui.t("Saved in Projects: ", "تم الحفظ في المشاريع: ")+entered);}
                     else {save.setEnabled(true);cancel.setEnabled(true);d[0].setCancelable(true);toast(ui.t("Could not save the drawing as a new project", "تعذر حفظ الرسم في مشروع جديد"));}
                 });
-            },"dwg-new-project").start();
+            },"cad-new-project").start();
         });
         d[0]=sheet(ui.t("Save to a new project", "حفظ في مشروع جديد"),file,body,null,null);
     }
 
-    private void viewDwg(Store drawing, String file) {
-        if(dwgPreview!=null)dwgPreview.dismiss();
+    private void viewDrawing(Store drawing, String file, DrawingFormat format) {
+        if(drawingPreview!=null)drawingPreview.dismiss();
         Dialog d=new Dialog(this);d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         LinearLayout root=ui.vbox();root.setBackgroundColor(ui.card);root.setPadding(ui.dp(14),ui.dp(14),ui.dp(14),ui.dp(10));
         LinearLayout bar=ui.hbox();bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -3194,7 +3207,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         Button close=ui.button(ui.t("Close view", "إغلاق العرض"),false); close.setOnClickListener(v->d.dismiss());bar.addView(close);root.addView(bar,ui.lp(-1,-2,0,0,0,7));
         String style=store.mapStyle();
         FollowMapView view=new FollowMapView(this,approxProvider(surveyBaseTileSource(style),!"nomap".equals(style)));
-        view.setTag("dwg-preview-map");view.setContentDescription(ui.t("Read-only drawing map", "خريطة الرسم للعرض فقط"));
+        view.setTag(format == DrawingFormat.DXF ? "dxf-preview-map" : "dwg-preview-map");view.setContentDescription(ui.t("Read-only drawing map", "خريطة الرسم للعرض فقط"));
         view.setMultiTouchControls(true);view.setMaxZoomLevel(22.0);view.setTilesScaleFactor(Math.max(1f,getResources().getDisplayMetrics().density/2f));
         view.getZoomController().setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER);
         view.setBackgroundColor(ui.dark?0xff23272d:0xfff7f8f9);
@@ -3225,8 +3238,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         }
         root.addView(controls,ui.lp(-1,-2,0,6,0,0));
         root.addView(ui.label(ui.t("The project is unchanged.", "لم يتغير المشروع."),12,ui.sub,false),ui.lp(-1,-2,0,3,0,0));
-        dwgPreview=d;dwgPreviewMap=view;
-        d.setOnDismissListener(x->{view.onPause();view.onDetach();if(dwgPreview==d){dwgPreview=null;dwgPreviewMap=null;}});
+        drawingPreview=d;drawingPreviewMap=view;
+        d.setOnDismissListener(x->{view.onPause();view.onDetach();if(drawingPreview==d){drawingPreview=null;drawingPreviewMap=null;}});
         d.setContentView(root);d.show();d.getWindow().setLayout(-1,-1);view.onResume();
     }
 
@@ -4051,9 +4064,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (rc == REQ_LOC) { if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) startLocation(); else Toast.makeText(this, ui.t("Location permission is needed for guidance", "إذن الموقع مطلوب للتوجيه"), Toast.LENGTH_LONG).show(); }
     }
 
-    @Override protected void onResume() { super.onResume(); mapForeground=true; map.onResume(); if(dwgPreviewMap!=null)dwgPreviewMap.onResume(); MockLocationService.fieldListener=fieldMonitor; refreshFieldSimulation(); startLocation(); }
-    @Override protected void onDestroy() { if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; if(mockUi!=null)mockUi.close(); if(earthwork!=null)earthwork.close(); if(gradeUi!=null)gradeUi.close(); if(kmzViewer!=null)kmzViewer.close(); if(dwgPreview!=null)dwgPreview.dismiss(); if(elementLabelMenu!=null)elementLabelMenu.close(); dismissSheet(); stopPlaceSearch(); super.onDestroy(); }
-    @Override protected void onPause() { super.onPause(); mapForeground=false; ((FollowMapView)map).clearTouch(); if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; map.onPause(); if(dwgPreviewMap!=null){dwgPreviewMap.clearTouch();dwgPreviewMap.onPause();} try { lm.removeUpdates(this); } catch (Exception ignored) { } sm.unregisterListener(this); if (kmzViewer != null) kmzViewer.activityPaused(); }
+    @Override protected void onResume() { super.onResume(); mapForeground=true; map.onResume(); if(drawingPreviewMap!=null)drawingPreviewMap.onResume(); MockLocationService.fieldListener=fieldMonitor; refreshFieldSimulation(); startLocation(); }
+    @Override protected void onDestroy() { if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; if(mockUi!=null)mockUi.close(); if(earthwork!=null)earthwork.close(); if(gradeUi!=null)gradeUi.close(); if(kmzViewer!=null)kmzViewer.close(); if(drawingPreview!=null)drawingPreview.dismiss(); if(elementLabelMenu!=null)elementLabelMenu.close(); dismissSheet(); stopPlaceSearch(); super.onDestroy(); }
+    @Override protected void onPause() { super.onPause(); mapForeground=false; ((FollowMapView)map).clearTouch(); if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; map.onPause(); if(drawingPreviewMap!=null){drawingPreviewMap.clearTouch();drawingPreviewMap.onPause();} try { lm.removeUpdates(this); } catch (Exception ignored) { } sm.unregisterListener(this); if (kmzViewer != null) kmzViewer.activityPaused(); }
 
     private static boolean isMockFix(Location l){ return Build.VERSION.SDK_INT>=31 ? l.isMock() : l.isFromMockProvider(); }
     private boolean fieldBlocked(){return MockLocationService.blocks() || foreignMock || fieldMinFixNs!=0;}

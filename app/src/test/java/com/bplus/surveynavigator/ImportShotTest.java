@@ -27,7 +27,7 @@ public class ImportShotTest {
         android.content.Context c = org.robolectric.RuntimeEnvironment.getApplication();
         c.getSharedPreferences("sn", 0).edit().putString("lang", lang).putString("theme", theme).commit();
         MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
-        Method cad = MainActivity.class.getDeclaredMethod("cadSheet", Importer.Result.class, String.class, String.class, String.class); cad.setAccessible(true);
+        Method cad = MainActivity.class.getDeclaredMethod("dxfDestinationSheet", Importer.Result.class, String.class, String.class, String.class); cad.setAccessible(true);
         Method dwg = MainActivity.class.getDeclaredMethod("dwgDestinationSheet", Importer.Result.class, String.class, String.class, int.class, String.class); dwg.setAccessible(true);
         Method pts = MainActivity.class.getDeclaredMethod("pointsDialog", String.class, String.class); pts.setAccessible(true);
         Importer.Result r = new Importer.Result();
