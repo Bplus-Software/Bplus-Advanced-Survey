@@ -13,12 +13,39 @@ class FollowMapView extends MapView {
     private boolean touching, moved;
     private float x, y;
     private final int slop;
+    private MapTwist twist;
+    private boolean mapPinchOwnsMove;
+    private java.util.function.BooleanSupplier rotationAvailable;
+    private java.util.function.Consumer<Float> orientationChanged;
 
     FollowMapView(Context c) { super(c); slop=ViewConfiguration.get(c).getScaledTouchSlop(); }
     FollowMapView(Context c, MapTileProviderBase provider) { super(c,provider); slop=ViewConfiguration.get(c).getScaledTouchSlop(); }
     void cameraFollow(MapFollow follow) { this.follow=follow; }
     boolean touching() { return touching; }
-    void clearTouch() { touching=false; moved=false; }
+    void clearTouch() { touching=false; moved=false; if (twist!=null) twist.clear(); }
+    void enableTwist(java.util.function.BooleanSupplier enabled, java.util.function.Consumer<Float> listener) {
+        twist=new MapTwist(32f*getResources().getDisplayMetrics().density);
+        rotationAvailable=enabled; orientationChanged=listener;
+    }
+    void resetNorth() {
+        if (twist!=null) twist.clear();
+        setMapOrientation(0);
+    }
+    @Override public void setMapOrientation(float angle,boolean invalidate) {
+        float prior=getMapOrientation();
+        super.setMapOrientation(angle,invalidate);
+        if (prior!=getMapOrientation()) {
+            setProjection(null); // touches and overlays must use the new angle before the next frame
+            if (orientationChanged!=null) orientationChanged.accept(getMapOrientation());
+        }
+    }
+    @Override public boolean setPositionAndScale(Object target,
+            org.metalev.multitouch.controller.MultiTouchController.PositionAndScale transform,
+            org.metalev.multitouch.controller.MultiTouchController.PointInfo pointers) {
+        mapPinchOwnsMove=true; // CAD-owned gestures never reach this camera callback
+        if (twist!=null && twist.rotationOnly()) return true;
+        return super.setPositionAndScale(target,transform,pointers);
+    }
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         int action=event.getActionMasked();
         if (action==MotionEvent.ACTION_DOWN) {
@@ -29,7 +56,18 @@ class FollowMapView extends MapView {
             moved=true;
             if (follow!=null) follow.userMovedMap();
         }
-        try { return super.dispatchTouchEvent(event); }
+        boolean rotate=twist!=null && rotationAvailable.getAsBoolean();
+        if (rotate) twist.observe(event);
+        else if (twist!=null) twist.clear();
+        mapPinchOwnsMove=false;
+        try {
+            boolean handled=super.dispatchTouchEvent(event);
+            if (rotate && mapPinchOwnsMove && action==MotionEvent.ACTION_MOVE) {
+                float turn=twist.takeTurn();
+                if (turn!=0) setMapOrientation(getMapOrientation()+turn);
+            }
+            return handled;
+        }
         finally {
             if (action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL) {
                 boolean restore=touching && moved;

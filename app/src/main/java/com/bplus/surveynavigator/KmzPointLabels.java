@@ -91,6 +91,9 @@ final class KmzPointLabels {
         if(i<name.length())b.append('…');return b.toString().trim();
     }
     void drawFeature(Canvas c,String source,int x,int y,ElementLabelGeometry g,org.osmdroid.views.Projection pr,Integer leaderColor){
+        drawFeature(c,source,x,y,g,pr,leaderColor,false);
+    }
+    void drawFeature(Canvas c,String source,int x,int y,ElementLabelGeometry g,org.osmdroid.views.Projection pr,Integer leaderColor,boolean fromScreen){
         if(source.isEmpty()||x<0||x>=width||y<0||y>=height)return;
         int split=source.indexOf('\n');
         StaticLayout a=layout(split<0?source:source.substring(0,split));
@@ -106,7 +109,7 @@ final class KmzPointLabels {
                 int layer=i/3,offset=i%3;
                 int xx=x-w/2+(offset==0?0:offset==1?dx:-dx);
                 int yy=y-h/2+(layer==0?0:layer==1?-dy:layer==2?dy:layer==3?-dy-gap:layer==4?dy+gap:layer==5?-dy/2:dy/2);
-                if(fits(xx,yy,w,h)&&g.fits(pr,rect)){left=xx;top=yy;placed=true;}
+                if(fits(xx,yy,w,h)&&g.fits(pr,rect,fromScreen)){left=xx;top=yy;placed=true;}
             }
             // Narrow space (for example a shallow band above a hole) may fall between
             // the coarse offsets. Search nearby at finer spacing before falling back.
@@ -115,7 +118,7 @@ final class KmzPointLabels {
                 for(int col=0;col<=8&&!placed;col++){
                     int offset=col%2==0?-col/2:(col+1)/2;
                     int xx=x-w/2+offset*Math.max(2,w/7);
-                    if(fits(xx,yy,w,h)&&g.fits(pr,rect)){left=xx;top=yy;placed=true;}
+                    if(fits(xx,yy,w,h)&&g.fits(pr,rect,fromScreen)){left=xx;top=yy;placed=true;}
                 }
             }
         }
