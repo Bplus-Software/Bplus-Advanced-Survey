@@ -32,9 +32,18 @@ public class MapShortcutLayoutTest {
             a.store.lines.add(line);a.refreshAll();a.map.getController().setZoom(17.0);a.map.getController().setCenter(new org.osmdroid.util.GeoPoint(.002,.002));settle(root,w,h);
             Rect[] left=layout(root,LEFT),right=layout(root,RIGHT);Rect map=box(a.map),bar=box(a.cad.bar);
             assertEquals(a.ui.dp(12),left[0].left-map.left); assertEquals(map.centerY(),(left[0].top+left[3].bottom)/2,1);
-            View north=root.findViewWithTag("map-north-reset"); assertTrue(north.isShown());
-            Rect n=box(north); assertEquals(left[0].left,n.left); assertEquals(left[0].right,n.right);
-            for(Rect button:left)assertFalse("north must not cover a fixed button",Rect.intersects(n,button));
+            View north=root.findViewWithTag("map-compass-mode"), reset=root.findViewWithTag("map-north-reset");
+            assertTrue(north.isShown()); assertTrue(reset.isShown());
+            Rect n=box(north), r=box(reset);
+            assertEquals(left[0].width(),n.width());
+            Rect header=box(root.findViewWithTag("map-normal-header"));
+            int stackHeight=r.bottom-n.top,gap=a.ui.dp(6);
+            boolean inRail=header.bottom+a.ui.dp(7)+stackHeight<=left[0].top-gap||left[3].bottom+stackHeight<=bar.top;
+            assertEquals(inRail?left[0].left:left[0].right+a.ui.dp(8),n.left);
+            assertTrue(map.contains(n));assertTrue(map.contains(r));assertTrue(r.bottom<=bar.top);
+            for(Rect button:right){assertFalse(Rect.intersects(n,button));assertFalse(Rect.intersects(r,button));}
+            assertEquals(n.left,r.left);assertEquals(n.right,r.right);assertTrue(r.top>n.bottom);assertTrue(r.height()>=a.ui.dp(44));
+            for(Rect button:left){assertFalse("north must not cover a fixed button",Rect.intersects(n,button));assertFalse("reset must not cover a fixed button",Rect.intersects(r,button));}
             assertEquals(a.ui.dp(12),map.right-right[0].right);assertEquals(a.ui.dp(12),map.right-right[3].right);
             assertTrue("add separated from redo",right[3].top-right[2].bottom>=a.ui.dp(12));
             assertTrue("add stays clear of tool bar",bar.top-right[3].bottom>=a.ui.dp(12));
