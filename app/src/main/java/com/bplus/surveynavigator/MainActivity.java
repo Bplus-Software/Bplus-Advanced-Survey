@@ -506,6 +506,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (guiding && guideMap) panels[0].setVisibility(View.VISIBLE);
         guidePanel.setVisibility(guiding && !guideMap ? View.VISIBLE : View.GONE);
         mapNormalTop.setVisibility(guiding ? View.GONE : View.VISIBLE);
+        northRow.setVisibility(guiding ? View.GONE : View.VISIBLE);
         mapNormalFabs.setVisibility(guiding ? View.GONE : View.VISIBLE);
         mapPositionCol.setVisibility(guiding ? View.GONE : View.VISIBLE);
         mapGuideTop.setVisibility(guiding ? View.VISIBLE : View.GONE);
@@ -528,6 +529,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     void refreshAll() { refreshMap(); refreshPoints(); updateGuide(); }
 
     // ------------------------------------------------------------ map screen
+    private FrameLayout northRow;
+    private NorthControl northReset;
     private View buildMap() {
         FrameLayout f = new FrameLayout(this);
         map = new FollowMapView(this);
@@ -555,6 +558,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         styleSeg = new LinearLayout(this); styleSeg.setOrientation(LinearLayout.HORIZONTAL);
         top.addView(styleSeg, ui.lp(-1, -2, 0, 10, 0, 0));
         rebuildStyleSeg();
+        northRow=new FrameLayout(this);
+        northReset=new NorthControl(this,ui);
+        northReset.setOnClickListener(v -> ((FollowMapView)map).resetNorth());
+        northRow.addView(northReset,new FrameLayout.LayoutParams(ui.dp(46),ui.dp(46),Gravity.LEFT));
+        ((FollowMapView)map).enableTwist(() -> !guiding, northReset::orientation);
         f.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP)); mapNormalTop = top;
         // Physical left in both languages: locate/follow, fit, zoom in, zoom out.
         LinearLayout left=ui.vbox();left.setTag("map-left-shortcuts");
@@ -658,6 +666,21 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         f.addView(ec,new FrameLayout.LayoutParams(ui.dp(290),-2,Gravity.CENTER)); emptyCard=ec;
         elementLabelMenu=new ElementLabelMenu(ui,store.prefs,ElementLabelMode.PROJECT,()->{f.invalidate();map.invalidate();});
         cad = new CadUi(this); cad.attach(f);
+        FrameLayout.LayoutParams np=new FrameLayout.LayoutParams(ui.dp(46),ui.dp(46),Gravity.TOP|Gravity.LEFT);
+        np.leftMargin=ui.dp(12); f.addView(northRow,np);
+        f.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
+            if (northRow.getVisibility()==View.GONE) return;
+            int y=top.getBottom()+ui.dp(7), size=ui.dp(46), gap=ui.dp(6);
+            // At short heights/large fonts the row below the basemap can meet Locate. Use the
+            // next clear spot in the same rail rather than moving or covering old shortcuts.
+            int x=np.leftMargin, beforeLocate=left.getTop()-gap;
+            if (y+size>beforeLocate) {
+                int afterZoom=left.getBottom()+gap;
+                if (afterZoom+size<=cad.bar.getTop()-gap) y=afterZoom;
+                else x=left.getRight()+ui.dp(8); // very short landscape: leave both sets of controls usable
+            }
+            northRow.layout(x,y,x+size,y+size);
+        });
         installMapControlOcclusion(f, row);
         applyStyle();
         return f;
@@ -667,11 +690,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     /** Hide each covered button without taking it out of the row or changing its touch bounds.
      * Checking after layout also handles a dragged rail, a resized card, and a card that just closed. */
     private void installMapControlOcclusion(FrameLayout mapFrame, LinearLayout headerRow) {
-        Rect control = new Rect(), menuCover = new Rect(), addMenuCover = new Rect(), layerCover = new Rect(), headerCover = new Rect(), barCover = new Rect(), addCover = new Rect();
+        Rect control = new Rect(), menuCover = new Rect(), addMenuCover = new Rect(), layerCover = new Rect(), headerCover = new Rect(), barCover = new Rect(), addCover = new Rect(), northCover = new Rect();
         int[] mapOrigin = new int[2], layerOrigin = new int[2];
         Rect[] cover = {new Rect(), new Rect(), new Rect(), new Rect(), new Rect(), new Rect()};
         View[] cards = {selCard, emptyCard, mapGuideTop, mapGuideBottom, cad.cardWrap, styleSeg};
-        ViewGroup[] controls = {headerRow, (ViewGroup)mapNormalFabs, mapPositionCol, mapZoomCol, (ViewGroup)mapGuideFabs, (ViewGroup)cad.undoRedoBox};
+        ViewGroup[] controls = {northRow, headerRow, (ViewGroup)mapNormalFabs, mapPositionCol, mapZoomCol, (ViewGroup)mapGuideFabs, (ViewGroup)cad.undoRedoBox};
         android.view.ViewTreeObserver.OnPreDrawListener listener = () -> {
             if (!mapFrame.isShown()) return true;
             for (int i = 0; i < cards.length; i++) {
@@ -702,6 +725,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 layerCover.set(left, top, left + layer.getWidth(), top + layer.getHeight());
             }
             mapCover(mapFrame,mapNormalTop,headerCover);mapCover(mapFrame,cad.bar,barCover);mapCover(mapFrame,mapNormalFabs,addCover);
+            northCover.setEmpty();
             Rect active=elementLabelMenu.bounds;
             List<Rect> obstacles=null;
             ElementLabelChoices choices=ElementLabelChoices.read(store.prefs,ElementLabelMode.PROJECT);
@@ -720,11 +744,14 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     boolean covered = false;
                     for (Rect r : cover) if (!r.isEmpty() && Rect.intersects(r, control)) { covered = true; break; }
                     if (!covered) covered = Rect.intersects(menuCover, control) || Rect.intersects(addMenuCover, control) || Rect.intersects(layerCover, control) || Rect.intersects(active,control);
-                    if(!covered&&group!=headerRow)covered=Rect.intersects(headerCover,control)||Rect.intersects(barCover,control);
+                    if(!covered&&group!=headerRow)covered=Rect.intersects(headerCover,control)||Rect.intersects(barCover,control)||Rect.intersects(northCover,control);
                     if(!covered&&group==cad.undoRedoBox)covered=Rect.intersects(addCover,control);
                     int visibility = covered ? View.INVISIBLE : View.VISIBLE;
                     if (v.getVisibility() != visibility) v.setVisibility(visibility);
-                    if(!covered && !control.isEmpty() && obstacles!=null)obstacles.add(new Rect(control));
+                    if(!covered && !control.isEmpty()) {
+                        if (group==northRow) northCover.set(control);
+                        if (obstacles!=null) obstacles.add(new Rect(control));
+                    }
                 }
             }
             if(obstacles==null)obstacles=java.util.Collections.emptyList();
@@ -1580,11 +1607,12 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             double mPerUnit = crs.geographic ? 111320.0 * Math.max(0.2, Math.cos(Math.toRadians(gc.getLatitude()))) : 1.0;
             float ox = (float) ((((en[0] * mPerUnit) % step) + step) % step * pxPerM);
             float oy = (float) ((((en[1] * mPerUnit) % step) + step) % step * pxPerM);
-            int cx = mv.getWidth() / 2, cy = mv.getHeight() / 2, w = mv.getWidth(), h = mv.getHeight(), n = 0;
-            for (float x = cx - ox; x >= -spx && n < 200; x -= spx, n++) c.drawLine(x, 0, x, h, gridp);
-            for (float x = cx - ox + spx; x <= w + spx && n < 400; x += spx, n++) c.drawLine(x, 0, x, h, gridp);
-            for (float y = cy + oy; y >= -spx && n < 600; y -= spx, n++) c.drawLine(0, y, w, y, gridp);
-            for (float y = cy + oy + spx; y <= h + spx && n < 800; y += spx, n++) c.drawLine(0, y, w, y, gridp);
+            int cx = mv.getWidth() / 2, cy = mv.getHeight() / 2, n = 0;
+            Rect bounds = pr.getScreenRect(); // rotated viewport extends beyond the north-up width and height
+            for (float x = cx - ox; x >= bounds.left-spx && n < 200; x -= spx, n++) c.drawLine(x, bounds.top, x, bounds.bottom, gridp);
+            for (float x = cx - ox + spx; x <= bounds.right+spx && n < 400; x += spx, n++) c.drawLine(x, bounds.top, x, bounds.bottom, gridp);
+            for (float y = cy + oy; y >= bounds.top-spx && n < 600; y -= spx, n++) c.drawLine(bounds.left, y, bounds.right, y, gridp);
+            for (float y = cy + oy + spx; y <= bounds.bottom+spx && n < 800; y += spx, n++) c.drawLine(bounds.left, y, bounds.right, y, gridp);
         }
         @Override public void draw(Canvas c, MapView mv, boolean shadow) {
             if (shadow) return;
@@ -1661,31 +1689,45 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             }
             ElementLabelChoices choices=ElementLabelChoices.read(store.prefs,ElementLabelMode.PROJECT);
             final List<RectF> placed = new ArrayList<>();   // label boxes already on screen (declutter)
-            android.graphics.Rect scr = pr.getScreenRect();   // only points near the screen are drawn or labeled (performance, device feedback Dec 9)
-            int mgn = 90, scrW = scr.width(), scrH = scr.height();
-            int onScreen = 0;   // on-screen point count, for the density guard
+            Rect scr = pr.getScreenRect();   // enclosing rectangle of the rotated canvas
+            int mgn = 90, scrW = mv.getWidth(), scrH = mv.getHeight();
+            boolean rotated=mv.getMapOrientation()!=0;
+            int onScreen = 0;
             selRing.setStyle(Paint.Style.STROKE); selRing.setStrokeWidth(5); selRing.setColor(0xFFD9480F);
-            final String ptShape = PtMarker.shape(store.prefs); final int ptSize = PtMarker.size(store.prefs);   // hoisted once per draw (point marker setting, Dec 10)
+            final String ptShape = PtMarker.shape(store.prefs); final int ptSize = PtMarker.size(store.prefs);
             for (int i = 0; i < pts.size(); i++) {
                 if (store.hidden.contains(ptLayer(store.points.get(i)))) continue;
                 pr.toPixels(pts.get(i), tmp);
-                if (tmp.x < -mgn || tmp.y < -mgn || tmp.x > scrW + mgn || tmp.y > scrH + mgn) continue;   // off-screen: no marker, no label
-                onScreen++;
+                if (tmp.x < scr.left-mgn || tmp.y < scr.top-mgn || tmp.x > scr.right+mgn || tmp.y > scr.bottom+mgn) continue;
                 boolean sel = !readOnly && i == selected;
-                boolean cadSel = !readOnly && cad != null && !cad.selPts.isEmpty() && cad.selPts.contains(i);   // box/tap-selected survey point (device feedback Dec 9)
-                int pcol = sel ? 0xFFD9480F : (store.points.get(i).reached ? 0xFF2F9E44 : PtMarker.resolve(store.prefs, canvasDark()));   // Auto = white/black by the canvas (Basem Dec 10); selected/reached keep their status colors
+                boolean cadSel = !readOnly && cad != null && cad.selPts.contains(i);
+                int pcol = sel ? 0xFFD9480F : (store.points.get(i).reached ? 0xFF2F9E44 : PtMarker.resolve(store.prefs, canvasDark()));
                 PtMarker.draw(c, pp, mkSt, mkSh, ptShape, ptSize, tmp.x, tmp.y, pcol, sel);
-                if (cadSel) c.drawCircle(tmp.x, tmp.y, 19, selRing);   // selection halo ring, visible on any base map
-                if (choices.points!=ElementLabelChoices.Point.HIDE && (sel || cadSel)) pointLabel(c, i, tmp.x, tmp.y, placed, sel, choices.points);   // selected points keep their labels (the GPS-selected one always)
+                if (cadSel) c.drawCircle(tmp.x, tmp.y, 19, selRing);
+                if (rotated) pr.rotateAndScalePoint(tmp.x,tmp.y,tmp);
+                if (tmp.x < -mgn || tmp.y < -mgn || tmp.x > scrW+mgn || tmp.y > scrH+mgn) continue;
+                onScreen++;
+                if (choices.points!=ElementLabelChoices.Point.HIDE && (sel||cadSel)) {
+                    if (rotated) { c.save(); c.concat(pr.getInvertedScaleRotateCanvasMatrix()); }
+                    pointLabel(c,i,tmp.x,tmp.y,placed,sel,choices.points);
+                    if (rotated) c.restore();
+                }
             }
-            if (choices.points!=ElementLabelChoices.Point.HIDE && showNames && !labelsSuppressed(onScreen, scrW, scrH, tp.getTextSize(), labelHideMult())) for (int i = 0; i < pts.size(); i++) {   // packed too tight to read: hide the names until he zooms in - markers all stay (Basem, Dec 10: لو الزوم بعيد اوى اخفى اسامى النقط)
-                if ((!readOnly && (i == selected || (cad != null && cad.selPts.contains(i)))) || store.hidden.contains(ptLayer(store.points.get(i)))) continue;
-                pr.toPixels(pts.get(i), tmp);
-                if (tmp.x < -mgn || tmp.y < -mgn || tmp.x > scrW + mgn || tmp.y > scrH + mgn) continue;
-                pointLabel(c, i, tmp.x, tmp.y, placed, false, choices.points);
+            // Keep generated point and measurement labels upright. Their anchors, collisions and
+            // exclusion zones use screen pixels from the same projection as the rotated geometry.
+            if (rotated) { c.save(); c.concat(pr.getInvertedScaleRotateCanvasMatrix()); }
+            if (choices.points!=ElementLabelChoices.Point.HIDE && showNames && !labelsSuppressed(onScreen,scrW,scrH,tp.getTextSize(),labelHideMult())) {
+                for (int i=0;i<pts.size();i++) {
+                    if ((!readOnly&&(i==selected||(cad!=null&&cad.selPts.contains(i)))) || store.hidden.contains(ptLayer(store.points.get(i)))) continue;
+                    pr.toPixels(pts.get(i),tmp);
+                    if (rotated) pr.rotateAndScalePoint(tmp.x,tmp.y,tmp);
+                    if (tmp.x < -mgn || tmp.y < -mgn || tmp.x > scrW+mgn || tmp.y > scrH+mgn) continue;
+                    pointLabel(c,i,tmp.x,tmp.y,placed,false,choices.points);
+                }
             }
-            if (!readOnly) drawElementMeasurements(c,pr,mv,choices,placed,ptSize);
-            else {
+            if (!readOnly) drawElementMeasurements(c,pr,mv,choices,placed,ptSize,rotated);
+            if (rotated) c.restore();
+            if (readOnly) {
                 Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
                 for (Store.SText t : store.texts) {
                     double[] ll = t.latLon();
@@ -1700,13 +1742,14 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 }
             }
         }
-        private void drawElementMeasurements(Canvas c,Projection pr,MapView mv,ElementLabelChoices choices,List<RectF> placed,int ptSize){
+        private void drawElementMeasurements(Canvas c,Projection pr,MapView mv,ElementLabelChoices choices,List<RectF> placed,int ptSize,boolean rotated){
             if(!choices.hasShapes()||mv.getZoomLevelDouble()<14){elementLabels.clear();return;}
             elementLabels.start(mv.getWidth(),mv.getHeight(),elementLabelObstacles);
             Rect ob=new Rect();for(RectF p:placed){p.roundOut(ob);elementLabels.reserve(ob);}
             for(int i=0;i<pts.size();i++){
                 if(store.hidden.contains(ptLayer(store.points.get(i))))continue;
                 pr.toPixels(pts.get(i),tmp);
+                if (rotated) pr.rotateAndScalePoint(tmp.x,tmp.y,tmp);
                 boolean highlighted=i==selected||(cad!=null&&cad.selPts.contains(i));
                 elementLabels.marker(tmp.x,tmp.y,Math.max(ui.dp(7),highlighted?22:(int)PtMarker.radius(ptSize)+4));
             }
@@ -1720,12 +1763,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 if(!labelGeometry.containsKey(i)){
                     boolean nearby=false;int wx=mv.getWidth(),hy=mv.getHeight();
                     int minX=Integer.MAX_VALUE,maxX=Integer.MIN_VALUE,minY=Integer.MAX_VALUE,maxY=Integer.MIN_VALUE;
-                    for(GeoPoint p:lines.get(i)){pr.toPixels(p,tmp);minX=Math.min(minX,tmp.x);maxX=Math.max(maxX,tmp.x);minY=Math.min(minY,tmp.y);maxY=Math.max(maxY,tmp.y);}
+                    for(GeoPoint p:lines.get(i)){pr.toPixels(p,tmp);if(rotated)pr.rotateAndScalePoint(tmp.x,tmp.y,tmp);minX=Math.min(minX,tmp.x);maxX=Math.max(maxX,tmp.x);minY=Math.min(minY,tmp.y);maxY=Math.max(maxY,tmp.y);}
                     nearby=maxX>=0&&maxY>=0&&minX<=wx&&minY<=hy;if(!nearby)continue;
                     labelGeometry.put(i,ElementLabelGeometry.project(sl,lines.get(i),cad));
                 }
                 ElementLabelGeometry g=labelGeometry.get(i);if(g.onShape==null)continue;
                 pr.toPixels(g.onShape,tmp);
+                if (rotated) pr.rotateAndScalePoint(tmp.x,tmp.y,tmp);
                 if(tmp.x<0||tmp.y<0||tmp.x>=mv.getWidth()||tmp.y>=mv.getHeight())continue;
                 // The source polygon's hole rings are independent outlines in the project.
                 // Do not pass shell-only dimensions off as measurements of the source polygon.
@@ -1733,7 +1777,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 String label=mode.text(ui,sl.sourceName,area,length,g.perimeter);
                 Integer leaderColor=!g.perimeter&&mode.names()&&sl.sourceName!=null&&!sl.sourceName.trim().isEmpty()
                         ? Aci.lineColor(sl,darkMap()) : null;
-                elementLabels.drawFeature(c,label,tmp.x,tmp.y,g,pr,leaderColor);
+                elementLabels.drawFeature(c,label,tmp.x,tmp.y,g,pr,leaderColor,rotated);
             }
         }
         /** Basem's approved guide-on-map indicator (Dec 10): thin unfilled ring on the guidance line with small bare N/E/S/W letters on its perimeter (map-relative: N follows the map's north), a blue arrow lying on the line toward the point, and the distance on a dark chip below. */
@@ -1742,17 +1786,20 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             float ux = dx / len, uy = dy / len;
             float r = ui.dp(46), off = guideRingOffset(len, ui.dp(70), ui.dp(150));
             float cx = u.x + ux * off, cy = u.y + uy * off;
-            float rot = mv.getMapOrientation();
+            // MapView rotates the ring and its anchors. Keep the letters and distance upright.
+            float rotation=mv.getMapOrientation();
             gRing.setStyle(Paint.Style.STROKE); gRing.setStrokeWidth(ui.dp(2)); gRing.setColor(ui.primary);
             c.drawCircle(cx, cy, r, gRing);
             gTxt.setColor(Color.WHITE); gTxt.setTextSize(ui.dp(14)); gTxt.setTextAlign(Paint.Align.CENTER); gTxt.setFakeBoldText(true); gTxt.setStyle(Paint.Style.FILL);
             gTxtH.set(gTxt); gTxtH.setStyle(Paint.Style.STROKE); gTxtH.setStrokeWidth(ui.dp(2)); gTxtH.setColor(0xFF1E2228);
             String[] cards = {"N", "E", "S", "W"};
             for (int i = 0; i < 4; i++) {
-                double[] v = guideArrowVec(i * 90, rot);
+                double[] v = guideArrowVec(i * 90, 0);
                 float lx = cx + (float) v[0] * r, ly = cy + (float) v[1] * r;
                 float ty = ly - (gTxt.descent() + gTxt.ascent()) / 2;
+                if (rotation!=0) { c.save(); c.rotate(-rotation,lx,ly); }
                 c.drawText(cards[i], lx, ty, gTxtH); c.drawText(cards[i], lx, ty, gTxt);
+                if (rotation!=0) c.restore();
             }
             float back = r * 0.5f, shaft = r * 0.4f, hl = r * 0.45f, hw = r * 0.29f;   // head tip at 0.85r, inside the ring
             float bx = cx - ux * back, by = cy - uy * back, ax = cx + ux * shaft, ay = cy + uy * shaft;
@@ -1762,11 +1809,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             c.drawPath(head, gArrow);
             String dt = guideMapDistText();
             if (!dt.isEmpty()) {
+                if (rotation!=0) { c.save(); c.rotate(-rotation,cx,cy); }
                 gChipT.setColor(ui.primary); gChipT.setTextSize(ui.dp(15)); gChipT.setTextAlign(Paint.Align.CENTER); gChipT.setFakeBoldText(true); gChipT.setStyle(Paint.Style.FILL);
                 float tw = gChipT.measureText(dt), pad = ui.dp(12), chh = ui.dp(34), top = cy + r + ui.dp(12);
                 tmpR.set(cx - tw / 2 - pad, top, cx + tw / 2 + pad, top + chh);
                 gChip.setColor(0xEB2B3138); gChip.setStyle(Paint.Style.FILL); c.drawRoundRect(tmpR, chh / 2, chh / 2, gChip);
                 c.drawText(dt, cx, top + chh / 2 - (gChipT.descent() + gChipT.ascent()) / 2, gChipT);
+                if (rotation!=0) c.restore();
             }
         }
 

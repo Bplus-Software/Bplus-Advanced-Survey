@@ -32,6 +32,9 @@ public class MapShortcutLayoutTest {
             a.store.lines.add(line);a.refreshAll();a.map.getController().setZoom(17.0);a.map.getController().setCenter(new org.osmdroid.util.GeoPoint(.002,.002));settle(root,w,h);
             Rect[] left=layout(root,LEFT),right=layout(root,RIGHT);Rect map=box(a.map),bar=box(a.cad.bar);
             assertEquals(a.ui.dp(12),left[0].left-map.left); assertEquals(map.centerY(),(left[0].top+left[3].bottom)/2,1);
+            View north=root.findViewWithTag("map-north-reset"); assertTrue(north.isShown());
+            Rect n=box(north); assertEquals(left[0].left,n.left); assertEquals(left[0].right,n.right);
+            for(Rect button:left)assertFalse("north must not cover a fixed button",Rect.intersects(n,button));
             assertEquals(a.ui.dp(12),map.right-right[0].right);assertEquals(a.ui.dp(12),map.right-right[3].right);
             assertTrue("add separated from redo",right[3].top-right[2].bottom>=a.ui.dp(12));
             assertTrue("add stays clear of tool bar",bar.top-right[3].bottom>=a.ui.dp(12));

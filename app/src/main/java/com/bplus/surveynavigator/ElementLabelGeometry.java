@@ -19,10 +19,24 @@ final class ElementLabelGeometry {
     ElementLabelGeometry(GeoPoint a,double ar,double len,boolean p){this(a,ar,len,p,null);}
     private ElementLabelGeometry(GeoPoint a,double ar,double len,boolean p,Interior s){onShape=a;area=ar;length=len;perimeter=p;surface=s;}
     boolean hasInterior(){return surface!=null;}
-    boolean fits(Projection pr,android.graphics.Rect screen){return surface!=null&&surface.fits(pr,screen);}
+    boolean fits(Projection pr,android.graphics.Rect screen){return fits(pr,screen,false);}
+    boolean fits(Projection pr,android.graphics.Rect screen,boolean fromScreen){
+        return surface!=null&&(fromScreen?surface.fitsRotated(pr,screen):surface.fits(pr,screen));
+    }
     private static final class Interior {
         final PreparedGeometry polygon;final GeoPoint center;final double lat,lon;
         Interior(Polygon p,double[] o,Coordinate c){polygon=PreparedGeometryFactory.prepare(p);lat=o[0];lon=o[1];center=point(c.y+lat,c.x+lon);}
+        boolean fitsRotated(Projection pr,android.graphics.Rect r){
+            Coordinate[] corners=new Coordinate[5];
+            android.graphics.Point p=new android.graphics.Point();
+            for (int i=0;i<4;i++) {
+                pr.unrotateAndScalePoint(i==0||i==3?r.left:r.right, i<2?r.top:r.bottom,p);
+                var ll=pr.fromPixels(p.x,p.y);
+                corners[i]=new Coordinate(Math.IEEEremainder(ll.getLongitude()-lon,360),ll.getLatitude()-lat);
+            }
+            corners[4]=corners[0].copy();
+            return polygon.covers(FACTORY.createPolygon(corners));
+        }
         boolean fits(Projection pr,android.graphics.Rect r){
             org.osmdroid.api.IGeoPoint a=pr.fromPixels(r.left,r.top),b=pr.fromPixels(r.right,r.bottom);
             double x1=Math.IEEEremainder(a.getLongitude()-lon,360),x2=Math.IEEEremainder(b.getLongitude()-lon,360);
