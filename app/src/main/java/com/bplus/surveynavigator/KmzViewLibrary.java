@@ -29,6 +29,9 @@ final class KmzViewLibrary {
             for(KmzFeature feature:features)feature.measure(lines);
         }
     }
+    static Scene transientScene(String name,List<Importer.Pt> points,List<Importer.Line> lines,List<KmzFeature> features,int pointCount,int lineCount){
+        return new Scene(new Entry("",label(name),pointCount,lineCount,MAGIC),points,lines,features);
+    }
     static boolean valid(double x,double y) {return Double.isFinite(x)&&Double.isFinite(y)&&Math.abs(x)<=180&&Math.abs(y)<=90;}
     static String label(String value) {
         if(value==null)return "";

@@ -13,11 +13,12 @@ final class KmzPropertiesCard extends LinearLayout {
     private final ScrollView scroll;
     private final LinearLayout body;
     private final KmzViewLibrary.Scene scene;
+    private final CadPreviewData drawing;
     private KmzFeature selected;
     private int page,maxHeight;
     private final int accent;
-    KmzPropertiesCard(MainActivity a,KmzViewLibrary.Scene scene,Runnable dismiss){
-        super(a);ui=a.ui;this.scene=scene;accent=ui.dark?0xffacd6f5:ui.primary;
+    KmzPropertiesCard(MainActivity a,KmzViewLibrary.Scene scene,CadPreviewData drawing,Runnable dismiss){
+        super(a);ui=a.ui;this.scene=scene;this.drawing=drawing;accent=ui.dark?0xffacd6f5:ui.primary;
         setTag("kmz-properties-card");setOrientation(VERTICAL);setClickable(true);setBackground(ui.round(ui.card|0xff000000,14));setElevation(ui.dp(6));
         setPadding(ui.dp(14),ui.dp(5),ui.dp(14),ui.dp(10));
         LinearLayout header=ui.hbox();header.setGravity(Gravity.CENTER_VERTICAL);
@@ -39,9 +40,10 @@ final class KmzPropertiesCard extends LinearLayout {
         selected=feature;page=0;
         if(feature==null){setVisibility(GONE);return;}
         switch(feature.type){
-            case POINT:title.setText(t("Point properties","خصائص النقطة"));break;
+            case POINT:title.setText(isAnnotation(feature)?t("Drawing text","نص الرسم"):t("Point properties","خصائص النقطة"));break;
             case LINE:
             case OUTLINE:
+                if(drawing!=null&&drawing.blocks.contains(feature)){title.setText(t("Block properties","خصائص الكتلة"));break;}
                 title.setText(feature.closedLine?t("Closed line properties","خصائص الخط المغلق"):
                     feature.type==KmzFeature.Type.OUTLINE?t("Boundary properties","خصائص الحدّ"):t("Line properties","خصائص الخط"));break;
             default:title.setText(t("Boundary properties","خصائص الحدّ"));
@@ -50,6 +52,7 @@ final class KmzPropertiesCard extends LinearLayout {
         render();setVisibility(VISIBLE);
     }
     private String t(String en,String ar){return ui.t(en,ar);}
+    private boolean isAnnotation(KmzFeature f){return drawing!=null&&drawing.annotations.containsKey(f);}
     private void heading(String en,String ar){body.addView(ui.label(t(en,ar),15,accent,true),ui.lp(-1,-2,0,9,0,4));}
     private void note(String en,String ar){body.addView(ui.label(t(en,ar),12,ui.sub,false),ui.lp(-1,-2,0,7,0,3));}
     private String unavailable(){return t("Not available","غير متوفر");}
@@ -68,16 +71,22 @@ final class KmzPropertiesCard extends LinearLayout {
         KmzFeature f=selected;body.removeAllViews();
         if(f.source!=null){
             heading("Original file data","بيانات الملف الأصلية");
-            row(t("Original name","الاسم الأصلي"),f.source.name==null?unavailable():f.source.name,false);
-            if(f.type==KmzFeature.Type.POINT){
-                row(t("Altitude in file","المنسوب في الملف"),Double.isFinite(f.altitude)?Double.toString(f.altitude)+" m":unavailable(),Double.isFinite(f.altitude));
-                if(Double.isFinite(f.altitude)||!f.altitudeMode.isEmpty())row(t("Altitude reference","مرجع المنسوب"),altitudeReference(f.altitudeMode),false);
+            if(isAnnotation(f))row(t("Original text","النص الأصلي"),drawing.annotations.get(f),false);
+            else row(t("Original name","الاسم الأصلي"),f.source.name==null?unavailable():f.source.name,false);
+            if(f.type==KmzFeature.Type.POINT&&!isAnnotation(f)){
+                String zLabel=drawing!=null&&drawing.convertedFeet?t("Elevation converted to metres","المنسوب محوّل إلى متر"):t("Altitude in file","المنسوب في الملف");
+                row(zLabel,Double.isFinite(f.altitude)?Double.toString(f.altitude)+" m":unavailable(),Double.isFinite(f.altitude));
+                if(drawing==null&&(Double.isFinite(f.altitude)||!f.altitudeMode.isEmpty()))row(t("Altitude reference","مرجع المنسوب"),altitudeReference(f.altitudeMode),false);
             }
             int total=f.source.fields.size();
             for(int i=page*PAGE;i<Math.min(total,(page+1)*PAGE);i++){
                 KmzFeature.Field item=f.source.fields.get(i);
                 String key=item.key.isEmpty()?t("Unnamed attribute","خاصية بلا اسم"):item.key;
                 if(!item.title.isEmpty()&&!item.title.equals(item.key))key=item.title+" ("+key+")";
+                if(drawing!=null){
+                    switch(key){case "code":key=t("Code","الرمز");break;case "Layer":key=t("Layer","الطبقة");break;
+                    case "Linetype":key=t("Linetype","نوع الخط");break;case "Hatch pattern":key=t("Hatch pattern","نمط التهشير");break;}
+                }
                 row(key,item.value,false);
             }
             if(total>PAGE){
@@ -88,17 +97,29 @@ final class KmzPropertiesCard extends LinearLayout {
                 body.addView(ui.label(t("Attributes · ","الخصائص · ")+(page+1)+" / "+((total+PAGE-1)/PAGE),12,ui.sub,false));
             }
         }else note("Open the original KMZ again to see its original names, attributes and geometry measurements.","افتح ملف KMZ الأصلي مجددًا لعرض الأسماء والخصائص والقياسات.");
+        double[] en=drawing==null?null:drawing.drawingCoordinates.get(f);
+        if(en!=null&&!drawing.crs.geographic){
+            heading("Drawing coordinates · metres","إحداثيات الرسم · متر");
+            row(t("Coordinate system","نظام الإحداثيات"),drawing.crs.key,false);
+            row(t("Easting","الإحداثي الشرقي"),Double.toString(en[0])+" m",true);
+            row(t("Northing","الإحداثي الشمالي"),Double.toString(en[1])+" m",true);
+        }
         if(f.type==KmzFeature.Type.POINT){
-            heading("Source coordinates · WGS 84","إحداثيات المصدر · WGS 84");
+            if(drawing==null)heading("Source coordinates · WGS 84","إحداثيات المصدر · WGS 84");
+            else heading("Map coordinates · WGS 84","إحداثيات الخريطة · WGS 84");
             Importer.Pt p=scene.points.get(f.start);
             row(t("Latitude","خط العرض"),Double.toString(p.n)+"°",true);
             row(t("Longitude","خط الطول"),Double.toString(p.e)+"°",true);
+        }else if(drawing!=null&&drawing.blocks.contains(f)){
+            note("The placement is read only. Length and area are not combined across block members.","موضع الكتلة للعرض فقط. لا يُجمع الطول أو المساحة لعناصر الكتلة.");
         }else if(f.source!=null){
-            heading("Survey measurements","قياسات Survey");
+            boolean estimate=drawing!=null&&drawing.sampled.contains(f);
+            if(estimate)heading("Estimated measurements","قياسات تقديرية");else heading("Survey measurements","قياسات Survey");
             if(f.type==KmzFeature.Type.POLYGON){
                 row(t("Horizontal area","المساحة الأفقية"),measure(f.area,"m²"),Double.isFinite(f.area));
                 row(t("Horizontal perimeter","المحيط الأفقي"),measure(f.length,"m"),Double.isFinite(f.length));
-                if(Double.isFinite(f.area))note("WGS 84. Holes are subtracted from the area; perimeter includes their edges.","بنظام WGS 84. تُطرح الفتحات من المساحة وتُحتسب حدودها ضمن المحيط.");
+                if(Double.isFinite(f.area)&&f.count>1)note("WGS 84. Holes are subtracted from the area; perimeter includes their edges.","بنظام WGS 84. تُطرح الفتحات من المساحة وتُحتسب حدودها ضمن المحيط.");
+                else if(Double.isFinite(f.area))note("Calculated from the boundary on WGS 84.","حُسبت من الحدود بنظام WGS 84.");
                 else note("The polygon geometry could not be validated for measurement.","تعذر التحقق من هندسة المضلع لإجراء القياس.");
             }else if(f.closedLine&&Double.isFinite(f.area)){
                 row(t("Horizontal perimeter","المحيط الأفقي"),measure(f.length,"m"),true);
@@ -110,6 +131,7 @@ final class KmzPropertiesCard extends LinearLayout {
                 else note("An open line has no calculated area.","الخط مفتوح، لذلك لا تُحسب له مساحة.");
             }
         }
+        if(drawing!=null&&drawing.sampled.contains(f))note("Curve measurements are estimates from sampled vertices.","قياسات المنحنى تقديرية من نقاط مأخوذة على مساره.");
         if(f.source!=null)note("Names and attributes are displayed as written in the file. They are not calculated measurements.","تظهر الأسماء والخصائص كما وردت في الملف، ولا تُعدّ قياسات محسوبة.");
         scroll.scrollTo(0,0);scroll.post(()->scroll.scrollTo(0,0));
     }

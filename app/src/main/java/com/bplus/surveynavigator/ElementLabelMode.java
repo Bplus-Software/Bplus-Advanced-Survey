@@ -33,10 +33,14 @@ enum ElementLabelMode {
     boolean names() { return this == NAME || this == NAME_AREA || this == NAME_LENGTH; }
     boolean areas() { return this == AREA || this == NAME_AREA; }
     String text(Ui ui, String name, double area, double length, boolean perimeter) {
+        return text(ui,name,area,length,perimeter,false);
+    }
+    String text(Ui ui, String name, double area, double length, boolean perimeter,boolean estimated) {
+        String prefix=estimated?"≈ ":"";
         String first = names() ? KmzPointLabels.shortName(name) : "", second = "";
-        if (areas() && Double.isFinite(area) && area > 0) second = measure(area, ui.t("m²", "متر مربع"));
+        if (areas() && Double.isFinite(area) && area > 0) second = prefix + measure(area, ui.t("m²", "متر مربع"));
         if ((this == LENGTH || this == NAME_LENGTH) && Double.isFinite(length) && length > 0) {
-            second = measure(length, ui.t("m", "م"));
+            second = prefix + measure(length, ui.t("m", "م"));
             if (perimeter) second = ui.t(second + " perimeter", "المحيط: " + second);
         }
         return first.isEmpty() ? second : second.isEmpty() ? first : first + "\n" + second;

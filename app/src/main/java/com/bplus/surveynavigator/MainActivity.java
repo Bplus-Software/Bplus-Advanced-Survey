@@ -551,7 +551,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
     void applyPhoneHeading(float heading) {
         if(!Float.isFinite(heading)||mapHeading.mode()!=MapHeading.Mode.FOLLOW_PHONE||!mapForeground||guiding||tab!=0
-                ||(kmzViewer!=null&&kmzViewer.isOpen())||drawingPreview!=null&&drawingPreview.isShowing())return;
+                ||(kmzViewer!=null&&kmzViewer.isOpen()))return;
         float angle=MapHeading.mapAngle(heading);
         if(Math.abs(MapHeading.delta(angle,map.getMapOrientation()))>=.8f)map.setMapOrientation(angle);
     }
@@ -891,6 +891,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     boolean following() { return mapFollow.active(); }
     boolean followWantsRecenter() { return mapFollow.wantsCenter(); }
     boolean mainMapForeground() { return mapForeground; }
+    boolean phoneHeadingAvailable(){return headingSensorRegistered;}
+    float currentPhoneHeading(){return trueMapHeadingAt>0&&SystemClock.elapsedRealtime()-trueMapHeadingAt<=3000?trueMapHeading:Float.NaN;}
     private boolean mainFollowAvailable() {
         return mapForeground && !guiding && tab==0 && (kmzViewer==null || !kmzViewer.isOpen())
                 && !(cad!=null && cad.drawing());
@@ -1669,7 +1671,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     if (d > 1) { double ux = dx / d, uy = dy / d, L = Math.min(26, d * 0.9), W = 9; float bx = (float) (p0.x + ux * L), by = (float) (p0.y + uy * L);
                         Path ah = new Path(); ah.moveTo(p0.x, p0.y); ah.lineTo((float) (bx - uy * W), (float) (by + ux * W)); ah.lineTo((float) (bx + uy * W), (float) (by - ux * W)); ah.close();
                         Paint.Style st = lp.getStyle(); lp.setStyle(Paint.Style.FILL); c.drawPath(ah, lp); lp.setStyle(st); }
-                    if (sl.text != null && !sl.text.isEmpty() && mv.getZoomLevelDouble() >= 14) { float w = tp.measureText(sl.text); if (store.prefs.getBoolean("labelBg", true)) labelPill(c, p2.x + 2, p2.y - 40, p2.x + 16 + w, p2.y - 4); else { halo.setTextSize(tp.getTextSize()); c.drawText(sl.text, p2.x + 9, p2.y - 12, halo); } c.drawText(sl.text, p2.x + 9, p2.y - 12, tp); }   // labelBg off = bare text with a light edge (approved Dec 10)
+                    if (!readOnly && sl.text != null && !sl.text.isEmpty() && mv.getZoomLevelDouble() >= 14) { float w = tp.measureText(sl.text); if (store.prefs.getBoolean("labelBg", true)) labelPill(c, p2.x + 2, p2.y - 40, p2.x + 16 + w, p2.y - 4); else { halo.setTextSize(tp.getTextSize()); c.drawText(sl.text, p2.x + 9, p2.y - 12, halo); } c.drawText(sl.text, p2.x + 9, p2.y - 12, tp); }   // labelBg off = bare text with a light edge (approved Dec 10)
                     continue;
                 }
                 if (sl.isArc() && g.size() >= 3) {   // three-point arc through start / on-arc / end
@@ -1747,7 +1749,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             // Keep generated point and measurement labels upright. Their anchors, collisions and
             // exclusion zones use screen pixels from the same projection as the rotated geometry.
             if (rotated) { c.save(); c.concat(pr.getInvertedScaleRotateCanvasMatrix()); }
-            if (choices.points!=ElementLabelChoices.Point.HIDE && showNames && !labelsSuppressed(onScreen,scrW,scrH,tp.getTextSize(),labelHideMult())) {
+            if (!readOnly && choices.points!=ElementLabelChoices.Point.HIDE && showNames && !labelsSuppressed(onScreen,scrW,scrH,tp.getTextSize(),labelHideMult())) {
                 for (int i=0;i<pts.size();i++) {
                     if ((!readOnly&&(i==selected||(cad!=null&&cad.selPts.contains(i)))) || store.hidden.contains(ptLayer(store.points.get(i)))) continue;
                     pr.toPixels(pts.get(i),tmp);
@@ -1758,20 +1760,6 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             }
             if (!readOnly) drawElementMeasurements(c,pr,mv,choices,placed,ptSize,rotated);
             if (rotated) c.restore();
-            if (readOnly) {
-                Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
-                for (Store.SText t : store.texts) {
-                    double[] ll = t.latLon();
-                    pr.toPixels(new GeoPoint(ll[0], ll[1]), tmp);
-                    if (tmp.x < -90 || tmp.y < -90 || tmp.x > scrW + 90 || tmp.y > scrH + 90) continue;
-                    text.setTextSize(ui.dp(13)); text.setColor(ui.text);
-                    if (store.prefs.getBoolean("labelBg", true)) {
-                        float w = text.measureText(t.text); labelPill(c, tmp.x - 3, tmp.y - ui.dp(16), tmp.x + w + 3, tmp.y + 4);
-                        text.setColor(Color.BLACK);
-                    }
-                    c.drawText(t.text, tmp.x, tmp.y, text);
-                }
-            }
         }
         private void drawElementMeasurements(Canvas c,Projection pr,MapView mv,ElementLabelChoices choices,List<RectF> placed,int ptSize,boolean rotated){
             if(!choices.hasShapes()||mv.getZoomLevelDouble()<14){elementLabels.clear();return;}
@@ -3158,8 +3146,6 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     private enum DrawingDestination { VIEW, CURRENT, NEW }
     private enum DrawingFormat { DXF, DWG }
-    private Dialog drawingPreview;
-    private FollowMapView drawingPreviewMap;
 
     private boolean sameImportProject(String id) {
         if (Objects.equals(id, store.currentId())) return true;
@@ -3231,7 +3217,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private void finishDrawingChoice(Importer.Result source, String file, String projectId, DrawingDestination dest, Crs crs, boolean feet, Set<String> layers, DrawingFormat format) {
         if (dest==DrawingDestination.CURRENT && !sameImportProject(projectId)) return;
         Importer.Result r=CadImportData.dwgSelection(source,layers,feet ? PointsImport.FOOT : 1);
-        if(drawingEmpty(r)) { toast(ui.t("Nothing to import in the selected layers", "لا يوجد ما يُستورد في الطبقات المحددة")); return; }
+        if(drawingEmpty(r)) { toast(dest==DrawingDestination.VIEW?ui.t("No visible elements in the selected layers","لا توجد عناصر للعرض في الطبقات المحددة"):
+                ui.t("Nothing to import in the selected layers", "لا يوجد ما يُستورد في الطبقات المحددة")); return; }
         if(dest==DrawingDestination.CURRENT) {
             // Preserve the existing original-DXF association only for a complete in-app import.
             if (format == DrawingFormat.DXF && layers == null) r.originalUri = source.originalUri;
@@ -3239,9 +3226,14 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         }
         if(dest==DrawingDestination.NEW) { nameDrawingProject(file,r,crs,format); return; }
         new Thread(()->{
-            Store drawing=store.detachedDrawing(file,crs);
-            CadImportData.populate(drawing,r,file,null,crs,false);
-            runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()) viewDrawing(drawing,file,format);});
+            try {
+                Store drawing=store.detachedDrawing(file,crs);
+                CadImportData.populate(drawing,r,file,null,crs,false);
+                CadPreviewData preview=new CadPreviewData(drawing,file,format==DrawingFormat.DXF?"dxf-preview-map":"dwg-preview-map",feet);
+                runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()) kmzViewer.openDrawing(preview);});
+            } catch(RuntimeException ex){
+                runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())toast(ui.t("Could not open this drawing for viewing","تعذر فتح الرسم للعرض"));});
+            }
         },"cad-view-prep").start();
     }
 
@@ -3276,53 +3268,6 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             },"cad-new-project").start();
         });
         d[0]=sheet(ui.t("Save to a new project", "حفظ في مشروع جديد"),file,body,null,null);
-    }
-
-    private void viewDrawing(Store drawing, String file, DrawingFormat format) {
-        if(drawingPreview!=null)drawingPreview.dismiss();
-        Dialog d=new Dialog(this);d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
-        LinearLayout root=ui.vbox();root.setBackgroundColor(ui.card);root.setPadding(ui.dp(14),ui.dp(14),ui.dp(14),ui.dp(10));
-        LinearLayout bar=ui.hbox();bar.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout titles=ui.vbox(); titles.addView(ui.label(ui.t("View only", "عرض فقط"),12,ui.primary,true));
-        TextView title=ui.label(file,17,ui.text,true);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);title.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
-        titles.addView(title);bar.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
-        Button close=ui.button(ui.t("Close view", "إغلاق العرض"),false); close.setOnClickListener(v->d.dismiss());bar.addView(close);root.addView(bar,ui.lp(-1,-2,0,0,0,7));
-        String style=store.mapStyle();
-        FollowMapView view=new FollowMapView(this,approxProvider(surveyBaseTileSource(style),!"nomap".equals(style)));
-        view.setTag(format == DrawingFormat.DXF ? "dxf-preview-map" : "dwg-preview-map");view.setContentDescription(ui.t("Read-only drawing map", "خريطة الرسم للعرض فقط"));
-        view.setMultiTouchControls(true);view.setMaxZoomLevel(22.0);view.setTilesScaleFactor(Math.max(1f,getResources().getDisplayMetrics().density/2f));
-        view.getZoomController().setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER);
-        view.setBackgroundColor(ui.dark?0xff23272d:0xfff7f8f9);
-        if("nomap".equals(style))view.getOverlayManager().getTilesOverlay().setEnabled(false);
-        else if("hybrid".equals(style)){
-            TilesOverlay layer=new TilesOverlay(approxProvider(surveyLabelTileSource()),this);
-            layer.setLoadingBackgroundColor(Color.TRANSPARENT);layer.setLoadingLineColor(Color.TRANSPARENT);view.getOverlays().add(layer);
-        }
-        MapOverlay overlay=new MapOverlay(drawing,true);overlay.rebuild();view.getOverlays().add(overlay);
-        ArrayList<GeoPoint> bounds=new ArrayList<>(overlay.pts);
-        for(List<GeoPoint> points:overlay.lines)bounds.addAll(points);
-        for(Store.SText t : drawing.texts){double[] ll=t.latLon();bounds.add(new GeoPoint(ll[0],ll[1]));}
-        for(Store.SIns i : drawing.inserts){double[] ll=Crs.fromKey(i.crs).toLatLon(i.e,i.n);if(Double.isFinite(ll[0])&&Double.isFinite(ll[1]))bounds.add(new GeoPoint(ll[0],ll[1]));}
-        if(bounds.isEmpty()) { view.onDetach(); toast(ui.t("No drawing elements fit this coordinate system", "لا توجد عناصر رسم صالحة في نظام الإحداثيات هذا")); return; }
-        Runnable fit=()->{
-            BoundingBox box=BoundingBox.fromGeoPoints(bounds);
-            if(Math.abs(box.getLatNorth()-box.getLatSouth())<1e-8&&Math.abs(box.getLonEast()-box.getLonWest())<1e-8){view.getController().setZoom(18.0);view.getController().setCenter(bounds.get(0));}
-            else view.zoomToBoundingBox(box,false,ui.dp(52),20.0,null);
-        };
-        view.getController().setCenter(bounds.get(0));view.addOnFirstLayoutListener((v,l,t,r,b)->fit.run());
-        root.addView(view,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout controls=ui.hbox();Button all=ui.button(ui.t("Fit drawing", "عرض الرسم كاملًا"),false);all.setOnClickListener(v->fit.run());
-        controls.addView(all,new LinearLayout.LayoutParams(0,-2,1));
-        for(String sign:new String[]{"−","+"}){
-            Button zoom=ui.button(sign,false);zoom.setContentDescription(sign.equals("+")?ui.t("Zoom in","تكبير"):ui.t("Zoom out","تصغير"));
-            zoom.setOnClickListener(v->view.getController().setZoom(view.getZoomLevelDouble()+(sign.equals("+")?1:-1)));
-            controls.addView(zoom,ui.lp(ui.dp(48),-2,3,0,0,0));
-        }
-        root.addView(controls,ui.lp(-1,-2,0,6,0,0));
-        root.addView(ui.label(ui.t("The project is unchanged.", "لم يتغير المشروع."),12,ui.sub,false),ui.lp(-1,-2,0,3,0,0));
-        drawingPreview=d;drawingPreviewMap=view;
-        d.setOnDismissListener(x->{view.onPause();view.onDetach();if(drawingPreview==d){drawingPreview=null;drawingPreviewMap=null;}});
-        d.setContentView(root);d.show();d.getWindow().setLayout(-1,-1);view.onResume();
     }
 
     private long lastSaveWarn;
@@ -4197,9 +4142,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (rc == REQ_LOC) { if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) startLocation(); else Toast.makeText(this, ui.t("Location permission is needed for guidance", "إذن الموقع مطلوب للتوجيه"), Toast.LENGTH_LONG).show(); }
     }
 
-    @Override protected void onResume() { super.onResume(); mapForeground=true; map.onResume(); if(drawingPreviewMap!=null)drawingPreviewMap.onResume(); MockLocationService.fieldListener=fieldMonitor; refreshFieldSimulation(); startHeadingSensor(); startLocation(); }
-    @Override protected void onDestroy() { if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; if(mockUi!=null)mockUi.close(); if(earthwork!=null)earthwork.close(); if(gradeUi!=null)gradeUi.close(); if(kmzViewer!=null)kmzViewer.close(); if(drawingPreview!=null)drawingPreview.dismiss(); if(elementLabelMenu!=null)elementLabelMenu.close(); dismissSheet(); stopPlaceSearch(); super.onDestroy(); }
-    @Override protected void onPause() { super.onPause(); mapForeground=false; ((FollowMapView)map).clearTouch(); if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; map.onPause(); if(drawingPreviewMap!=null){drawingPreviewMap.clearTouch();drawingPreviewMap.onPause();} try { lm.removeUpdates(this); } catch (Exception ignored) { } sm.unregisterListener(this);headingSensorRegistered=false;trueMapHeadingAt=0; if (kmzViewer != null) kmzViewer.activityPaused(); }
+    @Override protected void onResume() { super.onResume(); mapForeground=true; map.onResume(); if(kmzViewer!=null)kmzViewer.activityResumed(); MockLocationService.fieldListener=fieldMonitor; refreshFieldSimulation(); startHeadingSensor(); startLocation(); }
+    @Override protected void onDestroy() { if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; if(mockUi!=null)mockUi.close(); if(earthwork!=null)earthwork.close(); if(gradeUi!=null)gradeUi.close(); if(kmzViewer!=null)kmzViewer.close(); if(elementLabelMenu!=null)elementLabelMenu.close(); dismissSheet(); stopPlaceSearch(); super.onDestroy(); }
+    @Override protected void onPause() { super.onPause(); mapForeground=false; ((FollowMapView)map).clearTouch(); if(MockLocationService.fieldListener==fieldMonitor)MockLocationService.fieldListener=null; map.onPause(); try { lm.removeUpdates(this); } catch (Exception ignored) { } sm.unregisterListener(this);headingSensorRegistered=false;trueMapHeadingAt=0; if (kmzViewer != null) kmzViewer.activityPaused(); }
 
     private static boolean isMockFix(Location l){ return Build.VERSION.SDK_INT>=31 ? l.isMock() : l.isFromMockProvider(); }
     private boolean fieldBlocked(){return MockLocationService.blocks() || foreignMock || fieldMinFixNs!=0;}
@@ -4283,7 +4228,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             // Do not claim a magnetic bearing is geographic north when true-north correction is unavailable.
             final long now=SystemClock.elapsedRealtime(); final float corrected=MapHeading.wrap(az+declination);
             trueMapHeading=now-trueMapHeadingAt>3000||trueMapHeadingAt==0?corrected:MapHeading.wrap(trueMapHeading+MapHeading.delta(corrected,trueMapHeading)*.35f);
-            trueMapHeadingAt=now;applyPhoneHeading(trueMapHeading);
+            trueMapHeadingAt=now;applyPhoneHeading(trueMapHeading);if(kmzViewer!=null)kmzViewer.phoneHeading(trueMapHeading);
         }else trueMapHeadingAt=0;
         if(loc!=null)az+=fix!=null?declination:new GeomagneticField((float)loc.getLatitude(),(float)loc.getLongitude(),(float)loc.getAltitude(),System.currentTimeMillis()).getDeclination();
         az=MapHeading.wrap(az);

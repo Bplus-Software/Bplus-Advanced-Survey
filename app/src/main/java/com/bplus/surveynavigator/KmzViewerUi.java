@@ -22,9 +22,12 @@ final class KmzViewerUi {
     private final KmzViewLibrary library;
     private Dialog mapDialog;
     private PreviewFollow follow;
+    private PreviewHeading heading;
     boolean isOpen() { return mapDialog != null && mapDialog.isShowing(); }
     void gps(Location fix) { if (isOpen() && follow != null) follow.fixChanged(fix); }
-    void activityPaused() { if (follow != null) { follow.map.clearTouch(); follow.fixChanged(null); } }
+    void activityPaused() { if (follow != null) { follow.map.clearTouch(); follow.fixChanged(null); follow.map.onPause(); } }
+    void activityResumed(){if(isOpen()&&follow!=null)follow.map.onResume();}
+    void phoneHeading(float degrees){if(isOpen()&&heading!=null)heading.apply(degrees);}
 
     private Ui ui(){return activity.ui;}
     KmzViewerUi(MainActivity a){activity=a;library=new KmzViewLibrary(a.getNoBackupFilesDir());}
@@ -68,7 +71,14 @@ final class KmzViewerUi {
     }
     void close(){if(mapDialog!=null)mapDialog.dismiss();}
     ElementLabelMenu previewLabels;
-    private void open(KmzViewLibrary.Scene scene){
+    void openDrawing(CadPreviewData cad){
+        if(cad.scene.points.isEmpty()&&cad.scene.lines.isEmpty()&&cad.insertAnchors.isEmpty()){
+            message("No drawing elements fit this coordinate system","لا توجد عناصر رسم صالحة في نظام الإحداثيات هذا");return;
+        }
+        open(cad.scene,cad);
+    }
+    private void open(KmzViewLibrary.Scene scene){open(scene,null);}
+    private void open(KmzViewLibrary.Scene scene,CadPreviewData drawing){
         close();
         Ui u=ui();Dialog dialog=new Dialog(activity);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout root=u.vbox();root.setBackgroundColor(u.card);root.setLayoutDirection(u.ar?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);
@@ -80,22 +90,32 @@ final class KmzViewerUi {
         close.setOnClickListener(v->dialog.dismiss());bar.addView(close);root.addView(bar,u.lp(-1,-2,0,0,0,10));
         FrameLayout surface=new FrameLayout(activity);surface.setBackground(u.round(u.chip,12));surface.setClipToOutline(true);
         KmzPreviewMap[] holder=new KmzPreviewMap[1];
-        KmzPropertiesCard card=new KmzPropertiesCard(activity,scene,()->{holder[0].clearSelection();cardClosed(surface);});
+        KmzPropertiesCard card=new KmzPropertiesCard(activity,scene,drawing,()->{holder[0].clearSelection();cardClosed(surface);});
         KmzPreviewMap map=holder[0]=new KmzPreviewMap(activity,scene,(feature,tapY)->{
             boolean opening=card.getVisibility()!=View.VISIBLE;card.show(feature);
             if(opening&&feature!=null)surface.post(()->{
                 if(card.getVisibility()==View.VISIBLE&&card.getHeight()>0&&tapY>card.getTop()-u.dp(24))
                     holder[0].scrollBy(0,tapY-Math.max(u.dp(35),card.getTop()-u.dp(38)));
             });
-        });
+        },drawing);
         TextView status=u.label(map.sourceLabel()+" · "+counts(scene.info.points,scene.info.lines),13,u.sub,false);
         root.addView(status,u.lp(-1,-2,0,0,0,8));
-        if(scene.info.legacy||scene.info.lines==0){
+        if(drawing==null&&(scene.info.legacy||scene.info.lines==0)){
             String note=scene.info.legacy?u.t("Older preview. Reopen the original KMZ for geometry and properties.","هذه معاينة سابقة. أعد فتح ملف KMZ الأصلي لعرض العناصر والخصائص.")
                     :u.t("No lines or boundaries were read from this file.","لم تُقرأ خطوط أو حدود من هذا الملف.");
             root.addView(u.label(note,13,u.sub,false),u.lp(-1,-2,0,0,0,7));
         }
         surface.addView(map,new FrameLayout.LayoutParams(-1,-1));
+        FrameLayout north=new FrameLayout(activity);
+        NorthControl dial=new NorthControl(activity,u);
+        north.addView(dial,new FrameLayout.LayoutParams(u.dp(46),u.dp(46),Gravity.TOP|Gravity.LEFT));
+        TextView reset=NorthControl.resetButton(u);
+        FrameLayout.LayoutParams resetCell=new FrameLayout.LayoutParams(u.dp(46),u.dp(44),Gravity.TOP|Gravity.LEFT);resetCell.topMargin=u.dp(52);north.addView(reset,resetCell);
+        PreviewHeading orientation=heading=new PreviewHeading(map,dial);
+        dial.setTag("view-heading-mode");reset.setTag("view-heading-reset");
+        dial.setOnClickListener(v->orientation.tap());reset.setOnClickListener(v->orientation.reset());
+        FrameLayout.LayoutParams hp=new FrameLayout.LayoutParams(u.dp(46),u.dp(96),Gravity.TOP|Gravity.LEFT);
+        hp.topMargin=u.dp(8);hp.leftMargin=u.dp(9);surface.addView(north,hp);
         LinearLayout controls=u.vbox();
         FrameLayout locate = tile("loc", "kmz-locate-follow");
         PreviewFollow session = new PreviewFollow(map, locate);
@@ -116,9 +136,11 @@ final class KmzViewerUi {
         }
         FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-2,-2,Gravity.LEFT|Gravity.BOTTOM);cp.leftMargin=u.dp(8);cp.bottomMargin=u.dp(8);surface.addView(controls,cp);
         ElementLabelMenu labels=previewLabels=new ElementLabelMenu(u,activity.store.prefs,ElementLabelMode.PREVIEW,()->{
-            map.labelChoices(ElementLabelChoices.read(activity.store.prefs,ElementLabelMode.PREVIEW));surface.invalidate();
-        });
+            map.labelChoices(ElementLabelChoices.read(activity.store.prefs,ElementLabelMode.PREVIEW));
+            map.drawingTextHidden(activity.store.prefs.getBoolean(ElementLabelMenu.DRAWING_TEXT_HIDE,false));surface.invalidate();
+        }).drawingText(drawing!=null&&!drawing.annotations.isEmpty());
         map.labelChoices(ElementLabelChoices.read(activity.store.prefs,ElementLabelMode.PREVIEW));
+        map.drawingTextHidden(activity.store.prefs.getBoolean(ElementLabelMenu.DRAWING_TEXT_HIDE,false));
         FrameLayout labelButton=tile("element-labels","kmz-element-labels");labels.describe(labelButton);
         labelButton.setOnClickListener(v->labels.open(surface,v));
         FrameLayout.LayoutParams labelLayout=new FrameLayout.LayoutParams(u.dp(48),u.dp(48),Gravity.RIGHT|Gravity.BOTTOM);
@@ -134,6 +156,16 @@ final class KmzViewerUi {
             boolean hideLabelTile=card.getVisibility()==View.VISIBLE&&labelButton.getBottom()>card.getTop();
             if(labelButton.getVisibility()!=(hideLabelTile?View.INVISIBLE:View.VISIBLE))labelButton.setVisibility(hideLabelTile?View.INVISIBLE:View.VISIBLE);
             if(!hideLabelTile)obstacles.add(labelsTile);
+            // In very short windows move the pair into the free column; leave the original rail fixed.
+            int nx=hp.leftMargin;
+            if(north.getBottom()+u.dp(4)>controls.getTop())nx=controls.getRight()+u.dp(6);
+            north.offsetLeftAndRight(nx-north.getLeft());
+            for(int i=0;i<north.getChildCount();i++){
+                View button=north.getChildAt(i);Rect cell=new Rect(north.getLeft()+button.getLeft(),north.getTop()+button.getTop(),north.getLeft()+button.getRight(),north.getTop()+button.getBottom());
+                boolean hidden=(card.getVisibility()==View.VISIBLE&&cell.bottom>card.getTop())||Rect.intersects(cell,labels.bounds);
+                int vis=hidden?View.INVISIBLE:View.VISIBLE;if(button.getVisibility()!=vis)button.setVisibility(vis);
+                if(!hidden)obstacles.add(cell);
+            }
             for(int i=0;i<controls.getChildCount();i++){
                 View button=controls.getChildAt(i);
                 Rect cell=new Rect(controls.getLeft()+button.getLeft(),controls.getTop()+button.getTop(),controls.getLeft()+button.getRight(),controls.getTop()+button.getBottom());
@@ -146,14 +178,37 @@ final class KmzViewerUi {
         });
         root.addView(surface,new LinearLayout.LayoutParams(-1,0,1));
         root.addView(u.label(u.t("Map tiles depend on availability. The project is unchanged.","تظهر خريطة الأساس حسب توفرها. لم يتغير المشروع."),13,u.sub,false),u.lp(-1,-2,0,9,0,0));
-        mapDialog=dialog;dialog.setOnDismissListener(d->{labels.close();session.dispose();map.onDetach();if(mapDialog==dialog){mapDialog=null;follow=null;previewLabels=null;}});
-        dialog.setContentView(root);Window w=dialog.getWindow();w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));dialog.show();w.setLayout(-1,-1);
+        mapDialog=dialog;dialog.setOnDismissListener(d->{labels.close();session.dispose();map.onPause();map.onDetach();if(mapDialog==dialog){mapDialog=null;follow=null;heading=null;previewLabels=null;}});
+        dialog.setContentView(root);Window w=dialog.getWindow();w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));dialog.show();w.setLayout(-1,-1);map.onResume();
     }
     private FrameLayout tile(String glyph, String tag) {
         Ui u=ui(); FrameLayout b=new FrameLayout(activity); b.setTag(tag);
         b.setBackground(u.round(u.card,8));
         b.addView(new Icon(activity,glyph,u.primary),new FrameLayout.LayoutParams(u.dp(23),u.dp(23),Gravity.CENTER));
         return b;
+    }
+    private final class PreviewHeading {
+        final KmzPreviewMap map;final NorthControl dial;final MapHeading state=new MapHeading();
+        PreviewHeading(KmzPreviewMap map,NorthControl dial){this.map=map;this.dial=dial;map.enableTwist(state::allowsTwist,dial::orientation);}
+        void tap(){
+            if(state.next()==MapHeading.Mode.FOLLOW_PHONE&&!activity.phoneHeadingAvailable()){
+                Toast.makeText(activity,ui().t("Phone heading sensor unavailable","مستشعر اتجاه الهاتف غير متاح"),Toast.LENGTH_SHORT).show();return;
+            }
+            state.tap();dial.mode(state.mode());
+            if(state.mode()==MapHeading.Mode.LOCK_NORTH){map.resetNorth();return;}
+            float bearing=activity.currentPhoneHeading();
+            if(Float.isFinite(bearing))apply(bearing);
+            else {
+                activity.preparePreviewLocation();
+                Toast.makeText(activity,ui().t("Waiting for phone heading and GPS","بانتظار اتجاه الهاتف وإشارة GPS"),Toast.LENGTH_SHORT).show();
+            }
+        }
+        void reset(){state.reset();dial.mode(state.mode());map.resetNorth();}
+        void apply(float bearing){
+            if(state.mode()!=MapHeading.Mode.FOLLOW_PHONE||!activity.mainMapForeground()||!Float.isFinite(bearing))return;
+            float angle=MapHeading.mapAngle(bearing);
+            if(Math.abs(MapHeading.delta(angle,map.getMapOrientation()))>=.8f)map.setMapOrientation(angle);
+        }
     }
     /** Only the foreground preview camera listens to follow; no project or library state is written. */
     private final class PreviewFollow {

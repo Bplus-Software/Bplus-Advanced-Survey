@@ -218,6 +218,16 @@ final class KmzPointLabels {
         rect.set(left-1,top-1,left+w+1,top+h+1);
         return rect.left>=2&&rect.right<=width-2&&rect.top>=2&&rect.bottom<=height-2&&!cells(rect,false);
     }
+    /** Anchored native drawing caption. Do not shift it to another feature to force a fit. */
+    Rect drawAnnotation(Canvas c,String source,int x,int y){
+        if(source.isEmpty())return null;
+        StaticLayout layout=layout(source);
+        int w=layout.getWidth()+padding*2,h=layout.getHeight()+padding*2;
+        int l=x,t=y-h;if(!fits(l,t,w,h))return null;
+        mark(rect);Rect box=new Rect(rect);boxes.add(box);names.add(source);
+        c.drawRoundRect(l,t,l+w,t+h,padding,padding,background);
+        c.save();c.translate(l+padding,t+padding);layout.draw(c);c.restore();return box;
+    }
     void draw(Canvas c,String source,int x,int y){
         if(source.isEmpty()||x<0||x>=width||y<0||y>=height)return;
         String[] values=source.split("\n",3);
