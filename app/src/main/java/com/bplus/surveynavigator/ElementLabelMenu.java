@@ -12,6 +12,9 @@ import java.util.EnumMap;
 
 /** Fixed parent card and a separate, anchored submenu; neither window dims the map. */
 final class ElementLabelMenu {
+    static final String DRAWING_TEXT_HIDE="previewDrawingTextHide";
+    private boolean previewText,hasDrawingText;
+    ElementLabelMenu drawingText(boolean available){previewText=true;hasDrawingText=available;return this;}
     private final Ui ui;
     private final SharedPreferences prefs;
     private final String key;
@@ -27,11 +30,14 @@ final class ElementLabelMenu {
     private void mapBounds(){bounds.set(mainBounds);if(!submenuBounds.isEmpty())bounds.union(submenuBounds);refresh.run();}
     void describe(View button){
         ElementLabelChoices modes=ElementLabelChoices.read(prefs,key);
-        String mode=modes.allHidden()?ElementLabelMode.HIDE.title(ui):ui.t("Points, lines and polygons","النقاط والخطوط والمضلعات");
+        boolean nativeText=hasDrawingText&&!prefs.getBoolean(DRAWING_TEXT_HIDE,false);
+        boolean allHidden=modes.allHidden()&&!nativeText;
+        String mode=allHidden?ElementLabelMode.HIDE.title(ui):modes.allHidden()?ui.t("Drawing text: Auto","نص الرسم: تلقائي"):
+                ui.t("Points, lines and polygons","النقاط والخطوط والمضلعات");
         button.setContentDescription(ui.t("Element labels","تسميات العناصر"));
         if(android.os.Build.VERSION.SDK_INT>=30)button.setStateDescription(mode);
         View icon=((FrameLayout)button).getChildAt(0);
-        if(icon instanceof Icon)((Icon)icon).setColor(modes.allHidden()?ui.sub:ui.primary);
+        if(icon instanceof Icon)((Icon)icon).setColor(allHidden?ui.sub:ui.primary);
     }
     private String groupTitle(ElementLabelChoices.Group group){
         switch(group){case POINTS:return ui.t("Points","النقاط");case LINES:return ui.t("Lines","الخطوط");default:return ui.t("Polygons","المضلعات");}
@@ -148,6 +154,26 @@ final class ElementLabelMenu {
         content.addView(ui.label(ui.t("Element labels","تسميات العناصر"),16,ui.text,true),ui.lp(-1,-2,0,3,0,5));
         selectors.clear();for(ElementLabelChoices.Group g:ElementLabelChoices.Group.values()){
             Selector row=new Selector(g,surface,anchor,topInset,bottomInset);selectors.put(g,row);content.addView(row.target,ui.lp(-1,-2,0,3,0,5));
+        }
+        if(previewText){
+            TextView title=ui.label(ui.t("Drawing text","نص الرسم"),14,ui.text,true);
+            content.addView(title,ui.lp(-1,-2,0,3,0,3));
+            LinearLayout choices=ui.hbox();
+            Button auto=ui.button(ui.t("Auto","تلقائي"),false),hide=ui.button(ui.t("Hide","إخفاء"),false);
+            auto.setTag("view-drawing-text-auto");hide.setTag("view-drawing-text-hide");
+            Runnable update=()->{
+                boolean hidden=prefs.getBoolean(DRAWING_TEXT_HIDE,false);
+                auto.setSelected(!hidden);hide.setSelected(hidden);
+                auto.setBackground(ui.round(!hidden&&hasDrawingText?(ui.dark?0xff284663:0xffd9eaff):ui.chip,7));
+                hide.setBackground(ui.round(hidden&&hasDrawingText?(ui.dark?0xff284663:0xffd9eaff):ui.chip,7));
+                auto.setEnabled(hasDrawingText);hide.setEnabled(hasDrawingText);
+                int ink=!hasDrawingText?ui.sub:ui.dark?0xffcfe7fc:0xff235788;
+                auto.setTextColor(ink);hide.setTextColor(ink);
+            };
+            auto.setOnClickListener(v->{prefs.edit().putBoolean(DRAWING_TEXT_HIDE,false).apply();update.run();describe(anchor);refresh.run();});
+            hide.setOnClickListener(v->{prefs.edit().putBoolean(DRAWING_TEXT_HIDE,true).apply();update.run();describe(anchor);refresh.run();});
+            for(Button b:new Button[]{auto,hide}){LinearLayout.LayoutParams cell=new LinearLayout.LayoutParams(0,-2,1);cell.setMarginEnd(ui.dp(4));b.setMinimumHeight(ui.dp(44));choices.addView(b,cell);}
+            update.run();content.addView(choices,new LinearLayout.LayoutParams(-1,-2));
         }
         int natural=naturalHeight(content,width),above=button.top-visible.top-gap-pointer;
         boolean beside=(ElementLabelMode.PROJECT.equals(key)||above<natural)&&button.left-visible.left-gap-pointer>=ui.dp(145);
