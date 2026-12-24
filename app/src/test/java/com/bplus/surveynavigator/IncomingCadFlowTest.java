@@ -58,12 +58,12 @@ public class IncomingCadFlowTest {
         ctx.getSharedPreferences("sn",0).edit().clear().putString("lang","en").putString("map","nomap").putString("theme","light").commit();
         provide(ctx,OPAQUE,"Drawing from chat",GENERIC,IncomingCadTest.bytes("\uFEFF"+IncomingCadTest.ASCII));
         try(var ctl=Robolectric.buildActivity(MainActivity.class,view(OPAQUE,GENERIC)).setup()) {
-            MainActivity a=ctl.get(); Dialog dx=await("Open the whole drawing"); assertNotNull(find(dx.getWindow().getDecorView(),"Drawing from chat")); shot(dx,"opened-from-provider-dxf"); dx.dismiss();
+            MainActivity a=ctl.get(); Dialog dx=await("Open DXF"); assertNotNull(find(dx.getWindow().getDecorView(),"Drawing from chat")); shot(dx,"opened-from-provider-dxf"); dx.dismiss();
             String active=a.store.currentId(); int projects=a.store.projects().size(); assertEquals(0,a.store.lines.size());
             provide(ctx,OPAQUE,"Drawing from chat",GENERIC,IncomingCadTest.sampleDwg());
             ctl.newIntent(view(OPAQUE,GENERIC)); Dialog dw=await("Open DWG"); assertNotNull(find(dw.getWindow().getDecorView(),"Save to a new project")); shot(dw,"opened-from-provider-dwg"); dw.dismiss();
             provide(ctx,NAMED,"site.plan.revision.3.DxF","image/vnd.dxf",IncomingCadTest.bytes(IncomingCadTest.ASCII));
-            ctl.newIntent(view(NAMED,"image/vnd.dxf")); await("Open the whole drawing").dismiss();
+            ctl.newIntent(view(NAMED,"image/vnd.dxf")); await("Open DXF").dismiss();
             provide(ctx,OPAQUE,"named.DWG","image/vnd.dwg",IncomingCadTest.sampleDwg());
             ctl.newIntent(view(OPAQUE,"image/vnd.dwg")); await("Open DWG").dismiss();
             assertEquals(0,a.store.lines.size()); assertEquals(0,a.store.points.size());
@@ -88,13 +88,99 @@ public class IncomingCadFlowTest {
         try(var ctl=Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity a=ctl.get();String original=a.store.currentId();
             provide(ctx,OPAQUE,"drawing.dxf",GENERIC,IncomingCadTest.bytes(IncomingCadTest.ASCII));
-            ctl.newIntent(view(OPAQUE,GENERIC));Dialog choice=await("Open the whole drawing");
+            ctl.newIntent(view(OPAQUE,GENERIC));Dialog choice=await("Open DXF");
             String other = a.store.create("A different project", "UTM:38"); assertNotEquals(original,other);
-            View row = find(choice.getWindow().getDecorView(),"Open the whole drawing"); assertNotNull(row);
+            View row = find(choice.getWindow().getDecorView(),"Import to current project"); assertNotNull(row);
             while(!row.isClickable() && row.getParent() instanceof View) row=(View)row.getParent();
             assertTrue(row.performClick());Shadows.shadowOf(Looper.getMainLooper()).idle();
             assertFalse(choice.isShowing());assertEquals(other,a.store.currentId());assertEquals(0,a.store.lines.size());
         }
+    }
+    @Test public void pickerAndExternalDxfShareDestinationsAndViewDoesNotWrite() throws Exception {
+        var ctx=RuntimeEnvironment.getApplication();
+        ctx.getSharedPreferences("sn",0).edit().clear().putString("lang","en").putString("theme","light").putString("map","nomap").putString("crs","UTM:38").commit();
+        byte[] bytes=IncomingCadTest.bytes("\uFEFF"+IncomingCadTest.ASCII);
+        provide(ctx,OPAQUE,"site.plan.DXF",GENERIC,bytes);
+        try (var ctl=Robolectric.buildActivity(MainActivity.class).setup()) {
+            var a=ctl.get(); String active=a.store.currentId(); int initial=a.store.projects().size();
+            Store.SPoint old=new Store.SPoint();old.name="Original";old.crs="UTM:38";old.e=500015;old.n=2700015;
+            a.store.points.add(old);assertTrue(a.store.save());
+            File existing=new File(a.getFilesDir(),"projects/"+active+".json");byte[] before=Files.readAllBytes(existing.toPath());
+            a.onActivityResult(12,android.app.Activity.RESULT_OK,new Intent().setDataAndType(OPAQUE,GENERIC));
+            Dialog picker=await("Open DXF");
+            assertNotNull(find(picker.getWindow().getDecorView(),"Save to a new project"));
+            shot(picker,"in-app-dxf-destinations-en");
+            tap(picker,"View only"); tap(await("Coordinate system"),"Next");
+            Dialog view=await("Close view");
+            assertNotNull(view.getWindow().getDecorView().findViewWithTag("dxf-preview-map"));
+            assertEquals(initial,a.store.projects().size());assertEquals(active,a.store.currentId());
+            assertEquals(0,a.store.lines.size());assertEquals(1,a.store.points.size());
+            assertArrayEquals(before,Files.readAllBytes(existing.toPath()));view.dismiss();
+
+            ctl.newIntent(view(OPAQUE,GENERIC));
+            tap(await("Open DXF"),"Save to a new project");tap(await("Coordinate system"),"Next");
+            Dialog name=await("Save project");
+            assertEquals("site.plan",editableText(name.getWindow().getDecorView()));tap(name,"Save project");
+            for(int i=0; i<120 && a.store.projects().size()!=initial+1; i++) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle();Thread.sleep(20);
+            }
+            assertEquals(initial+1,a.store.projects().size());assertEquals(active,a.store.currentId());
+            assertArrayEquals(before,Files.readAllBytes(existing.toPath()));
+            var isolated=a.store.projects().stream().filter(p->p.name.equals("site.plan")).findFirst().orElseThrow();
+            assertTrue(a.store.switchTo(isolated.id));assertEquals(1,a.store.lines.size());assertTrue(a.store.srcUri.isEmpty());
+            assertTrue(a.store.switchTo(active));assertEquals(0,a.store.lines.size());
+
+            a.onActivityResult(12,android.app.Activity.RESULT_OK,new Intent().setDataAndType(OPAQUE,GENERIC));
+            tap(await("Open DXF"),"Import to current project");tap(await("Coordinate system"),"Next");
+            assertEquals(active,a.store.currentId());assertEquals(1,a.store.lines.size());assertEquals(1,a.store.points.size());
+            assertEquals(OPAQUE.toString(),a.store.srcUri);
+            assertEquals("site.plan.DXF",a.store.srcName);
+        }
+    }
+    @Test public void dxfPointsOnlyOffersLayerSelectionAndScalesFeetWithoutLinkingTheSource() throws Exception {
+        var ctx=RuntimeEnvironment.getApplication();
+        ctx.getSharedPreferences("sn",0).edit().clear().putString("lang","en").putString("theme","light").putString("map","nomap").putString("crs","UTM:38").commit();
+        String entities="0\r\nPOINT\r\n8\r\nKeep\r\n10\r\n1640420\r\n20\r\n8858268\r\n30\r\n100\r\n"
+            +"0\r\nPOINT\r\n8\r\nSkip\r\n10\r\n1640500\r\n20\r\n8858360\r\n30\r\n200\r\n";
+        provide(ctx,OPAQUE,"points-and-line.dxf",GENERIC,IncomingCadTest.bytes(IncomingCadTest.ASCII.replace("  0\r\nENDSEC",entities+"  0\r\nENDSEC")));
+        try (var ctl=Robolectric.buildActivity(MainActivity.class).setup()) {
+            var a=ctl.get();a.onActivityResult(12,android.app.Activity.RESULT_OK,new Intent().setDataAndType(OPAQUE,GENERIC));
+            tap(await("Open DXF"),"Import to current project");
+            Dialog settings=await("Coordinate system");
+            tap(settings,"Units in the file");
+            android.app.AlertDialog units=(android.app.AlertDialog)ShadowDialog.getLatestDialog();
+            assertTrue(units.isShowing());
+            assertTrue(units.getListView().performItemClick(null,1,1));
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertNotNull(find(settings.getWindow().getDecorView(),"Feet (converted to metres)"));
+            android.widget.Switch points=firstSwitch(settings.getWindow().getDecorView());assertNotNull(points);points.setChecked(true);
+            tap(settings,"Next");Dialog layers=await("Drawing layers");
+            assertNull(find(layers.getWindow().getDecorView(),"LINEWORK"));
+            tap(layers,"Skip");tap(layers,"Next");
+            assertEquals(1,a.store.points.size());assertEquals(0,a.store.lines.size());
+            var point=a.store.points.get(0);assertEquals("Keep",point.layer);assertEquals("UTM:38",point.crs);
+            assertEquals(1640420*PointsImport.FOOT,point.e,0.001);assertEquals(100*PointsImport.FOOT,point.z,0.001);
+            assertTrue(a.store.srcUri.isEmpty());
+        }
+    }
+    private static android.widget.Switch firstSwitch(View v) {
+        if (v instanceof android.widget.Switch) return (android.widget.Switch)v;
+        if (v instanceof ViewGroup) for (int i=0;i<((ViewGroup)v).getChildCount();i++) {
+            android.widget.Switch value=firstSwitch(((ViewGroup)v).getChildAt(i));if(value!=null)return value;
+        }
+        return null;
+    }
+    private static String editableText(View v) {
+        if (v instanceof android.widget.EditText) return ((android.widget.EditText)v).getText().toString();
+        if (v instanceof ViewGroup) for (int i=0;i<((ViewGroup)v).getChildCount();i++) {
+            String value=editableText(((ViewGroup)v).getChildAt(i));if(value!=null)return value;
+        }
+        return null;
+    }
+    private static void tap(Dialog d,String label) {
+        View v=find(d.getWindow().getDecorView(),label);assertNotNull(label,v);
+        while(!v.isClickable() && v.getParent() instanceof View) v=(View)v.getParent();
+        assertTrue(label,v.performClick());Shadows.shadowOf(Looper.getMainLooper()).idle();
     }
     private static void provide(android.content.Context c,Uri u,String name,String mime,byte[] bytes) throws Exception {
         android.content.ContentProvider p=new android.content.ContentProvider(){
