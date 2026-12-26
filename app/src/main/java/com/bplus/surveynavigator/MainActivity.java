@@ -695,7 +695,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         ib.setMinHeight(ui.dp(44)); mb.setMinHeight(ui.dp(44));
         ec.addView(ib,ui.lp(-1,-2,0,6,0,0)); ec.addView(mb,ui.lp(-1,-2,0,6,0,0));
         f.addView(ec,new FrameLayout.LayoutParams(ui.dp(290),-2,Gravity.CENTER)); emptyCard=ec;
-        elementLabelMenu=new ElementLabelMenu(ui,store.prefs,ElementLabelMode.PROJECT,()->{f.invalidate();map.invalidate();});
+        elementLabelMenu=new ElementLabelMenu(ui,store.prefs,ElementLabelMode.PROJECT,()->{applyProjectPointVisibility();f.invalidate();map.invalidate();});
         cad = new CadUi(this); cad.attach(f);
         FrameLayout.LayoutParams np=new FrameLayout.LayoutParams(ui.dp(46),ui.dp(96),Gravity.TOP|Gravity.LEFT);
         np.leftMargin=ui.dp(12); f.addView(northRow,np);
@@ -1268,9 +1268,22 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         updateSelCard(); map.invalidate();
     }
 
+    private boolean projectPointsWereHidden;
+    boolean projectPointsVisible(){return ElementLabelChoices.read(store.prefs,ElementLabelMode.PROJECT).points.pointsVisible();}
+    private void applyProjectPointVisibility(){
+        boolean hidden=!projectPointsVisible();
+        if(projectPointsWereHidden==hidden)return;
+        projectPointsWereHidden=hidden;
+        if(cad!=null){
+            if(hidden&&!cad.selPts.isEmpty()){cad.selPts.clear();cad.refreshBar();cad.refreshCard();}
+            cad.moved();
+        }
+        updateSelCard();
+    }
+
     void updateSelCard() {
         if (selCard == null) return;
-        if (guiding || layerSheetOpen() || (cad != null && (cad.hasFloatRow() || cad.drawing() || cad.selKind != 0)) || selected < 0 || selected >= store.points.size()) { selCard.setVisibility(View.GONE); return; }
+        if (!projectPointsVisible() || guiding || layerSheetOpen() || (cad != null && (cad.hasFloatRow() || cad.drawing() || cad.selKind != 0)) || selected < 0 || selected >= store.points.size()) { selCard.setVisibility(View.GONE); return; }
         Store.SPoint p = store.points.get(selected);
         selTitle.setText(p.name);
         selSub.removeAllViews();   // each readout is its own shrink-to-fit line: coordinates never wrap mid-value (device screenshot Dec 10)
@@ -1472,13 +1485,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         int labelCacheSig = -1;
         final Store store;
         final boolean readOnly;
+        boolean hideReadOnlyPoints;
         MapOverlay() { this(MainActivity.this.store, false); }
         MapOverlay(Store model, boolean readOnly) {
             store = model; this.readOnly = readOnly;
             lp.setStyle(Paint.Style.STROKE); lp.setStrokeWidth(4); lp.setColor(0xFF0B7285);
             gp.setStyle(Paint.Style.STROKE); gp.setStrokeWidth(6); gp.setColor(0xFFD9480F); gp.setPathEffect(new DashPathEffect(new float[]{24, 14}, 0));
-            tp.setTextSize(30); tp.setColor(Color.BLACK); tp.setFakeBoldText(true);
-            halo.setStyle(Paint.Style.STROKE); halo.setStrokeWidth(7); halo.setColor(Color.WHITE); halo.setTextSize(30); halo.setFakeBoldText(true);
+            PointLabelInk.paints(tp,halo);
         }
         private GeoPoint pts0(Store.SLine l) { double[] ll = Crs.fromKey(l.crs).toLatLon(l.pts.get(0)[0], l.pts.get(0)[1]); return new GeoPoint(ll[0], ll[1]); }
         void rebuild() {
@@ -1722,6 +1735,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 pp.setColor(0xFF1971C2); c.drawCircle(tmp2.x, tmp2.y, 11, pp);
             }
             ElementLabelChoices choices=ElementLabelChoices.read(store.prefs,ElementLabelMode.PROJECT);
+            boolean showPoints=readOnly?!hideReadOnlyPoints:choices.points.pointsVisible();
             final List<RectF> placed = new ArrayList<>();   // label boxes already on screen (declutter)
             Rect scr = pr.getScreenRect();   // enclosing rectangle of the rotated canvas
             int mgn = 90, scrW = mv.getWidth(), scrH = mv.getHeight();
@@ -1729,7 +1743,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             int onScreen = 0;
             selRing.setStyle(Paint.Style.STROKE); selRing.setStrokeWidth(5); selRing.setColor(0xFFD9480F);
             final String ptShape = PtMarker.shape(store.prefs); final int ptSize = PtMarker.size(store.prefs);
-            for (int i = 0; i < pts.size(); i++) {
+            if(showPoints)for (int i = 0; i < pts.size(); i++) {
                 if (store.hidden.contains(ptLayer(store.points.get(i)))) continue;
                 pr.toPixels(pts.get(i), tmp);
                 if (tmp.x < scr.left-mgn || tmp.y < scr.top-mgn || tmp.x > scr.right+mgn || tmp.y > scr.bottom+mgn) continue;
@@ -1741,7 +1755,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 if (rotated) pr.rotateAndScalePoint(tmp.x,tmp.y,tmp);
                 if (tmp.x < -mgn || tmp.y < -mgn || tmp.x > scrW+mgn || tmp.y > scrH+mgn) continue;
                 onScreen++;
-                if (choices.points!=ElementLabelChoices.Point.HIDE && (sel||cadSel)) {
+                if (choices.points.labelsVisible() && (sel||cadSel)) {
                     if (rotated) { c.save(); c.concat(pr.getInvertedScaleRotateCanvasMatrix()); }
                     pointLabel(c,i,tmp.x,tmp.y,placed,sel,choices.points);
                     if (rotated) c.restore();
@@ -1750,7 +1764,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             // Keep generated point and measurement labels upright. Their anchors, collisions and
             // exclusion zones use screen pixels from the same projection as the rotated geometry.
             if (rotated) { c.save(); c.concat(pr.getInvertedScaleRotateCanvasMatrix()); }
-            if (!readOnly && choices.points!=ElementLabelChoices.Point.HIDE && showNames && !labelsSuppressed(onScreen,scrW,scrH,tp.getTextSize(),labelHideMult())) {
+            if (!readOnly && choices.points.labelsVisible() && showNames && !labelsSuppressed(onScreen,scrW,scrH,tp.getTextSize(),labelHideMult())) {
                 for (int i=0;i<pts.size();i++) {
                     if ((!readOnly&&(i==selected||(cad!=null&&cad.selPts.contains(i)))) || store.hidden.contains(ptLayer(store.points.get(i)))) continue;
                     pr.toPixels(pts.get(i),tmp);
@@ -1768,7 +1782,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             if(!choices.hasShapes()||zoom<14){elementLabels.clear();return;}
             elementLabels.start(mv.getWidth(),mv.getHeight(),elementLabelObstacles);
             Rect ob=new Rect();for(RectF p:placed){p.roundOut(ob);elementLabels.reserve(ob);}
-            for(int i=0;i<pts.size();i++){
+            if(choices.points.pointsVisible())for(int i=0;i<pts.size();i++){
                 if(store.hidden.contains(ptLayer(store.points.get(i))))continue;
                 pr.toPixels(pts.get(i),tmp);
                 if (rotated) pr.rotateAndScalePoint(tmp.x,tmp.y,tmp);
@@ -1845,8 +1859,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
         /** White pill with a thin ring behind on-map text: dark text stays readable over ANY base map and theme (device feedback Dec 9). */
         void labelPill(Canvas c, float l, float t, float rr, float b) {   // reused paints/rect: no per-label allocations every frame (performance, Dec 9)
-            pwp.setColor(Color.WHITE); tmpR.set(l, t, rr, b); c.drawRoundRect(tmpR, 14, 14, pwp);
-            prp.setStyle(Paint.Style.STROKE); prp.setStrokeWidth(2); prp.setColor(0xFF9AA4AE); c.drawRoundRect(tmpR, 14, 14, prp);
+            tmpR.set(l,t,rr,b); PointLabelInk.pill(c,tmpR,pwp,prp);
         }
         /** True when more points are on screen than could ever carry a readable label: a label needs roughly
             4x1.7 text-size cells, so beyond screen/cell the names would all collide anyway. */
@@ -1907,7 +1920,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 if (cm.equals("cross")) return false;
                 Projection pr = mv.getProjection();
                 int best = -1; double bd = ui.dp(28);
-                for (int i = 0; i < pts.size(); i++) {
+                if(projectPointsVisible())for (int i = 0; i < pts.size(); i++) {
                     if (store.hidden.contains(ptLayer(store.points.get(i)))) continue;
                     pr.toPixels(pts.get(i), tmp);
                     double d = Math.hypot(tmp.x - e.getX(), tmp.y - e.getY());
@@ -1938,7 +1951,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             if (cad != null && cad.drawing()) return false;
             if (cad != null && cad.ownsMapTaps()) return cad.pick(e);   // a pending CAD op (break, fillet, trim...) owns taps, even near survey points (device feedback Dec 9)
             Projection pr = mv.getProjection(); int best = -1; double bd = ui.dp(32);
-            for (int i = 0; i < pts.size(); i++) {
+            if(projectPointsVisible())for (int i = 0; i < pts.size(); i++) {
                 if (store.hidden.contains(ptLayer(store.points.get(i)))) continue;
                 pr.toPixels(pts.get(i), tmp);
                 double d = Math.hypot(tmp.x - e.getX(), tmp.y - e.getY());

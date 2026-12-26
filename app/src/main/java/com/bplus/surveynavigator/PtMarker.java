@@ -22,7 +22,7 @@ public final class PtMarker {
     /** Auto = white on a dark drawing background, black on a light one - contrast with the canvas
         (Basem, Dec 10: "Auto افتراضي ابيض اسود حسب اللوحه"; supersedes the greens Auto in the first mockup). */
     public static int resolve(SharedPreferences p, boolean darkBg) { return autoColor(p) ? (darkBg ? 0xFFFFFFFF : 0xFF000000) : color(p); }
-    public static float radius(int size) { return size == 0 ? 10 : size == 2 ? 16 : 13; }
+    public static float radius(int size) { return size == 0 ? 5 : size == 2 ? 14 : 9; }
 
     /** One marker. fill/stroke/shadow are reused paints owned by the caller (no per-frame allocation). */
     public static void draw(Canvas c, Paint fill, Paint stroke, Paint shadow, String shape, int size, float x, float y, int color, boolean big) {
@@ -33,7 +33,7 @@ public final class PtMarker {
             fill.setColor(color); c.drawCircle(x, y, (big ? r * 0.69f + 3 : r * 0.69f), fill);
             return;
         }
-        float w = size == 0 ? 3 : size == 2 ? 5 : 4;
+        float w = size == 0 ? 2 : size == 2 ? 4.5f : 3f;
         if (big) r += 2;
         shadow.setStyle(Paint.Style.STROKE); shadow.setStrokeWidth(w + 3); shadow.setColor(0x59000000);   // ~35% black
         stroke.setStyle(Paint.Style.STROKE); stroke.setStrokeWidth(w); stroke.setColor(color);
@@ -55,7 +55,7 @@ public final class PtMarker {
         private final String shape; private final int size, color;
         private final Paint f = new Paint(Paint.ANTI_ALIAS_FLAG), s = new Paint(Paint.ANTI_ALIAS_FLAG), sh = new Paint(Paint.ANTI_ALIAS_FLAG);
         public Glyph(Context c, String shape, int size, int color) { super(c); this.shape = shape; this.size = size; this.color = color; }
-        // Share one scale across sizes, so the preview preserves the real 10:13:16 radius ratios.
+        // Share one scale across sizes, so the preview preserves the actual radius ratios.
         static float glyphScale(int diameterPx) { return diameterPx == 0 ? 1f : diameterPx * 0.31f / radius(1); }
         @Override protected void onDraw(Canvas cv) {
             float k = glyphScale(Math.min(getWidth(), getHeight()));

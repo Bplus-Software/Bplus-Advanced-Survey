@@ -15,6 +15,9 @@ final class KmzPreviewMap extends FollowMapView {
     private final Ui ui;
     private final FileGeometry geometry;
     private final CadPreviewData drawing;
+    private MainActivity.MapOverlay nativeDrawing;
+    private final int pointSize;
+    private final boolean pointLabelBg,pointLabelVertical;
     private boolean hideDrawingText;
     void drawingTextHidden(boolean hide){if(hideDrawingText!=hide){hideDrawingText=hide;invalidate();}}
     private final ArrayList<GeoPoint> fit=new ArrayList<>();
@@ -25,12 +28,20 @@ final class KmzPreviewMap extends FollowMapView {
     private List<Rect> labelObstacles=Collections.emptyList();
     private ElementLabelChoices labelChoices;
     private final int elevationPlaces,cadPointRadius;
-    void labelChoices(ElementLabelChoices choices){labelChoices=choices;geometry.pointLabels();invalidate();}
+    void labelChoices(ElementLabelChoices choices){
+        labelChoices=choices;
+        if(nativeDrawing!=null)nativeDrawing.hideReadOnlyPoints=!choices.points.pointsVisible();
+        if(!choices.points.pointsVisible()&&geometry.selected!=null&&geometry.selected.type==KmzFeature.Type.POINT&&!geometry.annotationAnchors[geometry.selected.start]){
+            clearSelection(); if(geometry.selection!=null)geometry.selection.changed(null,0);
+        }
+        geometry.pointLabels();invalidate();
+    }
 
     KmzPreviewMap(MainActivity a,KmzViewLibrary.Scene scene,Selection selection,CadPreviewData drawing){
         super(a,a.approxProvider(MainActivity.surveyBaseTileSource(a.store.mapStyle()),!"nomap".equals(a.store.mapStyle())));
         ui=a.ui;labelChoices=ElementLabelChoices.read(a.store.prefs,ElementLabelMode.PREVIEW);elevationPlaces=NumberDisplay.places(a.store.prefs.getInt(NumberDisplay.ELEVATION,2),2);sourceStyle=a.store.mapStyle();
-        this.drawing=drawing;cadPointRadius=(int)PtMarker.radius(PtMarker.size(a.store.prefs))+4;
+        this.drawing=drawing;pointSize=PtMarker.size(a.store.prefs);cadPointRadius=(int)PtMarker.radius(pointSize)+4;
+        pointLabelBg=a.store.prefs.getBoolean("labelBg",true);pointLabelVertical=MapLabels.vertical(a.store.prefs);
         setTag(drawing==null?"kmz-survey-map":drawing.mapTag);setMultiTouchControls(true);
         // Scoped to this dialog map, independent of location and auto-follow.
         setKeepScreenOn(true);
@@ -44,7 +55,7 @@ final class KmzPreviewMap extends FollowMapView {
         }
         geometry=new FileGeometry(scene,selection);
         if(drawing!=null){
-            MainActivity.MapOverlay nativeDrawing=a.new MapOverlay(drawing.drawing,true);
+            nativeDrawing=a.new MapOverlay(drawing.drawing,true);nativeDrawing.hideReadOnlyPoints=!labelChoices.points.pointsVisible();
             nativeDrawing.rebuild();getOverlays().add(nativeDrawing);
             for(double[] p:drawing.insertAnchors)vertex(p[1],p[0]);
         }
@@ -147,19 +158,20 @@ final class KmzPreviewMap extends FollowMapView {
             for(int i=0;i<points.size();i++){
                 projection.toPixels(points.get(i),px);
                 boolean hit=selected!=null&&selected.type==KmzFeature.Type.POINT&&i==selected.start;
-                if(!annotationAnchors[i]&&(drawing==null||hit)){
-                    paint.setColor(hit?Color.WHITE:0xFF142B40);canvas.drawCircle(px.x,px.y,ui.dp(hit?7:5),paint);
-                    paint.setColor(0xFF6CB9FA);canvas.drawCircle(px.x,px.y,ui.dp(3),paint);
+                if(labelChoices.points.pointsVisible()&&!annotationAnchors[i]&&(drawing==null||hit)){
+                    float radius=PtMarker.radius(pointSize)+(hit?4:0);
+                    paint.setColor(hit?Color.WHITE:0xFF142B40);canvas.drawCircle(px.x,px.y,radius,paint);
+                    paint.setColor(0xFF6CB9FA);canvas.drawCircle(px.x,px.y,radius*.62f,paint);
                 }
                 if(rotated)projection.rotateAndScalePoint(px.x,px.y,px);
                 xs[i]=px.x;ys[i]=px.y;
-                if(!annotationAnchors[i])labels.marker(px.x,px.y,drawing==null?ui.dp(7):Math.max(ui.dp(7),cadPointRadius));
+                if(labelChoices.points.pointsVisible()&&!annotationAnchors[i])labels.marker(px.x,px.y,hit?cadPointRadius+4:cadPointRadius);
             }
             if(rotated){canvas.save();canvas.concat(projection.getInvertedScaleRotateCanvasMatrix());}
-            if(labelChoices.points!=ElementLabelChoices.Point.HIDE){
+            if(labelChoices.points.labelsVisible()){
                 int priority=selected!=null&&selected.type==KmzFeature.Type.POINT?selected.start:-1;
-                if(priority>=0)labels.draw(canvas,pointNames[priority],xs[priority],ys[priority]);
-                for(int i=0;i<pointNames.length;i++)if(i!=priority)labels.draw(canvas,pointNames[i],xs[i],ys[i]);
+                if(priority>=0)labels.drawProjectPoint(canvas,pointNames[priority],xs[priority],ys[priority],pointLabelBg,pointLabelVertical,cadPointRadius+4);
+                for(int i=0;i<pointNames.length;i++)if(i!=priority)labels.drawProjectPoint(canvas,pointNames[i],xs[i],ys[i],pointLabelBg,pointLabelVertical,cadPointRadius);
             }
             boolean showLineNames=lineNameZoom.update(getZoomLevelDouble());
             if(labelChoices.hasShapes()){
@@ -230,7 +242,7 @@ final class KmzPreviewMap extends FollowMapView {
                     if(annotationAnchors[f.start]){
                         Rect hit=annotationHits.get(f);
                         if(!hideDrawingText&&getZoomLevelDouble()>=16&&hit!=null&&hit.contains(screen.x,screen.y))distance=-limit-2;
-                    }else{
+                    }else if(labelChoices.points.pointsVisible()){
                         projection.toPixels(points.get(f.start),px);distance=segmentDistance(x,y,px.x,px.y,px.x,px.y);
                         if(distance<=limit)distance-=limit+1; // point markers before nearby edges
                     }

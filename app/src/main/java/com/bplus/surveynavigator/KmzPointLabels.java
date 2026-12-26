@@ -13,6 +13,9 @@ final class KmzPointLabels {
     private final Path leaderPath=new Path();
     private final ArrayList<Point> leaderTips=new ArrayList<>();
     private final Paint background=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint pointInk=new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pointHalo=new Paint(Paint.ANTI_ALIAS_FLAG),pointFill=new Paint(Paint.ANTI_ALIAS_FLAG),pointBorder=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF pointRect=new RectF();
     private final Map<String,StaticLayout> layouts=new LinkedHashMap<String,StaticLayout>(64,.75f,true){
         @Override protected boolean removeEldestEntry(Map.Entry<String,StaticLayout> e){return size()>256;}
     };
@@ -34,6 +37,7 @@ final class KmzPointLabels {
     }
     private static final int[] CHIP_OFFSETS={0,-1,1,-2,2};
     KmzPointLabels(Ui ui){
+        PointLabelInk.paints(pointInk,pointHalo);
         padding=ui.dp(5);gap=ui.dp(9);marker=ui.dp(7);cell=Math.max(2,ui.dp(5));maxText=ui.dp(156);
         clearance=Math.max(1,ui.dp(1.5f));leaderStep=Math.max(1,ui.dp(2));
         leaderLimit=ui.dp(44);tipLimit=ui.dp(15);headSize=Math.max(2,ui.dp(4));
@@ -244,6 +248,24 @@ final class KmzPointLabels {
             c.save();c.translate(left+padding,top+padding/2f);
             for(StaticLayout row:rows){row.draw(c);c.translate(0,row.getHeight());}
             c.restore();return;
+        }
+    }
+    void drawProjectPoint(Canvas c,String source,int x,int y,boolean bg,boolean vertical,int markerRadius){
+        if(source.isEmpty()||x<0||x>=width||y<0||y>=height)return;
+        String[] rows=vertical?source.split("\n",3):new String[]{source.replace("\n"," · ")};
+        float w=0;
+        for(int i=0;i<rows.length;i++){
+            if(pointInk.measureText(rows[i])>maxText)rows[i]=TextUtils.ellipsize(rows[i],pointInk,maxText,TextUtils.TruncateAt.END).toString();
+            w=Math.max(w,pointInk.measureText(rows[i]));
+        }
+        for(int slot=0;slot<4;slot++){
+            float gap=Math.max(20,markerRadius+cell+7);
+            float sx=slot<2?x+gap:x-gap-w,sy=(slot&1)==0?y-12-(rows.length-1)*34:y+40;
+            pointRect.set(sx-6,sy-34,sx+w+6,sy+(rows.length-1)*34+12);pointRect.roundOut(rect);
+            if(rect.left<2||rect.right>width-2||rect.top<2||rect.bottom>height-2||cells(rect,false))continue;
+            mark(rect);boxes.add(new Rect(rect));names.add(source);
+            if(bg)PointLabelInk.pill(c,pointRect,pointFill,pointBorder);
+            for(int i=0;i<rows.length;i++){float at=sy+i*34;if(!bg)c.drawText(rows[i],sx,at,pointHalo);c.drawText(rows[i],sx,at,pointInk);}return;
         }
     }
     List<String> names(){return new ArrayList<>(names);}

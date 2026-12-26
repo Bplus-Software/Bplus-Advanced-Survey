@@ -8,21 +8,24 @@ import java.util.List;
 /** Per-geometry choices. The old mode is a read-only fallback on upgrade. */
 final class ElementLabelChoices {
     enum Point {
-        LEGACY, NAME, NAME_CODE, NAME_Z_CODE, HIDE, NAME_Z;
+        LEGACY, NAME, NAME_CODE, NAME_Z_CODE, HIDE, NAME_Z, HIDE_POINTS;
+        boolean labelsVisible(){return this!=HIDE&&this!=HIDE_POINTS;}
+        boolean pointsVisible(){return this!=HIDE_POINTS;}
         String title(Ui u) {
             switch(this){
                 case LEGACY:return u.t("Current point settings", "إعدادات النقاط الحالية");
                 case NAME_CODE:return u.t("Name and code", "الاسم والكود");
                 case NAME_Z:return u.t("Name and elevation", "الاسم والمنسوب");
                 case NAME_Z_CODE:return u.t("Name, elevation and code", "الاسم والمنسوب والكود");
-                case HIDE:return ElementLabelMode.HIDE.title(u);
+                case HIDE:return u.t("Hide labels only","إخفاء التسميات فقط");
+                case HIDE_POINTS:return u.t("Hide points completely","إخفاء النقاط بالكامل");
                 default:return ElementLabelMode.NAME.title(u);
             }
         }
         List<String> parts(Store.SPoint p,SharedPreferences prefs){
             if(this==LEGACY)return MapLabels.parts(p,prefs);
             List<String> out=new ArrayList<>(3);
-            if(this==HIDE)return out;
+            if(!labelsVisible())return out;
             String name=KmzPointLabels.shortName(p.name),code=KmzPointLabels.shortName(p.code);
             if(!name.isEmpty())out.add(name);
             if((this==NAME_Z||this==NAME_Z_CODE)&&p.hasZ&&Double.isFinite(p.z))out.add(NumberDisplay.decimal(p.z,NumberDisplay.places(prefs.getInt(NumberDisplay.ELEVATION,2),2)));
@@ -30,7 +33,7 @@ final class ElementLabelChoices {
             return out;
         }
         String preview(KmzFeature.Source src,double altitude,int places){
-            if(src==null||this==HIDE)return "";
+            if(src==null||!labelsVisible())return "";
             List<String> out=new ArrayList<>(3);
             String name=KmzPointLabels.shortName(src.name);
             if(!name.isEmpty())out.add(name);
@@ -63,7 +66,7 @@ final class ElementLabelChoices {
             read(p,pref(key,Group.LINES),lines,ElementLabelMode.class),read(p,pref(key,Group.POLYGONS),polygons,ElementLabelMode.class));
     }
     static void save(SharedPreferences p,String key,Group g,Enum<?> option){p.edit().putString(pref(key,g),option.name()).apply();}
-    boolean allHidden(){return points==Point.HIDE&&lines==ElementLabelMode.HIDE&&polygons==ElementLabelMode.HIDE;}
+    boolean allHidden(){return !points.labelsVisible()&&lines==ElementLabelMode.HIDE&&polygons==ElementLabelMode.HIDE;}
     boolean hasShapes(){return lines!=ElementLabelMode.HIDE||polygons!=ElementLabelMode.HIDE;}
     ElementLabelMode shape(boolean closed){return closed?polygons:lines;}
     String title(Ui ui,Group g){
