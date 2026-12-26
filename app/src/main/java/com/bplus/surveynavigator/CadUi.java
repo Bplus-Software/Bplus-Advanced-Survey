@@ -350,7 +350,7 @@ final class CadUi {
         snapTo = null; snapLabel = null; snapZ = Double.NaN; snapKind = 0;
         if (snapOn && mode != VERTEX) {
             Projection pr = map.getProjection(); float cx = map.getWidth() / 2f, cy = map.getHeight() / 2f; double best = snapTolPx; Point t = new Point();
-            if (sn("snapPt", true)) for (int i = 0; i < store.points.size(); i++) {
+            if (a.projectPointsVisible() && sn("snapPt", true)) for (int i = 0; i < store.points.size(); i++) {
                 Store.SPoint p = store.points.get(i); if (store.hidden.contains(layerOf(p))) continue;
                 double[] q = p.latLon(); pr.toPixels(new GeoPoint(q[0], q[1]), t); double d = Math.hypot(t.x - cx, t.y - cy);
                 if (d < best) { best = d; snapTo = q; snapLabel = p.name; snapZ = p.hasZ ? p.z : Double.NaN; snapKind = SN_NODE; }
@@ -2252,7 +2252,7 @@ final class CadUi {
             }
             if ((window && allIn) || (!window && any)) selSet.add(i);
         }
-        for (int i = 0; i < store.points.size(); i++) {
+        if(a.projectPointsVisible())for (int i = 0; i < store.points.size(); i++) {
             Store.SPoint p = store.points.get(i); if (store.hidden.contains(p.layer == null ? "" : p.layer)) continue;
             double[] q = p.latLon(); pr.toPixels(new GeoPoint(q[0], q[1]), p0);
             if (p0.x >= x0 && p0.x <= x1 && p0.y >= y0 && p0.y <= y1) selPts.add(i);
@@ -2546,7 +2546,7 @@ final class CadUi {
         if (ll.isEmpty() && pl.isEmpty() && tl.isEmpty() && in.isEmpty()) return;
         int before = selTotal() + (selKind != 0 && selIdx >= 0 ? 1 : 0);
         if (!ll.isEmpty()) for (int i = 0; i < store.lines.size(); i++) { String y = store.lines.get(i).layer; if (ll.contains(y == null ? "" : y) && !selSet.contains(i) && !(selKind == 1 && i == selIdx)) selSet.add(i); }
-        if (!pl.isEmpty()) for (int i = 0; i < store.points.size(); i++) { String y = store.points.get(i).layer; if (pl.contains(y == null ? "" : y) && !selPts.contains(i)) selPts.add(i); }
+        if (a.projectPointsVisible() && !pl.isEmpty()) for (int i = 0; i < store.points.size(); i++) { String y = store.points.get(i).layer; if (pl.contains(y == null ? "" : y) && !selPts.contains(i)) selPts.add(i); }
         if (!tl.isEmpty()) for (int i = 0; i < store.texts.size(); i++) { String y = store.texts.get(i).layer; if (tl.contains(y == null ? "" : y) && !selTxts.contains(i) && !(selKind == 2 && i == selIdx)) selTxts.add(i); }
         if (!in.isEmpty()) for (int i = 0; i < store.inserts.size(); i++) { if (in.contains(store.inserts.get(i).name) && !selIns.contains(i)) selIns.add(i); }
         if (selKind == 1 && selIdx >= 0 && !selSet.contains(selIdx)) selSet.add(selIdx);   // the tapped shape stays in the selection and keeps its mark (Basem, Dec 10: الشكل اللي ضغط عليه لازم يتظلل)
@@ -3708,7 +3708,7 @@ final class CadUi {
         private double[] snapNear(float x, float y) {
             if (!snapOn) return null;
             Projection pr = map.getProjection(); double best = snapTolPx; double[] hit = null;
-            for (int i = 0; i < store.points.size(); i++) {
+            if(a.projectPointsVisible())for (int i = 0; i < store.points.size(); i++) {
                 Store.SPoint p = store.points.get(i); if (store.hidden.contains(layerOf(p))) continue;
                 double[] q = p.latLon(); pr.toPixels(new GeoPoint(q[0], q[1]), t0); double d = Math.hypot(t0.x - x, t0.y - y);
                 if (d < best) { best = d; hit = p.hasZ ? new double[]{q[0], q[1], p.z} : q; }
@@ -4127,7 +4127,7 @@ final class CadUi {
                 if (l.closed) path.close();
                 c.drawPath(path, lp);
             }
-            for (int i = 0; i < store.points.size(); i++) {
+            if(a.projectPointsVisible())for (int i = 0; i < store.points.size(); i++) {
                 Store.SPoint sp = store.points.get(i); if (store.hidden.contains(layerOf(sp))) continue;
                 double[] q = sp.latLon(); pr.toPixels(new GeoPoint(q[0], q[1]), t);
                 float x = cx + (t.x - sx) * Z, y = cy + (t.y - sy) * Z;

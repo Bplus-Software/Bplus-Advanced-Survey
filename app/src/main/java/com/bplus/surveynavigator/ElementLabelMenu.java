@@ -49,7 +49,7 @@ final class ElementLabelMenu {
     }
     private Enum<?>[] options(ElementLabelChoices.Group g){
         switch(g){
-            case POINTS:return new Enum<?>[]{ElementLabelChoices.Point.NAME,ElementLabelChoices.Point.NAME_CODE,ElementLabelChoices.Point.NAME_Z,ElementLabelChoices.Point.NAME_Z_CODE,ElementLabelChoices.Point.HIDE};
+            case POINTS:return new Enum<?>[]{ElementLabelChoices.Point.NAME,ElementLabelChoices.Point.NAME_CODE,ElementLabelChoices.Point.NAME_Z,ElementLabelChoices.Point.NAME_Z_CODE,ElementLabelChoices.Point.HIDE,ElementLabelChoices.Point.HIDE_POINTS};
             case LINES:return new Enum<?>[]{ElementLabelMode.NAME,ElementLabelMode.LENGTH,ElementLabelMode.NAME_LENGTH,ElementLabelMode.HIDE};
             default:return new Enum<?>[]{ElementLabelMode.NAME,ElementLabelMode.AREA,ElementLabelMode.LENGTH,ElementLabelMode.NAME_AREA,ElementLabelMode.HIDE};
         }
@@ -218,8 +218,15 @@ final class ElementLabelMenu {
         }
         int natural=naturalHeight(list,width),below=visible.bottom-row.bottom-gap-pointer,above=row.top-visible.top-gap-pointer;
         boolean down=below>=natural||below>=above;
-        int height=Math.min(natural,down?below:above);if(height<ui.dp(48))return;
+        int height=Math.min(natural,down?below:above);
         int top=down?row.bottom+gap:row.top-gap-pointer-height;
+        // The extra point choice should be visible at normal heights. Use the full
+        // viewport over the selector when neither side alone can fit the list.
+        if(selector.group==ElementLabelChoices.Group.POINTS&&height<natural){
+            pointer=0;height=Math.min(natural,visible.height());
+            top=Math.max(visible.top,Math.min(visible.bottom-height,row.top));
+        }
+        if(height<ui.dp(48))return;
         int tip=(ui.ar?row.left+ui.dp(18):row.right-ui.dp(18))-left;
         PopupWindow child=bubble(list,width,height,pointer,down?Arrow.UP:Arrow.DOWN,tip,shell,frame,natural>height,10);
         submenu=child;active=selector.group;selector.update(true);
