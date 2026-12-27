@@ -278,7 +278,7 @@ final class CadUi {
         cancelCopy();
         hideDrawRow(); joinPreview=null; cloudDraw = false; resetDims(); cornerReset(); curveInfo = null;
         if (m == mode && m != SELECT) m = SELECT;
-        if (m != SELECT) { cancelBoxPending(); boxArm = false; boxActive = false; }   // the window gesture only lives in Select (Box merged, approved Dec 10)
+        if (m != SELECT) { cancelBoxPending(); boxArm = false; boxActive = false; spotLat = null; spotLon = null; }   // the window gesture only lives in Select (Box merged, approved Dec 10)
         mode = m; breakOp = false; draft.clear(); measured = false; snapTo = null; snapZ = Double.NaN;
         if (m != SELECT && m != VERTEX) clearSel();
         if (m == SELECT) { /* keep selection */ }
@@ -300,6 +300,7 @@ final class CadUi {
     /** Which property section is expanded inline in the selection card: 0 none, 1 color, 2 linetype, 3 weight, 4 layer (approved Dec 9). */
     int cardExpand = 0;
     boolean boxArm = false, boxActive = false; float boxX0, boxY0, boxX1, boxY1;
+    Double spotLat = null, spotLon = null;   // the long-press location card (Basem, Dec 27)
     /** Long-press arming (device feedback Dec 9): the rubber band starts only after a still long press on empty space. */
     boolean boxPending = false;
     final Runnable boxArmRun = new Runnable() { @Override public void run() { if (boxPending) { boxPending = false; boxArm = true; map.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); map.invalidate(); } } };
@@ -640,9 +641,37 @@ final class CadUi {
     }
 
     void closeCard() {
+        if (spotLat != null) { closeSpotCard(); return; }
         if(cancelPendingEdit()) return;
         if (mode == SELECT) { clearSel(); a.deselectPoint(); refreshBar(); refreshCard(); }
         else setMode(SELECT);
+    }
+    /** Long press on empty map, released without dragging: the location card for that spot (Basem, Dec 27). */
+    void openSpotCard(float x, float y) {
+        GeoPoint g = (GeoPoint) map.getProjection().fromPixels((int) x, (int) y);
+        spotLat = g.getLatitude(); spotLon = g.getLongitude();
+        selKind = 0; selIdx = -1; selSet.clear(); selPts.clear(); selTxts.clear(); selIns.clear(); cardExpand = 0;
+        a.deselectPoint();
+        refreshCard(); map.invalidate();
+    }
+    void closeSpotCard() { spotLat = null; spotLon = null; refreshCard(); map.invalidate(); }
+    private void spotCard() {
+        setCardVisibility(View.VISIBLE);
+        LinearLayout head = ui.hbox();
+        head.addView(t(ui.t("Location", "الموقع"), 17, ui.text, true), new LinearLayout.LayoutParams(0, -2, 1f));
+        head.setPaddingRelative(0, 0, ui.dp(30), 0);   // one corner X only: the shared wrapper button
+        card.addView(head);
+        SpotCard.fill(a, card, spotLat, spotLon, store.crsKey(), null);
+    }
+    /** Any value in a card can be long-pressed, selected and copied (Basem, Dec 27). */
+    private void makeCopyable(View v) {
+        if (v instanceof TextView) {
+            TextView tv = (TextView) v;
+            if (!tv.isClickable() && tv.length() > 0) tv.setTextIsSelectable(true);
+        } else if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) makeCopyable(g.getChildAt(i));
+        }
     }
     int zoomBaseMargin;   // bar height + margins: the +/- floor when no card is open
 
@@ -691,12 +720,13 @@ final class CadUi {
         }
     }
 
-    void refreshCard() { refreshCardBody(); updateUndoRedoVis(); a.updateEmptyCard();   // the empty card re-evaluates once this card's visibility is final (setMode order: refreshBar runs first)
+    void refreshCard() { refreshCardBody(); makeCopyable(card); updateUndoRedoVis(); a.updateEmptyCard();   // the empty card re-evaluates once this card's visibility is final (setMode order: refreshBar runs first)
         if (card != null && card.getVisibility() == View.VISIBLE) a.dismissSheet();   // one panel at a time: an opening card closes any sheet (Basem, Dec 10)
         if (cardX != null && card != null) cardX.setVisibility(mode == MEASURE ? View.GONE : card.getVisibility()); }
     private void refreshCardBody() {
         if (card == null) return;
         card.removeAllViews();
+        if (spotLat != null) { spotCard(); return; }
         if (hasFloatRow() || a.layerSheetOpen()) { setCardVisibility(View.GONE); return; }
         boolean selMode = mode == SELECT;   // Select (box window merged in) shows selection panels, never a drawing panel
         if(selMode && joinPreview!=null) { joinCard(); return; }
@@ -2474,11 +2504,11 @@ final class CadUi {
         uniformCaptions(row);
         card.addView(row, ui.lp(-1, -2, 0, 4, 0, 0));
         LinearLayout row2 = ui.hbox();
-        row2.addView(iconCell("layers", null, ui.t("Layer", "الطبقة"), ui.primary, true, v -> toggleExpand(4)), new LinearLayout.LayoutParams(0, -2, 1f));
         row2.addView(iconCell("fit", null, ui.t("Zoom", "تقريب"), ui.primary, true, v -> zoomShape(l)), new LinearLayout.LayoutParams(0, -2, 1f));
         row2.addView(iconCell("trash", null, ui.t("Delete", "حذف"), 0xFFD64545, true, v -> shapeDelete(l)), new LinearLayout.LayoutParams(0, -2, 1f));
+        row2.addView(new View(a), new LinearLayout.LayoutParams(0, ui.dp(1), 1f));   // keeps the cells on their columns now that Layer is a field
         uniformCaptions(row2);
-        card.addView(row2, ui.lp(-1, -2, 0, 2, 0, 0));
+        card.addView(row2, ui.lp(-1, -2, 0, 2, 0, 4));
     }
     /** The expanded inline section under the property row (approved Dec 9). */
     private void shapeExpandSection(Store.SLine l) {
@@ -2527,14 +2557,14 @@ final class CadUi {
         cells.add(iconCell("x", null, ui.t("Clear", "إلغاء"), ui.primary, true, v -> clearSel()));
         if (singleShape) {   // confirmed divider between the property rows and the edit tools (his green markup, Dec 10)
             View div = new View(a); div.setBackgroundColor(ui.dark ? 0x59FFFFFF : ui.line);
-            LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(-1, ui.dp(1)); dp.setMargins(0, ui.dp(2), 0, ui.dp(2));
+            LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(-1, ui.dp(1)); dp.setMargins(0, ui.dp(4), 0, ui.dp(4));
             card.addView(div, dp);
         }
         for (int i = 0; i < cells.size(); i += 4) {   // four per row, whole-word captions (approved Dec 10: ٨ ادوات ٤ فى كل صف)
             LinearLayout row = ui.hbox();
             for (int j = i; j < Math.min(i + 4, cells.size()); j++) row.addView(cells.get(j), new LinearLayout.LayoutParams(0, -2, 1f));
             uniformCaptions(row);
-            card.addView(row, ui.lp(-1, -2, 0, 6, 0, 0));
+            card.addView(row, ui.lp(-1, -2, 0, 4, 0, 0));
         }
     }
 
@@ -3063,8 +3093,7 @@ final class CadUi {
         TextView tt = t(name.isEmpty() ? type : ui.iso(name), 15, ui.text, true); tt.setPaddingRelative(ui.dp(8), 0, 0, 0); h.addView(tt, new LinearLayout.LayoutParams(0, -2, 1f));
         h.setPaddingRelative(0, 0, ui.dp(30), 0); card.addView(h);   // one corner X only: the shared wrapper button (approved Dec 10)
         String layer = l.layer == null || l.layer.isEmpty() ? "-" : l.layer;
-        TextView layerLine = t((name.isEmpty() ? "" : type + " · ") + ui.t("Layer: ", "الطبقة: ") + ui.iso(layer), 12, ui.sub, false);
-        card.addView(layerLine, ui.lp(-1, -2, 0, 3, 0, 2));
+        card.addView(t(type, 12, ui.sub, false), ui.lp(-1, -2, 0, 3, 0, 4));   // the type stays under the name; the layer becomes a field (Basem, Dec 27)
         LinearLayout r = ui.hbox(); r.setGravity(Gravity.TOP);
         if (l.isCircle()) {   // native circle: 2*pi*r and pi*r^2 from the radius, not from its single anchor
             r.addView(col2(ui.t("Perimeter", "المحيط"), a.fmtDist(2 * Math.PI * l.param).replace(' ', '\u00a0'), ui.text, 14), new LinearLayout.LayoutParams(0, -2, .85f));
@@ -3078,7 +3107,28 @@ final class CadUi {
             if (l.closed) r.addView(col2(ui.t("Area", "المساحة"), Geo.fmt(Geo.area(p)) + ui.t(" m²", " م²"), ui.primary, 14), new LinearLayout.LayoutParams(0, -2, 1.15f));
             else r.addView(col2(ui.t("Vertices", "الرؤوس"), String.valueOf(p.size()), ui.text, 14), new LinearLayout.LayoutParams(0, -2, 1.15f));
         }
-        card.addView(r, ui.lp(-1, -2, 0, 4, 0, 6));
+        LinearLayout layerField = col2(ui.t("Layer", "الطبقة"), ui.iso(layer), ui.text, 14);
+        layerField.setOnClickListener(v -> toggleExpand(4));   // the field itself opens the layer chooser: no duplicate icon (Basem, Dec 27)
+        r.addView(layerField, new LinearLayout.LayoutParams(-2, -2));
+        r.setGravity(Gravity.CENTER_HORIZONTAL);
+        for (int i = 0; i < r.getChildCount(); i++) {   // one centred group, equal gaps, each value centred under its label
+            View ch = r.getChildAt(i);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+            cp.setMargins(ui.dp(14), 0, ui.dp(14), 0);
+            ch.setLayoutParams(cp);
+            if (ch instanceof LinearLayout) {
+                LinearLayout cc = (LinearLayout) ch;
+                cc.setGravity(Gravity.CENTER_HORIZONTAL);
+                for (int k = 0; k < cc.getChildCount(); k++) {
+                    View kk = cc.getChildAt(k);
+                    if (kk instanceof TextView) { ((TextView) kk).setTextAlignment(View.TEXT_ALIGNMENT_CENTER); kk.setLayoutParams(new LinearLayout.LayoutParams(-1, -2)); }
+                }
+            }
+        }
+        card.addView(r, ui.lp(-1, -2, 0, 4, 0, 4));
+        View fieldDiv = new View(a); fieldDiv.setBackgroundColor(ui.dark ? 0x59FFFFFF : ui.line);
+        LinearLayout.LayoutParams fdp = new LinearLayout.LayoutParams(-1, ui.dp(1)); fdp.setMargins(0, ui.dp(4), 0, ui.dp(4));
+        card.addView(fieldDiv, fdp);
         shapePropRow(l); shapeExpandSection(l);   // Profile / Vertices as points / Edit live in the merged action row below (approved propsgrid25b, Dec 10 - no big text buttons in property panels)
     }
 
@@ -3923,10 +3973,12 @@ final class CadUi {
                     case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL:
                         cancelBoxPending();
                         if (boxArm) {
-                            boolean was = boxActive; boxArm = false;
+                            boolean was = boxActive; boxArm = false; boxActive = false;
                             if (was) {   // right drag = window (fully inside), left drag = crossing (touched)
                                 applyBoxSelect(Math.min(boxX0, boxX1), Math.min(boxY0, boxY1), Math.max(boxX0, boxX1), Math.max(boxY0, boxY1), boxX1 >= boxX0, mv);
-                                boxActive = false; mv.invalidate();
+                                mv.invalidate();
+                            } else {
+                                openSpotCard(boxX0, boxY0);   // press and release without dragging: the location card (Basem, Dec 27)
                             }
                             return true;
                         }
@@ -4006,6 +4058,7 @@ final class CadUi {
                     c.drawRoundRect(new android.graphics.RectF(bb[0] - 8, bb[1] - 8, bb[2] + 8, bb[3] + 8), 10, 10, ib);
                 }
             }
+            if (spotLat != null) { Point sp = new Point(); pr.toPixels(new GeoPoint(spotLat, spotLon), sp); SpotCard.marker(c, sp.x, sp.y, ui); }
             if (boxActive) {   // rubber band: blue window / green crossing, tinted (AutoCAD colours, approved Dec 9)
                 Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG); boolean win = boxX1 >= boxX0;
                 float rx0 = Math.min(boxX0, boxX1), ry0 = Math.min(boxY0, boxY1), rx1 = Math.max(boxX0, boxX1), ry1 = Math.max(boxY0, boxY1);

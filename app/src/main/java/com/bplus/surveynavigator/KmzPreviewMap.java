@@ -95,6 +95,11 @@ final class KmzPreviewMap extends FollowMapView {
     Measure measureMode(){return measureMode;}
     void measureMode(Measure mode){measureMode=mode;invalidate();if(measureSync!=null)measureSync.run();}
     void measureSync(Runnable sync){measureSync=sync;}
+    interface SpotPress{void pressed(double lat,double lon);}
+    private SpotPress spotPress;
+    private GeoPoint spot;
+    void spotPress(SpotPress press){spotPress=press;}
+    void spot(GeoPoint point){spot=point;invalidate();}
     void clearMeasurements(){measuredLength.clear();measuredArea.clear();invalidate();}
     List<String> displayedMeasurements(){
         ArrayList<String> out=new ArrayList<>();
@@ -168,6 +173,7 @@ final class KmzPreviewMap extends FollowMapView {
                 pointNames[f.start]=labelChoices.points.preview(f.source,f.altitude,elevationPlaces);
         }
         @Override public void draw(Canvas canvas,Projection projection){
+            if(spot!=null){Point q=new Point();projection.toPixels(spot,q);SpotCard.marker(canvas,q.x,q.y,ui);}
             paint.setStrokeJoin(Paint.Join.ROUND);paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStyle(Paint.Style.STROKE);
             if(drawing==null)for(int i=0;i<lines.size();i++)drawLine(canvas,projection,i,false);
@@ -313,6 +319,12 @@ final class KmzPreviewMap extends FollowMapView {
         }
         private boolean crosses(double x,double y,double ax,double ay,double bx,double by){
             return ((ay>y)!=(by>y))&&x<(bx-ax)*(y-ay)/(by-ay)+ax;
+        }
+        @Override public boolean onLongPress(MotionEvent event,MapView map){
+            if(spotPress==null)return false;
+            GeoPoint point=(GeoPoint)map.getProjection().fromPixels((int)event.getX(),(int)event.getY());
+            spot(point);spotPress.pressed(point.getLatitude(),point.getLongitude());
+            return true;
         }
         @Override public boolean onSingleTapConfirmed(MotionEvent event,MapView map){
             double x=event.getX(),y=event.getY(),r=ui.dp(20),limit=r*r;

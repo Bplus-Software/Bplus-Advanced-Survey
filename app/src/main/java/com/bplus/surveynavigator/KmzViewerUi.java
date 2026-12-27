@@ -92,6 +92,7 @@ final class KmzViewerUi {
         KmzPreviewMap[] holder=new KmzPreviewMap[1];
         KmzPropertiesCard card=new KmzPropertiesCard(activity,scene,drawing,()->{holder[0].clearSelection();cardClosed(surface);});
         KmzPreviewMap map=holder[0]=new KmzPreviewMap(activity,scene,(feature,tapY)->{
+            if(feature!=null){View sc=surface.findViewWithTag("kmz-spot-card");if(sc!=null&&sc.getVisibility()==View.VISIBLE){sc.setVisibility(View.GONE);holder[0].spot(null);}}   // one panel at a time
             boolean opening=card.getVisibility()!=View.VISIBLE;card.show(feature);
             if(opening&&feature!=null)surface.post(()->{
                 if(card.getVisibility()==View.VISIBLE&&card.getHeight()>0&&tapY>card.getTop()-u.dp(24))
@@ -106,6 +107,17 @@ final class KmzViewerUi {
             root.addView(u.label(note,13,u.sub,false),u.lp(-1,-2,0,0,0,7));
         }
         surface.addView(map,new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout spotCard=u.vbox();   // long press on the map: the location card (Basem, Dec 27)
+        spotCard.setTag("kmz-spot-card");spotCard.setBackground(u.round(u.card|0xff000000,14));spotCard.setElevation(u.dp(6));
+        spotCard.setPadding(u.dp(14),u.dp(8),u.dp(14),u.dp(10));spotCard.setVisibility(View.GONE);
+        FrameLayout.LayoutParams spotParams=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
+        spotParams.setMargins(u.dp(6),0,u.dp(6),u.dp(6));surface.addView(spotCard,spotParams);
+        map.spotPress((lat,lon)->{
+            card.show(null);
+            spotCard.removeAllViews();
+            SpotCard.fill(activity,spotCard,lat,lon,activity.store.crsKey(),()->{spotCard.setVisibility(View.GONE);map.spot(null);});
+            spotCard.setVisibility(View.VISIBLE);
+        });
         FrameLayout north=new FrameLayout(activity);
         NorthControl dial=new NorthControl(activity,u);
         north.addView(dial,new FrameLayout.LayoutParams(u.dp(46),u.dp(46),Gravity.TOP|Gravity.LEFT));
