@@ -3096,32 +3096,41 @@ final class CadUi {
         card.addView(t(type, 12, ui.sub, false), ui.lp(-1, -2, 0, 3, 0, 4));   // the type stays under the name; the layer becomes a field (Basem, Dec 27)
         LinearLayout r = ui.hbox(); r.setGravity(Gravity.TOP);
         if (l.isCircle()) {   // native circle: 2*pi*r and pi*r^2 from the radius, not from its single anchor
-            r.addView(col2(ui.t("Perimeter", "المحيط"), a.fmtDist(2 * Math.PI * l.param).replace(' ', '\u00a0'), ui.text, 14), new LinearLayout.LayoutParams(0, -2, .85f));
-            r.addView(col2(ui.t("Area", "المساحة"), Geo.fmt(Math.PI * l.param * l.param) + ui.t(" m²", " م²"), ui.primary, 14), new LinearLayout.LayoutParams(0, -2, 1.15f));
+            r.addView(col2(ui.t("Perimeter", "المحيط"), a.fmtDist(2 * Math.PI * l.param).replace(' ', '\u00a0'), ui.text, 12), new LinearLayout.LayoutParams(0, -2, .85f));
+            r.addView(col2(ui.t("Area", "المساحة"), Geo.fmt(Math.PI * l.param * l.param) + ui.t(" m²", " م²"), ui.primary, 12), new LinearLayout.LayoutParams(0, -2, 1.15f));
         } else if (l.isArc() && l.pts.size() >= 3) {   // native arc: true arc length and radius, not the 3-point chord path
             double[] A = l.pts.get(0), M = l.pts.get(1), B = l.pts.get(2); double[] cg = DrawGeo.circle3(A[0], A[1], M[0], M[1], B[0], B[1]);
-            r.addView(col2(ui.t("Length", "الطول"), a.fmtDist(DrawGeo.arcLength(A[0], A[1], M[0], M[1], B[0], B[1])), ui.text, 14), new LinearLayout.LayoutParams(0, -2, 1f));
-            r.addView(col2(ui.t("Radius", "نصف القطر"), cg == null ? "-" : a.fmtDist(cg[2]), ui.text, 14), new LinearLayout.LayoutParams(0, -2, 1f));
+            r.addView(col2(ui.t("Length", "الطول"), a.fmtDist(DrawGeo.arcLength(A[0], A[1], M[0], M[1], B[0], B[1])), ui.text, 12), new LinearLayout.LayoutParams(0, -2, 1f));
+            r.addView(col2(ui.t("Radius", "نصف القطر"), cg == null ? "-" : a.fmtDist(cg[2]), ui.text, 12), new LinearLayout.LayoutParams(0, -2, 1f));
         } else {
-            r.addView(col2(l.closed ? ui.t("Perimeter", "المحيط") : ui.t("Length", "الطول"), a.fmtDist(Geo.length(p, l.closed)), ui.text, 14), new LinearLayout.LayoutParams(0, -2, .85f));
-            if (l.closed) r.addView(col2(ui.t("Area", "المساحة"), Geo.fmt(Geo.area(p)) + ui.t(" m²", " م²"), ui.primary, 14), new LinearLayout.LayoutParams(0, -2, 1.15f));
-            else r.addView(col2(ui.t("Vertices", "الرؤوس"), String.valueOf(p.size()), ui.text, 14), new LinearLayout.LayoutParams(0, -2, 1.15f));
+            r.addView(col2(l.closed ? ui.t("Perimeter", "المحيط") : ui.t("Length", "الطول"), a.fmtDist(Geo.length(p, l.closed)), ui.text, 12), new LinearLayout.LayoutParams(0, -2, .85f));
+            if (l.closed) r.addView(col2(ui.t("Area", "المساحة"), Geo.fmt(Geo.area(p)) + ui.t(" m²", " م²"), ui.primary, 12), new LinearLayout.LayoutParams(0, -2, 1.15f));
+            else r.addView(col2(ui.t("Vertices", "الرؤوس"), String.valueOf(p.size()), ui.text, 12), new LinearLayout.LayoutParams(0, -2, 1.15f));
         }
-        LinearLayout layerField = col2(ui.t("Layer", "الطبقة"), ui.iso(layer), ui.text, 14);
+        LinearLayout layerField = col2(ui.t("Layer", "الطبقة"), ui.iso(layer), ui.text, 12);
         layerField.setOnClickListener(v -> toggleExpand(4));   // the field itself opens the layer chooser: no duplicate icon (Basem, Dec 27)
-        r.addView(layerField, new LinearLayout.LayoutParams(-2, -2));
+        r.addView(layerField, new LinearLayout.LayoutParams(0, -2, 1f));
         r.setGravity(Gravity.CENTER_HORIZONTAL);
-        for (int i = 0; i < r.getChildCount(); i++) {   // one centred group, equal gaps, each value centred under its label
+        float[] colWeight = {1f, 1f, 1f};   // equal thirds; each value shrinks to fit instead of wrapping (narrow screens, Dec 27)
+        for (int i = 0; i < r.getChildCount(); i++) {   // one centred group, even gaps, each value centred under its label
             View ch = r.getChildAt(i);
-            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
-            cp.setMargins(ui.dp(14), 0, ui.dp(14), 0);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, colWeight[Math.min(i, 2)]);   // weighted: nothing can be pushed out of the card on a narrow screen
+            cp.setMargins(ui.dp(4), 0, ui.dp(4), 0);
             ch.setLayoutParams(cp);
             if (ch instanceof LinearLayout) {
                 LinearLayout cc = (LinearLayout) ch;
                 cc.setGravity(Gravity.CENTER_HORIZONTAL);
                 for (int k = 0; k < cc.getChildCount(); k++) {
                     View kk = cc.getChildAt(k);
-                    if (kk instanceof TextView) { ((TextView) kk).setTextAlignment(View.TEXT_ALIGNMENT_CENTER); kk.setLayoutParams(new LinearLayout.LayoutParams(-1, -2)); }
+                    if (kk instanceof TextView) {
+                        TextView kt = (TextView) kk;
+                        kt.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); kt.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+                        if (k == 1) {   // the value: break at the unit only, never inside the number (narrow screens, Dec 27)
+                            kt.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
+                            kt.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
+                            kt.setText(kt.getText().toString().replace(",", ",\u2060").replace(".", ".\u2060"));
+                        }
+                    }
                 }
             }
         }
