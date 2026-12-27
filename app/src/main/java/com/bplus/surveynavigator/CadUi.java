@@ -3135,11 +3135,11 @@ final class CadUi {
             }
         }
         card.addView(r, ui.lp(-1, -2, 0, 4, 0, 4));
-        if (!simple()) {   // Simple mode keeps the divider-free card he approved (Dec 27)
-            View fieldDiv = new View(a); fieldDiv.setBackgroundColor(ui.dark ? 0x59FFFFFF : ui.line);
-            LinearLayout.LayoutParams fdp = new LinearLayout.LayoutParams(-1, ui.dp(1)); fdp.setMargins(0, ui.dp(4), 0, ui.dp(4));
-            card.addView(fieldDiv, fdp);
-        }
+        // The hairline between the values and the property icons belongs to the approved card in every mode,
+        // Simple included: without it the card reads as one undivided block (Basem, Dec 28).
+        View fieldDiv = new View(a); fieldDiv.setBackgroundColor(ui.dark ? 0x59FFFFFF : ui.line);
+        LinearLayout.LayoutParams fdp = new LinearLayout.LayoutParams(-1, ui.dp(1)); fdp.setMargins(0, ui.dp(4), 0, ui.dp(4));
+        card.addView(fieldDiv, fdp);
         shapePropRow(l); shapeExpandSection(l);   // Profile / Vertices as points / Edit live in the merged action row below (approved propsgrid25b, Dec 10 - no big text buttons in property panels)
     }
 

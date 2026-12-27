@@ -60,6 +60,19 @@ public class SpotCardTest {
         return null;
     }
 
+
+    private static void collect(View v, java.util.List<String> out) {
+        if (v instanceof TextView) out.add(((TextView) v).getText().toString());
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) collect(((ViewGroup) v).getChildAt(i), out);
+    }
+
+    private static String textContaining(View v, String marker) {
+        java.util.List<String> all = new java.util.ArrayList<>();
+        collect(v, all);
+        for (String t : all) if (t.contains(marker)) return t;
+        return null;
+    }
+
     /** Release without dragging: the card names the spot in the project's system, then in WGS 84, and offers directions. */
     @Test public void releaseOpensTheLocationCard() {
         MainActivity a = app("UTM:38");
@@ -75,21 +88,6 @@ public class SpotCardTest {
         assertNotNull("directions are offered", find(a.cad.card, "Directions in Google Maps"));
         assertTrue("the coordinates themselves can be selected and copied", selectableNumber(a.cad.card, "°"));
         assertNotNull("the pressed spot is marked on the map", a.cad.spotLat);
-    }
-
-    /** Copy puts both numbers of the row on the clipboard. */
-    @Test public void copyTakesBothNumbers() {
-        MainActivity a = app("UTM:38");
-        a.cad.openSpotCard(10f, 10f);
-        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        View copy = described(a.cad.card, "Copy");
-        assertNotNull("each row has a copy button", copy);
-        copy.performClick();
-        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        ClipboardManager cm = (ClipboardManager) a.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
-        assertNotNull(cm.getPrimaryClip());
-        String text = cm.getPrimaryClip().getItemAt(0).getText().toString();
-        assertTrue("both numbers are copied", text.contains("E ") && text.contains("N "));
     }
 
     /** The card closes back to the map without a selection. */
@@ -117,5 +115,70 @@ public class SpotCardTest {
         assertNotNull("the shape type stays under the name", find(a.cad.card, "Line"));
         assertEquals("the Layer cell left the grid", 1, count(a.cad.card, "Layer"));
         assertNull("the old subtitle is gone", find(a.cad.card, "Line · Layer: KML"));
+    }
+
+    /** A lat/lon project still shows real UTM in the first block, never degrees printed as metres (Basem, Dec 28). */
+    @Test public void geographicProjectShowsUtmInMetres() {
+        MainActivity a = app("GEO");
+        a.map.getController().setZoom(19.0);
+        a.map.getController().setCenter(new GeoPoint(21.3912858, 39.2879797));
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        a.cad.openSpotCard(a.map.getWidth() / 2f, a.map.getHeight() / 2f);
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        String label = textContaining(a.cad.card, "UTM ");
+        assertNotNull("the first block names a UTM zone", label);
+        assertTrue("a zoned UTM label with its EPSG code: " + label,
+                java.util.regex.Pattern.compile("^UTM \\d{1,2}[NS] - WGS84 \\(EPSG:32[67]\\d{2}\\)$").matcher(label).matches());
+        String utm = textContaining(a.cad.card, " E,");
+        assertNotNull("a UTM line is shown", utm);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(\\d+\\.\\d{3}) E,(\\d+\\.\\d{3}) N$").matcher(utm);
+        assertTrue("easting then northing, three decimals, comma between: " + utm, m.matches());
+        double e = Double.parseDouble(m.group(1)), n = Double.parseDouble(m.group(2));
+        assertTrue("a UTM easting in metres, not a longitude: " + e, e > 100000 && e < 900000);
+        assertTrue("a UTM northing in metres, not a latitude: " + n, n > 1000000 && n < 10000000);
+        String wgs = textContaining(a.cad.card, "° N,");
+        assertNotNull("the WGS 84 line is shown", wgs);
+        assertTrue("latitude then longitude, seven decimals, comma with no space: " + wgs,
+                java.util.regex.Pattern.compile("^\\d+\\.\\d{7}° N,\\d+\\.\\d{7}° E$").matcher(wgs).matches());
+        assertNotNull("WGS 84 is still labelled", find(a.cad.card, "WGS 84"));
+    }
+
+    /** Copy takes the whole line, exactly as it reads on the card. */
+    @Test public void copyTakesTheWholeLine() {
+        MainActivity a = app("GEO");
+        a.map.getController().setZoom(19.0);
+        a.map.getController().setCenter(new GeoPoint(21.3912858, 39.2879797));
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        a.cad.openSpotCard(a.map.getWidth() / 2f, a.map.getHeight() / 2f);
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        String utm = textContaining(a.cad.card, " E,");
+        assertNotNull(utm);
+        View copy = described(a.cad.card, "Copy");
+        assertNotNull(copy);
+        copy.performClick();
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        ClipboardManager cm = (ClipboardManager) a.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+        assertEquals("the copied text is the row itself", utm, cm.getPrimaryClip().getItemAt(0).getText().toString());
+    }
+
+    /** The hairline between the values and the property icons stays in Simple mode (Basem, Dec 28). */
+    @Test public void simpleModeKeepsTheDividerUnderTheValues() {
+        MainActivity a = app("UTM:38");
+        a.store.prefs.edit().putBoolean("simpleMode", true).commit();
+        Store.SLine l = new Store.SLine();
+        l.crs = "UTM:38"; l.layer = "KML"; l.sourceName = "Test line";
+        l.pts.add(new double[]{554500, 2736500}); l.pts.add(new double[]{554560, 2736560});
+        a.store.lines.add(l);
+        a.cad.selKind = 1; a.cad.selIdx = 0; a.cad.refreshCard();
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        View layerLabel = find(a.cad.card, "Layer");
+        assertNotNull("the layer field is there", layerLabel);
+        View valuesRow = (View) layerLabel.getParent().getParent();
+        int idx = -1;
+        for (int i = 0; i < a.cad.card.getChildCount(); i++) if (a.cad.card.getChildAt(i) == valuesRow) idx = i;
+        assertTrue("the values row is in the card", idx >= 0);
+        View after = a.cad.card.getChildAt(idx + 1);
+        assertFalse("a hairline, not a row, follows the values", after instanceof ViewGroup);
+        assertEquals("hairline height", a.ui.dp(1), after.getLayoutParams().height);
     }
 }
