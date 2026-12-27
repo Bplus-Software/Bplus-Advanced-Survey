@@ -138,8 +138,8 @@ public class Ui23Test {
         s.lines.add(line(553000, 2734000, "DRAW"));
         Point m = px(553010, 2734010); tap(m.x, m.y);
         assertEquals(1, a.cad.selKind); assertEquals(0, a.cad.selTotal());
-        // exactly one Layer cell and one Delete cell in the whole card (the property rows')
-        assertEquals(1, countCd(a.cad.card, "Layer"));
+        // the layer is a field now (Basem, Dec 27), so no Layer cell is left; Delete still appears once
+        assertEquals(0, countCd(a.cad.card, "Layer"));
         assertEquals(1, countCd(a.cad.card, "Delete"));
         assertNull("Measure dropped from the single-shape card (approved Dec 10)", findByCd(a.cad.card, "Measure"));
         assertNotNull("Offset added to the single-shape card (approved Dec 10)", findByCd(a.cad.card, "Offset"));
