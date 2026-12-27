@@ -42,7 +42,7 @@ public class ModeSettingsTest {
         assertTrue("Layers stays",shown("Layers"));
         selectLine();
         assertTrue("the name stays",shownIn(a.cad.card,NAME));
-        assertTrue("the type and layer stay",shownIn(a.cad.card,"Line · Layer: KML"));
+        assertTrue("the type and layer stay",shownIn(a.cad.card,"Line")&&shownIn(a.cad.card,"KML"));
         assertTrue("length stays",shownIn(a.cad.card,"Length"));
         for(String k:new String[]{"Color","Linetype","Lineweight","Layer","Zoom","Delete"})assertTrue(k+" stays",shownIn(a.cad.card,k));
         for(String k:new String[]{"Profile","Vertices as points","Offset","Copy","Move","Select similar","Clear"})assertFalse(k+" is gone",shownIn(a.cad.card,k));

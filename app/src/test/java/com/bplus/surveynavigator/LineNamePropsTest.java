@@ -27,8 +27,9 @@ public class LineNamePropsTest {
         start("en","light");
         select(line(false,NAME,"KML"));
         assertNotNull("the line name is on the card",text(a.cad.card,NAME));
-        assertNotNull("type and layer stay visible",text(a.cad.card,"Line · Layer: KML"));
-        assertNull("no bare type title next to the name",text(a.cad.card,"Line"));
+        assertNotNull("the shape type stays under the name",text(a.cad.card,"Line"));
+        assertNotNull("the layer is a field with its value",text(a.cad.card,"KML"));
+        assertNotNull("with its own label",text(a.cad.card,"Layer"));
         shot("line-name-en");
     }
 
@@ -36,7 +37,8 @@ public class LineNamePropsTest {
         start("en","light");
         select(line(true,NAME,"KML"));
         assertNotNull(text(a.cad.card,NAME));
-        assertNotNull(text(a.cad.card,"Area shape · Layer: KML"));
+        assertNotNull(text(a.cad.card,"Area shape"));
+        assertNotNull(text(a.cad.card,"KML"));
         shot("area-name-en");
     }
 
@@ -44,14 +46,15 @@ public class LineNamePropsTest {
         start("en","light");
         select(line(false,"","KML"));
         assertNotNull("the type title stays for an unnamed line",text(a.cad.card,"Line"));
-        assertNotNull(text(a.cad.card,"Layer: KML"));
+        assertNotNull("the layer value is a field",text(a.cad.card,"KML"));
     }
 
     @Test public void arabicAppShowsTheSameName()throws Exception{
         start("ar","light");
         select(line(false,NAME,"KML"));
         assertNotNull(text(a.cad.card,NAME));
-        assertNotNull(text(a.cad.card,"خط · الطبقة: KML"));
+        assertNotNull("the type stays under the name",text(a.cad.card,"خط"));
+        assertNotNull("the layer is a field",text(a.cad.card,"KML"));
         shot("line-name-ar");
     }
 
