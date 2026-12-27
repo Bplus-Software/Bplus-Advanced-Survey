@@ -117,7 +117,7 @@ public class Layout31Test {
         View zoomCell = findCell(card, "Zoom"); assertNotNull(zoomCell);
         ViewGroup propRow2 = (ViewGroup) zoomCell.getParent();
         captions(propRow2, prop2);
-        assertEquals("the layer is a field now, so the second property row holds Zoom and Delete", java.util.Arrays.asList("Zoom", "Delete", ""), prop2);
+        assertEquals("Zoom, the Layer button he asked back, and Delete", java.util.Arrays.asList("Zoom", "Layer", "Delete"), prop2);
         int propIdx = -1;   // the divider sits right after the second property row
         for (int i = 0; i < card.getChildCount(); i++) if (card.getChildAt(i) == propRow2) propIdx = i;
         assertTrue(propIdx >= 0);

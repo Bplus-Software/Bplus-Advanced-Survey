@@ -46,7 +46,7 @@ public class ModeSettingsTest {
         assertTrue("length stays",shownIn(a.cad.card,"Length"));
         for(String k:new String[]{"Color","Linetype","Lineweight","Layer","Zoom","Delete"})assertTrue(k+" stays",shownIn(a.cad.card,k));
         for(String k:new String[]{"Profile","Vertices as points","Offset","Copy","Move","Select similar","Clear"})assertFalse(k+" is gone",shownIn(a.cad.card,k));
-        assertFalse("no divider is left under the last icons",hasDivider());
+        assertTrue("the divider under the values stays in Simple mode too (Basem, Dec 28)",hasDivider());
         shot("mode-impl-simple");
     }
 
