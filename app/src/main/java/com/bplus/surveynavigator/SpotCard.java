@@ -28,23 +28,32 @@ final class SpotCard {
         catch (ActivityNotFoundException ex) { Toast.makeText(ctx, missing, Toast.LENGTH_LONG).show(); }
     }
 
-    /** His sketch (Dec 27): a red circle with a downward arrow, the tip exactly on the pressed point. */
+    /** Marker option 1, approved by Basem (Dec 28): the classic pin, solid red with a white centre dot,
+        its tip exactly on the pressed point. */
     static void marker(Canvas c, float x, float y, Ui ui) {
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setStyle(Paint.Style.FILL);
-        float r = ui.dp(13), cy = y - ui.dp(32);
-        for (int pass = 0; pass < 2; pass++) {   // white halo first, then the red fill on top
-            boolean halo = pass == 0;
-            float grow = halo ? ui.dp(3) : 0;
-            p.setColor(halo ? 0xFFFFFFFF : 0xFFD32F2F);
-            c.drawCircle(x, cy, r + grow, p);
-            Path a = new Path();
-            a.moveTo(x - ui.dp(10) - grow, cy + ui.dp(5));
-            a.lineTo(x + ui.dp(10) + grow, cy + ui.dp(5));
-            a.lineTo(x, y);
-            a.close();
-            c.drawPath(a, p);
-        }
+        float r = ui.dp(12), cy = y - ui.dp(25);
+        p.setColor(0x33000000);   // a soft shadow on the ground, so the pin reads as standing on the spot
+        c.drawOval(new RectF(x - ui.dp(7), y - ui.dp(4), x + ui.dp(7), y + ui.dp(3)), p);
+        Path pin = new Path();
+        pin.addCircle(x, cy, r, Path.Direction.CW);
+        Path tail = new Path();
+        tail.moveTo(x - r * 0.48f, cy + r * 0.62f);
+        tail.lineTo(x + r * 0.48f, cy + r * 0.62f);
+        tail.lineTo(x, y);
+        tail.close();
+        pin.op(tail, Path.Op.UNION);
+        p.setColor(0xFFFFFFFF);   // a white outline keeps the pin readable on any map colour
+        Path halo = new Path(pin);
+        Matrix m = new Matrix();
+        m.setScale(1.12f, 1.12f, x, cy);
+        halo.transform(m);
+        c.drawPath(halo, p);
+        p.setColor(0xFFD32F2F);
+        c.drawPath(pin, p);
+        p.setColor(0xFFFFFFFF);
+        c.drawCircle(x, cy, r * 0.33f, p);
     }
 
     /** Fills the caller's card: the project's own system first, then WGS 84, each with a copy button, then directions. */

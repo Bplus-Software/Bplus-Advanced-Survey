@@ -138,6 +138,17 @@ public class PreviewFramesTest {
         save(sheet, "marker-options.png");
     }
 
+    /** Marker option 1 as the app now draws it, on the same map backdrop. */
+    @Test public void approvedMarker() {
+        start("GEO", false);
+        int tile = 720;
+        Bitmap t = Bitmap.createBitmap(tile, tile, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(t);
+        drawMapBackdrop(c, tile);
+        SpotCard.marker(c, tile / 2f, tile / 2f + 90, a.ui);
+        save(t, "marker-option-1.png");
+    }
+
     private void drawMapBackdrop(Canvas c, int size) {
         Paint p = new Paint();
         p.setShader(new LinearGradient(0, 0, size, size, 0xFF5C6B57, 0xFF8A8570, android.graphics.Shader.TileMode.CLAMP));

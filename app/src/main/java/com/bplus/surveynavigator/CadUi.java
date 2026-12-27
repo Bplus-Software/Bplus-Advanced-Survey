@@ -2505,8 +2505,8 @@ final class CadUi {
         card.addView(row, ui.lp(-1, -2, 0, 4, 0, 0));
         LinearLayout row2 = ui.hbox();
         row2.addView(iconCell("fit", null, ui.t("Zoom", "تقريب"), ui.primary, true, v -> zoomShape(l)), new LinearLayout.LayoutParams(0, -2, 1f));
+        row2.addView(iconCell("layers", null, ui.t("Layer", "الطبقة"), ui.primary, true, v -> toggleExpand(4)), new LinearLayout.LayoutParams(0, -2, 1f));   // back by Basem's ask (Dec 28): change the layer in one tap, without reaching for the field
         row2.addView(iconCell("trash", null, ui.t("Delete", "حذف"), 0xFFD64545, true, v -> shapeDelete(l)), new LinearLayout.LayoutParams(0, -2, 1f));
-        row2.addView(new View(a), new LinearLayout.LayoutParams(0, ui.dp(1), 1f));   // keeps the cells on their columns now that Layer is a field
         uniformCaptions(row2);
         card.addView(row2, ui.lp(-1, -2, 0, 2, 0, 4));
     }
