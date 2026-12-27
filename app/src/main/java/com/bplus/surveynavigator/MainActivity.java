@@ -57,6 +57,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private FrameLayout content; private final View[] panels = new View[4]; private View guidePanel; private int tab = 0;
     private LinearLayout nav;
     private static final int SETTINGS_TAB = 3;
+    /** The Mode choices stay open under their row while the user is in Settings. */
+    private boolean modeOpen;
+    /** Simple mode hides the Select and Edit tools and the lower half of the shape card. */
+    boolean simple() { return store.prefs.getBoolean("simpleMode", false); }
     private ScrollView settingsScroll;
     private LinearLayout settingsCards;
     private boolean settingsAdvanced;
@@ -3818,12 +3822,37 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         refreshSettingsView();
     }
 
+    /** Advanced or Simple (Basem, Dec 27). The choices open in place under the row, never in a sheet. */
+    private View modeRow() {
+        LinearLayout box = ui.vbox();
+        LinearLayout row = settingRow("set", ui.t("Mode", "الوضع"), simple() ? ui.t("Simple", "بسيط") : ui.t("Advanced", "متقدم"),
+                v -> { modeOpen = !modeOpen; refreshSettingsView(); });
+        if (modeOpen) { View ch = row.getChildAt(row.getChildCount() - 1); if (ch instanceof Icon) ((Icon) ch).set("up"); }
+        box.addView(row);
+        if (modeOpen) {
+            box.addView(modeOption(ui.t("Advanced", "متقدم"), false));
+            box.addView(modeOption(ui.t("Simple", "بسيط"), true));
+        }
+        return box;
+    }
+    /** One inline mode choice: the name, and a check on the mode in use. */
+    private View modeOption(String name, boolean simple) {
+        boolean on = simple() == simple;
+        LinearLayout r = ui.hbox(); r.setPaddingRelative(ui.dp(36), ui.dp(11), 0, ui.dp(11));
+        r.addView(ui.label(name, 15, on ? ui.primary : ui.text, on), new LinearLayout.LayoutParams(0, -2, 1f));
+        if (on) r.addView(icon("check", 18, ui.primary));
+        r.setOnClickListener(v -> { store.prefs.edit().putBoolean("simpleMode", simple).apply(); modeOpen = false; recreate(); });
+        return r;
+    }
+
     private View buildSettings() {
         LinearLayout root = ui.vbox(); ScrollView sv = new ScrollView(this); LinearLayout col = ui.vbox(); sv.addView(col);
         settingsScroll = sv; settingsCards = col;
         root.addView(title(ui.t("Settings", "الإعدادات"), null), new LinearLayout.LayoutParams(-1, -2));
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         LinearLayout c = ui.cardBox(); col.addView(c);
+        c.addView(modeRow());
+        c.addView(ui.divider());
         c.addView(settingRow("lang", ui.t("Language", "اللغة"), langName(), v -> optionSheet(ui.t("Language", "اللغة"), new String[]{"system", "en", "ar"}, new String[]{ui.t("System", "النظام"), "English", "العربية"}, store.lang(), x -> { store.prefs.edit().putString("lang", x).apply(); recreate(); })));
         c.addView(ui.divider());
         c.addView(settingRow("moon", ui.t("Theme", "المظهر"), themeName(), v -> optionSheet(ui.t("Theme", "المظهر"), new String[]{"system", "light", "dark"}, new String[]{ui.t("System", "النظام"), ui.t("Light", "فاتح"), ui.t("Dark", "داكن")}, store.theme(), x -> { store.prefs.edit().putString("theme", x).apply(); recreate(); })));

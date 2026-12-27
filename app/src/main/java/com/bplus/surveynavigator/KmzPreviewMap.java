@@ -2,6 +2,7 @@
 package com.bplus.surveynavigator;
 
 import android.graphics.*;
+import android.text.TextPaint;
 import android.view.*;
 import org.osmdroid.util.BoundingBox;
 import org.osmdroid.util.GeoPoint;
@@ -12,6 +13,7 @@ import java.util.*;
 /** The normal Survey basemap in an isolated viewport, with file geometry only. */
 final class KmzPreviewMap extends FollowMapView {
     interface Selection { void changed(KmzFeature feature,int tapY); }
+    enum Measure { OFF, LENGTH, AREA }
     private final Ui ui;
     private final FileGeometry geometry;
     private final CadPreviewData drawing;
@@ -27,6 +29,11 @@ final class KmzPreviewMap extends FollowMapView {
     private GeoPoint gps;
     private List<Rect> labelObstacles=Collections.emptyList();
     private ElementLabelChoices labelChoices;
+    private final java.util.Map<KmzFeature,Double> measuredLength=new IdentityHashMap<>(),measuredArea=new IdentityHashMap<>();
+    private Measure measureMode=Measure.OFF;
+    private Runnable measureSync;
+    private final TextPaint measureInk=new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint measureFill=new Paint(Paint.ANTI_ALIAS_FLAG),measureBorder=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int elevationPlaces,cadPointRadius;
     void labelChoices(ElementLabelChoices choices){
         labelChoices=choices;
@@ -39,7 +46,9 @@ final class KmzPreviewMap extends FollowMapView {
 
     KmzPreviewMap(MainActivity a,KmzViewLibrary.Scene scene,Selection selection,CadPreviewData drawing){
         super(a,a.approxProvider(MainActivity.surveyBaseTileSource(a.store.mapStyle()),!"nomap".equals(a.store.mapStyle())));
-        ui=a.ui;labelChoices=ElementLabelChoices.read(a.store.prefs,ElementLabelMode.PREVIEW);elevationPlaces=NumberDisplay.places(a.store.prefs.getInt(NumberDisplay.ELEVATION,2),2);sourceStyle=a.store.mapStyle();
+        ui=a.ui;
+        measureInk.setFakeBoldText(true);measureInk.setTextSize(13*ui.ctx.getResources().getDisplayMetrics().scaledDensity);
+        measureInk.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));measureInk.setTextAlign(Paint.Align.CENTER);labelChoices=ElementLabelChoices.read(a.store.prefs,ElementLabelMode.PREVIEW);elevationPlaces=NumberDisplay.places(a.store.prefs.getInt(NumberDisplay.ELEVATION,2),2);sourceStyle=a.store.mapStyle();
         this.drawing=drawing;pointSize=PtMarker.size(a.store.prefs);cadPointRadius=(int)PtMarker.radius(pointSize)+4;
         pointLabelBg=a.store.prefs.getBoolean("labelBg",true);pointLabelVertical=MapLabels.vertical(a.store.prefs);
         setTag(drawing==null?"kmz-survey-map":drawing.mapTag);setMultiTouchControls(true);
@@ -83,6 +92,17 @@ final class KmzPreviewMap extends FollowMapView {
             default:return ui.t("Streets · © OpenStreetMap contributors","الشوارع · © مساهمو OpenStreetMap");
         }
     }
+    Measure measureMode(){return measureMode;}
+    void measureMode(Measure mode){measureMode=mode;invalidate();if(measureSync!=null)measureSync.run();}
+    void measureSync(Runnable sync){measureSync=sync;}
+    void clearMeasurements(){measuredLength.clear();measuredArea.clear();invalidate();}
+    List<String> displayedMeasurements(){
+        ArrayList<String> out=new ArrayList<>();
+        for(double v:measuredLength.values())out.add(measureText(v,"m"));
+        for(double v:measuredArea.values())out.add(measureText(v,"m²"));
+        return out;
+    }
+    static String measureText(double value,String unit){return String.format(java.util.Locale.US,"%,.2f %s",value,unit);}
     void changeZoom(float factor){getController().setZoom(Math.max(2.0,Math.min(22.0,getZoomLevelDouble()+Math.log(factor)/Math.log(2))));}
     void reset(){
         if(detached||fit.isEmpty()||getWidth()<=0||getHeight()<=0)return;
@@ -187,6 +207,70 @@ final class KmzPreviewMap extends FollowMapView {
                 }
             }
             if(rotated)canvas.restore();
+            drawMeasurements(canvas,projection,rotated);
+        }
+        private void drawMeasurements(Canvas canvas,Projection projection,boolean rotated){
+            for(Map.Entry<KmzFeature,Double> entry:measuredLength.entrySet())drawMeasure(canvas,projection,rotated,entry.getKey(),entry.getValue(),false);
+            for(Map.Entry<KmzFeature,Double> entry:measuredArea.entrySet())drawMeasure(canvas,projection,rotated,entry.getKey(),entry.getValue(),true);
+        }
+        private void drawMeasure(Canvas canvas,Projection projection,boolean rotated,KmzFeature feature,double value,boolean area){
+            if(feature.start<0||feature.start>=lines.size())return;
+            Point anchor=area?centroid(projection,feature):midpoint(projection,feature);
+            if(anchor==null)return;
+            if(rotated)projection.rotateAndScalePoint(anchor.x,anchor.y,anchor);
+            int x=anchor.x,y=area?anchor.y:anchor.y+ui.dp(18);
+            String label=measureText(value,area?"m²":"m");
+            float textWidth=measureInk.measureText(label);
+            float halfW=textWidth/2f+ui.dp(7);int halfH=ui.dp(11);
+            x=Math.max((int)halfW+ui.dp(3),Math.min(getWidth()-(int)halfW-ui.dp(3),x));
+            y=Math.max(halfH+ui.dp(3),Math.min(getHeight()-halfH-ui.dp(3),y));
+            RectF box=new RectF(x-halfW,y-halfH,x+halfW,y+halfH);
+            measureFill.setColor(ui.dark?0xF21B2733:0xFFE9F2FC);
+            canvas.drawRoundRect(box,ui.dp(8),ui.dp(8),measureFill);
+            measureBorder.setStyle(Paint.Style.STROKE);measureBorder.setStrokeWidth(ui.dp(1.4f));measureBorder.setColor(ui.primary);
+            canvas.drawRoundRect(box,ui.dp(8),ui.dp(8),measureBorder);
+            measureInk.setColor(ui.dark?0xFFACD6F5:0xFF2F6FA8);
+            Paint.FontMetrics fm=measureInk.getFontMetrics();
+            canvas.drawText(label,x,y-(fm.ascent+fm.descent)/2f,measureInk);
+        }
+        private Point midpoint(Projection projection,KmzFeature feature){
+            List<GeoPoint> pts=lines.get(feature.start);
+            if(pts.isEmpty())return null;
+            Point a=new Point(),b=new Point();double[] segment=new double[Math.max(0,pts.size()-1)];double total=0;
+            for(int i=1;i<pts.size();i++){
+                projection.toPixels(pts.get(i-1),a);projection.toPixels(pts.get(i),b);
+                segment[i-1]=Math.hypot(b.x-a.x,b.y-a.y);total+=segment[i-1];
+            }
+            if(total<=0){projection.toPixels(pts.get(0),a);return a;}
+            double half=total/2,walked=0;
+            for(int i=1;i<pts.size();i++){
+                if(walked+segment[i-1]>=half){
+                    double t=segment[i-1]==0?0:(half-walked)/segment[i-1];
+                    projection.toPixels(pts.get(i-1),a);projection.toPixels(pts.get(i),b);
+                    return new Point((int)Math.round(a.x+(b.x-a.x)*t),(int)Math.round(a.y+(b.y-a.y)*t));
+                }
+                walked+=segment[i-1];
+            }
+            projection.toPixels(pts.get(pts.size()-1),a);return a;
+        }
+        private Point centroid(Projection projection,KmzFeature feature){
+            List<GeoPoint> ring=lines.get(feature.start);
+            Point a=new Point(),b=new Point();double crossSum=0,xSum=0,ySum=0;
+            for(int i=0;i<ring.size()-1;i++){
+                projection.toPixels(ring.get(i),a);projection.toPixels(ring.get(i+1),b);
+                double cross=(double)a.x*b.y-(double)b.x*a.y;crossSum+=cross;xSum+=(a.x+b.x)*cross;ySum+=(a.y+b.y)*cross;
+            }
+            if(Math.abs(crossSum)<1e-6){projection.toPixels(ring.get(0),a);return a;}
+            double area=crossSum/2;
+            return new Point((int)Math.round(xSum/(6*area)),(int)Math.round(ySum/(6*area)));
+        }
+        private void record(KmzFeature feature){
+            if(feature==null)return;
+            if(measureMode==Measure.LENGTH){
+                if(feature.type!=KmzFeature.Type.POINT&&Double.isFinite(feature.length))measuredLength.put(feature,feature.length);
+            }else if(measureMode==Measure.AREA){
+                if(Double.isFinite(feature.area))measuredArea.put(feature,feature.area);
+            }
         }
         private void drawFeatureLabel(Canvas canvas,Projection projection,KmzFeature f,boolean rotated,boolean showLineNames){
             if(f.type==KmzFeature.Type.POINT||f.source==null||drawing!=null&&drawing.blocks.contains(f))return; // older caches have no exact names or validated measurements
@@ -268,6 +352,7 @@ final class KmzPreviewMap extends FollowMapView {
             // Repeated taps cycle overlapping features instead of permanently masking one.
             int old=candidates.equals(hitOrder)?candidates.indexOf(selected):-1;
             selected=candidates.isEmpty()?null:candidates.get((old+1)%candidates.size());hitOrder=candidates;
+            record(selected);
             if(selection!=null)selection.changed(selected,screen.y);map.invalidate();return selected!=null;
         }
     }

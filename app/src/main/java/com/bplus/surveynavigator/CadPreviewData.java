@@ -12,6 +12,8 @@ final class CadPreviewData {
     final Map<KmzFeature,double[]> drawingCoordinates=new IdentityHashMap<>();
     final Set<KmzFeature> blocks=Collections.newSetFromMap(new IdentityHashMap<>());
     final Set<KmzFeature> sampled=Collections.newSetFromMap(new IdentityHashMap<>());
+    /** Points whose WGS84 position comes from a coordinate system the app really interprets. */
+    final Set<KmzFeature> directionsTrusted=Collections.newSetFromMap(new IdentityHashMap<>());
     final Crs crs;
     final boolean convertedFeet;
     final List<double[]> insertAnchors=new ArrayList<>();
@@ -27,6 +29,7 @@ final class CadPreviewData {
             if(p.code!=null&&!p.code.isEmpty())field(src,"code",p.code);
             KmzFeature f=new KmzFeature(KmzFeature.Type.POINT,src,points.size(),1,true,p.hasZ?p.z:Double.NaN,"");
             points.add(new Importer.Pt(p.name,ll[1],ll[0],p.z));features.add(f);drawingCoordinates.put(f,new double[]{p.e,p.n});
+            if(Crs.supported(p.crs))directionsTrusted.add(f);
         }
         for(Store.SLine s:drawing.lines){
             Crs crs=Crs.fromKey(s.crs);boolean closed=s.closed||s.isCircle()||s.isCloud()||s.isHatch();
@@ -34,7 +37,7 @@ final class CadPreviewData {
             if(xy.isEmpty())continue;
             if(s.isLeader()){
                 if(s.text!=null&&!s.text.trim().isEmpty()){
-                    double[] p=xy.get(xy.size()-1);annotation(points,features,crs.toLatLon(p[0],p[1]),p[0],p[1],s.layer,s.text);
+                    double[] p=xy.get(xy.size()-1);annotation(points,features,crs.toLatLon(p[0],p[1]),p[0],p[1],s.layer,s.text,s.crs);
                 }
                 // Leader strokes remain visible as drawing geometry; the text is controlled separately.
                 closed=false;
@@ -63,7 +66,7 @@ final class CadPreviewData {
             lines.addAll(group);features.add(f);
             if(s.isArc()||s.isCircle()||s.isCloud())sampled.add(f);
         }
-        for(Store.SText t:drawing.texts)annotation(points,features,t.latLon(),t.e,t.n,t.layer,t.text);
+        for(Store.SText t:drawing.texts)annotation(points,features,t.latLon(),t.e,t.n,t.layer,t.text,t.crs);
         // A placed block is inspected as a block, not as an independent list of exploded source shapes.
         // Keep the added hit-test index bounded. The original renderer still draws all supported members.
         int[] remaining={45000};
@@ -77,10 +80,11 @@ final class CadPreviewData {
         }
         scene=KmzViewLibrary.transientScene(name,points,lines,features,drawing.points.size(),drawing.lines.size());
     }
-    private void annotation(List<Importer.Pt> points,List<KmzFeature> features,double[] ll,double e,double n,String layer,String text){
+    private void annotation(List<Importer.Pt> points,List<KmzFeature> features,double[] ll,double e,double n,String layer,String text,String crsKey){
         if(text==null||text.trim().isEmpty()||!valid(ll))return;
         KmzFeature f=new KmzFeature(KmzFeature.Type.POINT,source(null,layer),points.size(),1,true,Double.NaN,"");
         features.add(f);points.add(new Importer.Pt("",ll[1],ll[0],0));annotations.put(f,text);drawingCoordinates.put(f,new double[]{e,n});
+        if(Crs.supported(crsKey))directionsTrusted.add(f);
     }
     private boolean blockPaths(List<Importer.Line> to,String name,Crs crs,double e,double n,double sx,double sy,double rot,int[] remaining,int depth,Set<String> active){
         if(depth>8||!active.add(name))return true;

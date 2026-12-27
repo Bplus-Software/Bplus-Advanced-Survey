@@ -114,6 +114,7 @@ final class CadUi {
         editBtn = barButton("edit", ui.t("Edit", "تعديل"), v -> editRowToggle());
         measBtn = barButton("ruler", ui.t("Measure", "قياس"), v -> measureRowToggle());
         layersBtn = barButton("layers", ui.t("Layers", "الطبقات"), v -> layersSheet());
+        if (simple()) { for (LinearLayout b : toolBtns) b.setVisibility(View.GONE); editBtn.setVisibility(View.GONE); }   // Simple mode (Basem, Dec 27)
         uniformCaptions(bar);
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-1, ui.dp(62), Gravity.BOTTOM); bp.setMargins(ui.dp(10), 0, ui.dp(10), ui.dp(8));
         f.addView(bar, bp);
@@ -720,7 +721,7 @@ final class CadUi {
         if (selMode && cornerOp != 0) { cornerCard(); return; }
         if (selMode && selKind == 0 && selTotal() == 0) { setCardVisibility(View.GONE); return; }
         if (selMode && selTotal() > 0) { multiCard(); return; }                                       // any box-selected set, even one point (device feedback Dec 9)
-        if (selMode && selKind == 1) { if (copyActive()) copyCard(); else { shapeCard(); selActionRows(); } return; }   // single shape: card plus the action bar (device feedback Dec 9)
+        if (selMode && selKind == 1) { if (copyActive()) copyCard(); else { shapeCard(); if (!simple()) selActionRows(); } return; }   // single shape: card plus the action bar (device feedback Dec 9)
         if (selMode && selKind == 2) { textCard(); selActionRows(); return; }                          // single text: card plus the action bar
         if (mode == VERTEX) { vertexCard(); return; }
         if (mode == MEASURE) { measureCard(); return; }
@@ -1188,6 +1189,8 @@ final class CadUi {
 
     boolean hasDrawRow() { return drawRow != null; }
     boolean hasFloatRow() { return drawRow != null || editRow != null || measRow != null; }
+    /** Simple mode (Basem, Dec 27): no Select or Edit tools, and the shape card stops after its six upper icons. */
+    boolean simple() { return store.prefs.getBoolean("simpleMode", false); }
 
     private LinearLayout rowShell() {
         LinearLayout row = ui.hbox(); row.setGravity(Gravity.CENTER); row.setPadding(ui.dp(3), ui.dp(6), ui.dp(3), ui.dp(6));
@@ -3053,11 +3056,14 @@ final class CadUi {
         if (selIdx < 0 || selIdx >= store.lines.size()) { selKind = 0; setCardVisibility(View.GONE); return; }
         Store.SLine l = store.lines.get(selIdx); List<double[]> p = lls(l);
         setCardVisibility(View.VISIBLE);
+        // The object's own name leads the card when the file carries one; the shape type stays visible under it (Basem, Dec 27).
+        String type = l.isCircle() ? ui.t("Circle", "دائرة") : l.isArc() ? ui.t("Arc", "منحنى") : l.isCloud() ? ui.t("Revision cloud", "سحابة مراجعة") : l.isLeader() ? ui.t("Leader", "خط إشارة") : l.closed ? ui.t("Area shape", "شكل مغلق") : ui.t("Line", "خط");
+        String name = l.sourceName == null ? "" : l.sourceName.trim();
         LinearLayout h = ui.hbox(); View dot = new View(a); dot.setBackground(ui.round(layerColor(l.layer), 2)); h.addView(dot, new LinearLayout.LayoutParams(ui.dp(10), ui.dp(10)));
-        TextView tt = t(l.isCircle() ? ui.t("Circle", "دائرة") : l.isArc() ? ui.t("Arc", "منحنى") : l.isCloud() ? ui.t("Revision cloud", "سحابة مراجعة") : l.isLeader() ? ui.t("Leader", "خط إشارة") : l.closed ? ui.t("Area shape", "شكل مغلق") : ui.t("Line", "خط"), 15, ui.text, true); tt.setPaddingRelative(ui.dp(8), 0, 0, 0); h.addView(tt, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView tt = t(name.isEmpty() ? type : ui.iso(name), 15, ui.text, true); tt.setPaddingRelative(ui.dp(8), 0, 0, 0); h.addView(tt, new LinearLayout.LayoutParams(0, -2, 1f));
         h.setPaddingRelative(0, 0, ui.dp(30), 0); card.addView(h);   // one corner X only: the shared wrapper button (approved Dec 10)
         String layer = l.layer == null || l.layer.isEmpty() ? "-" : l.layer;
-        TextView layerLine = t(ui.t("Layer: ", "الطبقة: ") + ui.iso(layer), 12, ui.sub, false);
+        TextView layerLine = t((name.isEmpty() ? "" : type + " · ") + ui.t("Layer: ", "الطبقة: ") + ui.iso(layer), 12, ui.sub, false);
         card.addView(layerLine, ui.lp(-1, -2, 0, 3, 0, 2));
         LinearLayout r = ui.hbox(); r.setGravity(Gravity.TOP);
         if (l.isCircle()) {   // native circle: 2*pi*r and pi*r^2 from the radius, not from its single anchor

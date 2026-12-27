@@ -117,6 +117,9 @@ final class KmzViewerUi {
         FrameLayout.LayoutParams hp=new FrameLayout.LayoutParams(u.dp(46),u.dp(96),Gravity.TOP|Gravity.LEFT);
         hp.topMargin=u.dp(8);hp.leftMargin=u.dp(9);surface.addView(north,hp);
         LinearLayout controls=u.vbox();
+        FrameLayout measureTile=tile("ruler","kmz-measure");
+        measureTile.setContentDescription(u.t("Measure","قياس"));
+        controls.addView(measureTile,u.lp(u.dp(48),u.dp(48),0,0,0,5));
         FrameLayout locate = tile("loc", "kmz-locate-follow");
         PreviewFollow session = new PreviewFollow(map, locate);
         follow = session;
@@ -134,6 +137,31 @@ final class KmzViewerUi {
             c.setOnClickListener(v->{session.camera.userMovedMap();map.changeZoom(symbol.equals("+")?1.5f:1/1.5f);});
             controls.addView(c,u.lp(u.dp(48),u.dp(48),0,0,0,5));
         }
+        LinearLayout submenu=new LinearLayout(activity);submenu.setOrientation(LinearLayout.VERTICAL);submenu.setTag("kmz-measure-menu");submenu.setVisibility(View.GONE);
+        FrameLayout lengthTile=tile("measure-length","kmz-measure-length"),areaTile=tile("measure-area","kmz-measure-area");
+        lengthTile.setContentDescription(u.t("Length","الطول"));areaTile.setContentDescription(u.t("Area","المساحة"));
+        submenu.addView(lengthTile,u.lp(u.dp(48),u.dp(48),0,0,0,5));submenu.addView(areaTile,u.lp(u.dp(48),u.dp(48),0,0,0,0));
+        surface.addView(submenu,new FrameLayout.LayoutParams(-2,-2,Gravity.LEFT|Gravity.TOP));
+        android.graphics.drawable.GradientDrawable measureOpen=u.round(u.dark?0xFF1F2A34:0xFFE8F1FB,8);measureOpen.setStroke(u.dp(1.5f),u.primary);
+        Runnable syncMeasure=()->{
+            measureTile.setBackground(submenu.getVisibility()==View.VISIBLE?measureOpen:u.round(u.card,8));
+            FrameLayout[] tiles={lengthTile,areaTile};
+            KmzPreviewMap.Measure[] modes={KmzPreviewMap.Measure.LENGTH,KmzPreviewMap.Measure.AREA};
+            for(int i=0;i<2;i++){
+                boolean on=map.measureMode()==modes[i];
+                tiles[i].setBackground(on?u.round(u.primary,8):u.round(u.card,8));
+                ((Icon)tiles[i].getChildAt(0)).setColor(on?Color.WHITE:u.primary);
+            }
+        };
+        map.measureSync(syncMeasure);
+        measureTile.setOnClickListener(v->{
+            boolean open=submenu.getVisibility()!=View.VISIBLE;
+            submenu.setVisibility(open?View.VISIBLE:View.GONE);
+            if(!open&&map.measureMode()!=KmzPreviewMap.Measure.OFF)map.measureMode(KmzPreviewMap.Measure.OFF);
+            syncMeasure.run();
+        });
+        lengthTile.setOnClickListener(v->{toggleMeasure(map,KmzPreviewMap.Measure.LENGTH);syncMeasure.run();});
+        areaTile.setOnClickListener(v->{toggleMeasure(map,KmzPreviewMap.Measure.AREA);syncMeasure.run();});
         FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-2,-2,Gravity.LEFT|Gravity.BOTTOM);cp.leftMargin=u.dp(8);cp.bottomMargin=u.dp(8);surface.addView(controls,cp);
         ElementLabelMenu labels=previewLabels=new ElementLabelMenu(u,activity.store.prefs,ElementLabelMode.PREVIEW,()->{
             map.labelChoices(ElementLabelChoices.read(activity.store.prefs,ElementLabelMode.PREVIEW));
@@ -174,12 +202,29 @@ final class KmzViewerUi {
                 if(button.getVisibility()!=visibility)button.setVisibility(visibility);
                 if(!hidden)obstacles.add(cell);
             }
+            if(submenu.getVisibility()==View.VISIBLE){
+                int sx=controls.getLeft()+measureTile.getRight()+u.dp(6);
+                int sy=controls.getTop()+measureTile.getTop()+measureTile.getHeight()/2-submenu.getHeight()/2;
+                submenu.offsetLeftAndRight(sx-submenu.getLeft());submenu.offsetTopAndBottom(sy-submenu.getTop());
+                for(int i=0;i<submenu.getChildCount();i++){
+                    View button=submenu.getChildAt(i);
+                    Rect cell=new Rect(submenu.getLeft()+button.getLeft(),submenu.getTop()+button.getTop(),submenu.getLeft()+button.getRight(),submenu.getTop()+button.getBottom());
+                    boolean hidden=(card.getVisibility()==View.VISIBLE&&cell.bottom>card.getTop())||Rect.intersects(cell,labels.bounds);
+                    int visibility=hidden?View.INVISIBLE:View.VISIBLE;
+                    if(button.getVisibility()!=visibility)button.setVisibility(visibility);
+                    if(!hidden)obstacles.add(cell);
+                }
+            }
             map.labelObstacles(obstacles);return true;
         });
         root.addView(surface,new LinearLayout.LayoutParams(-1,0,1));
         root.addView(u.label(u.t("Map tiles depend on availability. The project is unchanged.","تظهر خريطة الأساس حسب توفرها. لم يتغير المشروع."),13,u.sub,false),u.lp(-1,-2,0,9,0,0));
         mapDialog=dialog;dialog.setOnDismissListener(d->{labels.close();session.dispose();map.onPause();map.onDetach();if(mapDialog==dialog){mapDialog=null;follow=null;heading=null;previewLabels=null;}});
         dialog.setContentView(root);Window w=dialog.getWindow();w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));dialog.show();w.setLayout(-1,-1);map.onResume();
+    }
+    private static void toggleMeasure(KmzPreviewMap map,KmzPreviewMap.Measure mode){
+        if(map.measureMode()==mode){map.clearMeasurements();map.measureMode(KmzPreviewMap.Measure.OFF);}
+        else map.measureMode(mode);
     }
     private FrameLayout tile(String glyph, String tag) {
         Ui u=ui(); FrameLayout b=new FrameLayout(activity); b.setTag(tag);

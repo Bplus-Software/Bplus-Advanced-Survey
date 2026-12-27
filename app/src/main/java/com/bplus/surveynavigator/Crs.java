@@ -98,6 +98,30 @@ public final class Crs {
         return geo();
     }
 
+    /** True when this key names a system the app really interprets. Unknown keys are read as geographic
+     *  coordinates, so a caller must not treat their output as a known destination. */
+    public static boolean supported(String key) {
+        if (key == null) return false;
+        if (key.equals("GEO")) return true;
+        try {
+            if (key.startsWith("UTM:")) {
+                String z = key.substring(4);
+                if (z.isEmpty()) return false;
+                if (z.endsWith("S")) z = z.substring(0, z.length() - 1);
+                int zone = Integer.parseInt(z);
+                return zone >= 1 && zone <= 60;
+            }
+            if (key.startsWith("AEA:")) { int zone = Integer.parseInt(key.substring(4)); return zone >= 1 && zone <= 60; }
+            if (key.startsWith("TM:")) {
+                String[] p = key.split(":");
+                if (p.length != 5) return false;
+                double lon0 = Double.parseDouble(p[1]), k0 = Double.parseDouble(p[2]), fe = Double.parseDouble(p[3]), fn = Double.parseDouble(p[4]);
+                return Double.isFinite(lon0) && Double.isFinite(k0) && k0 > 0 && Double.isFinite(fe) && Double.isFinite(fn);
+            }
+        } catch (NumberFormatException ex) { return false; }
+        return false;
+    }
+
     private static double sinh(double x) { return Math.sinh(x); }
 
     /** Projected (e,n) or (lon,lat) to WGS84 {lat, lon}. */

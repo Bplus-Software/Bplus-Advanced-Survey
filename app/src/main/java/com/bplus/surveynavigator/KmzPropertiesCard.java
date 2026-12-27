@@ -27,7 +27,7 @@ final class KmzPropertiesCard extends LinearLayout {
         text.addView(title);text.addView(subtitle);header.addView(text,new LinearLayout.LayoutParams(0,-2,1));
         TextView x=ui.label("×",24,accent,true);x.setGravity(Gravity.CENTER);x.setContentDescription(t("Close properties","إغلاق الخصائص"));x.setOnClickListener(v->dismiss.run());
         header.addView(x,new LinearLayout.LayoutParams(ui.dp(48),ui.dp(48)));addView(header,ui.lp(-1,-2,0,0,0,5));
-        scroll=new ScrollView(a);scroll.setFillViewport(false);body=ui.vbox();scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
+        scroll=new ScrollView(a);scroll.setFillViewport(false);body=ui.vbox();body.setPadding(0,0,ui.dp(10),0);scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
         addView(scroll,new LinearLayout.LayoutParams(-1,-2));
         setVisibility(GONE);
     }
@@ -103,15 +103,34 @@ final class KmzPropertiesCard extends LinearLayout {
         if(en!=null&&!drawing.crs.geographic){
             heading("Drawing coordinates · metres","إحداثيات الرسم · متر");
             row(t("Coordinate system","نظام الإحداثيات"),drawing.crs.key,false);
-            row(t("Easting","الإحداثي الشرقي"),Double.toString(en[0])+" m",true);
-            row(t("Northing","الإحداثي الشمالي"),Double.toString(en[1])+" m",true);
+            row(t("Easting","الإحداثي الشرقي"),stored(en[0])+" m",true);
+            row(t("Northing","الإحداثي الشمالي"),stored(en[1])+" m",true);
         }
         if(f.type==KmzFeature.Type.POINT){
-            if(drawing==null)heading("Source coordinates · WGS 84","إحداثيات المصدر · WGS 84");
-            else heading("Map coordinates · WGS 84","إحداثيات الخريطة · WGS 84");
             Importer.Pt p=scene.points.get(f.start);
-            row(t("Latitude","خط العرض"),Double.toString(p.n)+"°",true);
-            row(t("Longitude","خط الطول"),Double.toString(p.e)+"°",true);
+            // A drawing whose coordinate system the app does not recognise is read as geographic numbers,
+            // so a WGS84 position for it would be a guess: show the file's own numbers and offer no directions.
+            boolean trusted=drawing==null?KmzViewLibrary.valid(p.e,p.n):drawing.directionsTrusted.contains(f);
+            if(trusted){
+                if(drawing==null)heading("Source coordinates · WGS 84","إحداثيات المصدر · WGS 84");
+                else heading("Map coordinates · WGS 84","إحداثيات الخريطة · WGS 84");
+                row(t("Latitude","خط العرض"),coord(p.n,7)+"°",true);
+                row(t("Longitude","خط الطول"),coord(p.e,7)+"°",true);
+                Button directions=ui.button(t("Directions in Google Maps","الاتجاهات في خرائط Google"),false);
+                directions.setTag("kmz-point-directions");
+                directions.setOnClickListener(v->openDirections(p.n,p.e));
+                body.addView(directions,ui.lp(-1,-2,0,10,0,4));
+            }else{
+                heading("Original coordinates · not verified","الإحداثيات الأصلية · غير موثّقة");
+                String key=drawing==null?null:drawing.drawing.crsKey();
+                row(t("Coordinate system","نظام الإحداثيات"),key==null||key.trim().isEmpty()?t("Not specified","غير محدد"):key,false);
+                double[] stored=drawing==null?null:drawing.drawingCoordinates.get(f);
+                if(stored!=null){
+                    row(t("Easting","الإحداثي الشرقي"),stored(stored[0]),true);
+                    row(t("Northing","الإحداثي الشمالي"),stored(stored[1]),true);
+                }
+                note("The numbers stored in the file, as the file records them. The app cannot verify their coordinate system, so this card shows no map coordinates and offers no directions.","الأرقام كما وردت في الملف. لا يمكن التحقق من نظام إحداثياتها، لذلك لا تعرض هذه البطاقة إحداثيات الخريطة ولا الاتجاهات.");
+            }
         }else if(drawing!=null&&drawing.blocks.contains(f)){
             note("The placement is read only. Length and area are not combined across block members.","موضع الكتلة للعرض فقط. لا يُجمع الطول أو المساحة لعناصر الكتلة.");
         }else if(f.source!=null){
@@ -136,6 +155,20 @@ final class KmzPropertiesCard extends LinearLayout {
         if(drawing!=null&&drawing.sampled.contains(f))note("Curve measurements are estimates from sampled vertices.","قياسات المنحنى تقديرية من نقاط مأخوذة على مساره.");
         if(f.source!=null)note("Names and attributes are displayed as written in the file. They are not calculated measurements.","تظهر الأسماء والخصائص كما وردت في الملف، ولا تُعدّ قياسات محسوبة.");
         scroll.scrollTo(0,0);scroll.post(()->scroll.scrollTo(0,0));
+    }
+    private void openDirections(double latitude,double longitude){
+        String url="https://www.google.com/maps/dir/?api=1&destination="+String.format(Locale.US,"%.6f",latitude)+","+String.format(Locale.US,"%.6f",longitude);
+        try{ui.ctx.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(url)));}
+        catch(android.content.ActivityNotFoundException ex){Toast.makeText(ui.ctx,t("No app can open Google Maps","لا يوجد تطبيق يفتح خرائط Google"),Toast.LENGTH_LONG).show();}
+    }
+    /** Coordinates shown with a fixed, readable precision instead of a full double. */
+    private static String coord(double value,int decimals){return String.format(Locale.US,"%."+decimals+"f",value);}
+    /** A value as it stands, up to six decimals with the trailing zeros removed, so a file's own numbers keep their digits. */
+    private static String stored(double value){
+        String s=String.format(Locale.US,"%.6f",value);
+        while(s.contains(".")&&s.endsWith("0"))s=s.substring(0,s.length()-1);
+        if(s.endsWith("."))s=s.substring(0,s.length()-1);
+        return s;
     }
     private String measure(double value,String unit){return Double.isFinite(value)?String.format(Locale.US,"%,.2f %s",value,unit):unavailable();}
     private String altitudeReference(String mode){

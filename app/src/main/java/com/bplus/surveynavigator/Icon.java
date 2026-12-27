@@ -49,6 +49,8 @@ public final class Icon extends View {
         P.put("fillet", "M4 4 V11 Q4 18 11 18 H20");
         P.put("angle", "M4 20 H20 M4 20 L17 5 M9.2 20 Q7.6 17.4 6.9 16");
         P.put("ruler", "M3 17 L17 3 L21 7 L7 21 Z M7 13 L9 15 M10 10 L12 12 M13 7 L15 9");
+        P.put("measure-length", "M4 12H20 M4 7V17 M20 7V17 M7.5 12 L10.5 9.5 M7.5 12 L10.5 14.5 M16.5 12 L13.5 9.5 M16.5 12 L13.5 14.5");
+        P.put("measure-area", "M4 5 H20 V19 H4 Z M6.2 17 L10 13.2 M6.2 12.4 L10 8.6 M12.4 17 L16.2 13.2 M12.4 12.4 L16.2 8.6");
         P.put("grid", "M3 3 H21 V21 H3 Z M3 9 H21 M3 15 H21 M9 3 V21 M15 3 V21");
         P.put("info", c(12, 12, 9) + "M12 11V17 M12 7H12.01");
         P.put("upd", "M21 12 A9 9 0 1 1 18 5.3 L21 8 M21 3V8H16");
