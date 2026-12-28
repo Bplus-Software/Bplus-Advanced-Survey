@@ -168,7 +168,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     Icon icon(String n, int sizeDp, int color) { Icon i = new Icon(this, n, color); i.setLayoutParams(new LinearLayout.LayoutParams(ui.dp(sizeDp), ui.dp(sizeDp))); return i; }
     FrameLayout fab(String ic, boolean accent, int sizeDp, View.OnClickListener l) {
         FrameLayout f = new FrameLayout(this); f.setBackground(ui.round(accent ? ui.primary : ui.card, sizeDp / 2f)); f.setElevation(ui.dp(3));
-        Icon i = new Icon(this, ic, accent ? Color.WHITE : ui.primary);
+        Icon i = new Icon(this, ic, accent ? ui.onPrimary : ui.primary);
         f.addView(i, new FrameLayout.LayoutParams(ui.dp(sizeDp * 0.5f), ui.dp(sizeDp * 0.5f), Gravity.CENTER));
         f.setOnClickListener(l); return f;
     }
@@ -176,7 +176,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private LinearLayout segmented(String[] labels, int active, IntCb cb) {
         LinearLayout s = ui.hbox(); s.setBackground(ui.round(ui.card, 14)); s.setElevation(ui.dp(2)); s.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3));
         for (int i = 0; i < labels.length; i++) {
-            TextView t = ui.label(labels[i], 13, i == active ? Color.WHITE : ui.sub, true); t.setGravity(Gravity.CENTER); t.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+            TextView t = ui.label(labels[i], 13, i == active ? ui.onPrimary : ui.sub, true); t.setGravity(Gravity.CENTER); t.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
             t.setPadding(ui.dp(14), ui.dp(7), ui.dp(14), ui.dp(7));
             if (i == active) t.setBackground(ui.round(ui.primary, 11));
             final int k = i; t.setOnClickListener(v -> cb.on(k));
@@ -955,7 +955,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             box.addView(strip,new LinearLayout.LayoutParams(-1,-2));
         } else box.addView(row,new LinearLayout.LayoutParams(-1,-2));
         for(int i=0;i<labels.length;i++) {
-            final int index=i; TextView t=ui.label(labels[i],pointModes&&!ui.ar?12:13,i==active?Color.WHITE:ui.sub,true);
+            final int index=i; TextView t=ui.label(labels[i],pointModes&&!ui.ar?12:13,i==active?ui.onPrimary:ui.sub,true);
             t.setGravity(Gravity.CENTER); t.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
             int inset=ui.dp(pointModes?(ui.ar?4:3):2);
             t.setPadding(inset,ui.dp(4),inset,ui.dp(4)); t.setMinHeight(ui.dp(pointModes?48:40));
@@ -2460,7 +2460,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     /** Multi-select chip for the Map labels card: toggles a pref and redraws the map. */
     private View labelChip(String label, String key, boolean def) {
         boolean on = store.prefs.getBoolean(key, def);
-        TextView t = ui.label(label, 14, on ? Color.WHITE : ui.sub, true);
+        TextView t = ui.label(label, 14, on ? ui.onPrimary : ui.sub, true);
         t.setBackground(ui.round(on ? ui.primary : ui.bg, 19)); t.setPadding(ui.dp(16), ui.dp(9), ui.dp(16), ui.dp(9));
         t.setOnClickListener(v -> { store.prefs.edit().putBoolean(key, !store.prefs.getBoolean(key, def)).apply(); applySettingsChange(); });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2); lp.setMarginEnd(ui.dp(8)); t.setLayoutParams(lp);
@@ -2547,7 +2547,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 for (int i = 0; i < sic.length; i++) {
                     final int k = i; boolean on = c.pdmode == spm[k];
                     FrameLayout fr = new FrameLayout(this); fr.setBackground(ui.round(on ? ui.primary : ui.chip, 12));
-                    fr.addView(icon(sic[k], 22, on ? Color.WHITE : ui.text), new FrameLayout.LayoutParams(ui.dp(22), ui.dp(22), Gravity.CENTER));
+                    fr.addView(icon(sic[k], 22, on ? ui.onPrimary : ui.text), new FrameLayout.LayoutParams(ui.dp(22), ui.dp(22), Gravity.CENTER));
                     fr.setOnClickListener(v -> { c.pdmode = spm[k]; draw[0].run(); });
                     shapes.addView(fr, ui.lp(ui.dp(46), ui.dp(38), 0, 0, 8, 8));
                 }
@@ -3781,7 +3781,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         r.addView(icon(ic, 24, ui.primaryInk));
         LinearLayout t = ui.vbox(); t.setPaddingRelative(ui.dp(14), 0, ui.dp(8), 0);
         LinearLayout h = ui.hbox(); h.setGravity(Gravity.CENTER_VERTICAL); h.addView(ui.label(titleText, 15, ui.text, true), new LinearLayout.LayoutParams(0, -2, 1));
-        if (isNew) { TextView b = ui.label(ui.t("New", "جديد"), 10, Color.WHITE, true); b.setBackground(ui.round(ui.primary, 8)); b.setPadding(ui.dp(7), ui.dp(2), ui.dp(7), ui.dp(2)); h.addView(b, ui.lp(-2, -2, 8, 0, 8, 0)); }
+        if (isNew) { TextView b = ui.label(ui.t("New", "جديد"), 10, ui.onPrimary, true); b.setBackground(ui.round(ui.primary, 8)); b.setPadding(ui.dp(7), ui.dp(2), ui.dp(7), ui.dp(2)); h.addView(b, ui.lp(-2, -2, 8, 0, 8, 0)); }
         t.addView(h); t.addView(ui.label(sub, 12, ui.sub, false));
         r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f)); r.addView(chevron()); r.setOnClickListener(l); return r;
     }

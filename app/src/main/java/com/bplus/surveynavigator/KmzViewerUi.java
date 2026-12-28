@@ -162,7 +162,7 @@ final class KmzViewerUi {
             for(int i=0;i<2;i++){
                 boolean on=map.measureMode()==modes[i];
                 tiles[i].setBackground(on?u.round(u.primary,8):u.round(u.card,8));
-                ((Icon)tiles[i].getChildAt(0)).setColor(on?Color.WHITE:u.primary);
+                ((Icon)tiles[i].getChildAt(0)).setColor(on?u.onPrimary:u.primary);
             }
         };
         map.measureSync(syncMeasure);

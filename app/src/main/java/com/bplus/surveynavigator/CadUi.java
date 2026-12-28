@@ -256,8 +256,8 @@ final class CadUi {
     }
     private void styleBarBtn(LinearLayout b, boolean on) {
         b.setBackground(on ? ui.round(ui.primary, 13) : null);
-        ((Icon) b.getChildAt(0)).setColor(on ? Color.WHITE : ui.sub);
-        TextView t = (TextView) b.getChildAt(1); t.setTextColor(on ? Color.WHITE : ui.sub); t.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
+        ((Icon) b.getChildAt(0)).setColor(on ? ui.onPrimary : ui.sub);
+        TextView t = (TextView) b.getChildAt(1); t.setTextColor(on ? ui.onPrimary : ui.sub); t.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
     }
     void refreshBar() {
         int[] modes = {SELECT};
@@ -630,7 +630,7 @@ final class CadUi {
     }
     private FrameLayout sq(String ic, boolean on, View.OnClickListener l) {
         FrameLayout f = new FrameLayout(a); android.graphics.drawable.GradientDrawable g = ui.round(on ? ui.primary : ui.card, 12); g.setStroke(ui.dp(2), ui.primaryInk); f.setBackground(g);
-        f.addView(a.icon(ic, 22, on ? Color.WHITE : ui.primary), new FrameLayout.LayoutParams(ui.dp(22), ui.dp(22), Gravity.CENTER)); f.setOnClickListener(l); return f;
+        f.addView(a.icon(ic, 22, on ? ui.onPrimary : ui.primary), new FrameLayout.LayoutParams(ui.dp(22), ui.dp(22), Gravity.CENTER)); f.setOnClickListener(l); return f;
     }
 
     /** The panel X (Basem Dec 10): back to plain Select - a pending break is cancelled, a drawing/measure mode exits, a selection clears. */
@@ -832,7 +832,7 @@ final class CadUi {
             LinearLayout h = ui.hbox(); h.addView(t(cloudDraw ? ui.t("Cloud outline", "مخطط السحابة") : ui.t("Area", "المساحة"), 13, ui.sub, true), new LinearLayout.LayoutParams(0, -2, 1f));
             LinearLayout un = ui.hbox(); un.setBackground(ui.round(ui.chip, 11)); un.setPadding(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2));
             String[] us = {ui.t("m²", "م²"), ui.t("ha", "هكتار"), ui.t("km²", "كم²")};
-            for (int i = 0; i < 3; i++) { final int k = i; TextView u = t(us[i], 12, i == areaUnit ? Color.WHITE : ui.sub, true); u.setGravity(Gravity.CENTER); if (!cloudDraw) u.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); u.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4)); if (i == areaUnit) u.setBackground(ui.round(ui.primary, 9)); u.setOnClickListener(v -> { areaUnit = k; refreshCard(); }); un.addView(u, new LinearLayout.LayoutParams(0, -2, 1)); }
+            for (int i = 0; i < 3; i++) { final int k = i; TextView u = t(us[i], 12, i == areaUnit ? ui.onPrimary : ui.sub, true); u.setGravity(Gravity.CENTER); if (!cloudDraw) u.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); u.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4)); if (i == areaUnit) u.setBackground(ui.round(ui.primary, 9)); u.setOnClickListener(v -> { areaUnit = k; refreshCard(); }); un.addView(u, new LinearLayout.LayoutParams(0, -2, 1)); }
             if (!cloudDraw) {
                 h.setPaddingRelative(0, 0, ui.dp(30), 0);
                 h.setMinimumHeight(ui.dp(26));
@@ -2338,7 +2338,7 @@ final class CadUi {
     private void toggleExpand(int k) { cardExpand = cardExpand == k ? 0 : k; refreshCard(); }
     /** One labeled chip for the inline pickers; the current value is highlighted. */
     private TextView chip(String label, boolean on, View.OnClickListener cb) {
-        TextView ch = t(label, 13, on ? Color.WHITE : ui.text, on);
+        TextView ch = t(label, 13, on ? ui.onPrimary : ui.text, on);
         ch.setBackground(ui.round(on ? ui.primary : ui.card, 10)); ch.setPadding(ui.dp(10), ui.dp(6), ui.dp(10), ui.dp(6));
         ch.setOnClickListener(cb); return ch;
     }
@@ -2998,7 +2998,7 @@ final class CadUi {
         un.setBackground(ui.round(ui.chip, 11)); un.setPadding(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2));
         for (int i = 0; i < 4; i++) {
             final int k = i;
-            TextView u = t(kinds[i], 12, i == mKind ? Color.WHITE : ui.sub, true);
+            TextView u = t(kinds[i], 12, i == mKind ? ui.onPrimary : ui.sub, true);
             u.setGravity(Gravity.CENTER); u.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
             u.setTextDirection(ui.ar ? View.TEXT_DIRECTION_RTL : View.TEXT_DIRECTION_LTR);
             u.setMaxLines(1); u.setHorizontallyScrolling(false); u.setSelected(i == mKind);
@@ -3343,7 +3343,7 @@ final class CadUi {
         }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
     }
     private TextView chip(String s) { TextView t = ui.label(s, 13, ui.text, false); t.setGravity(Gravity.CENTER); t.setPadding(ui.dp(14), 0, ui.dp(14), 0); return t; }
-    private void styleChip(TextView t, boolean on) { t.setBackground(ui.round(on ? ui.primary : ui.line, 20)); t.setTextColor(on ? Color.WHITE : ui.text); t.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL); }
+    private void styleChip(TextView t, boolean on) { t.setBackground(ui.round(on ? ui.primary : ui.line, 20)); t.setTextColor(on ? ui.onPrimary : ui.text); t.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL); }
 
     /** Four-direction move handle (blue disc, white arrows), used for text and copy handles (approved mockup, Dec 8). */
     private void moveHandle(Canvas c, float x, float y, float r) {
