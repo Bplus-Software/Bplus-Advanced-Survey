@@ -205,7 +205,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         col.addView(top);
         final int cur = Math.max(40, Math.min(100, store.prefs.getInt("panelAlpha", 85)));
         val.setText(cur + "%");
-        android.widget.SeekBar sb = new android.widget.SeekBar(this); sb.setMax(12); sb.setProgress((cur - 40) / 5);
+        android.widget.SeekBar sb = new android.widget.SeekBar(this); sb.setMax(12); sb.setProgress((cur - 40) / 5); ui.tint(sb);
         sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(android.widget.SeekBar s2, int pr, boolean fromUser) { val.setText((40 + pr * 5) + "%"); }
             @Override public void onStartTrackingTouch(android.widget.SeekBar s2) { }
@@ -213,6 +213,64 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         });
         col.addView(sb, new LinearLayout.LayoutParams(-1, -2));
         return col;
+    }
+
+    /** The menu accent he picked in Settings (Basem, Dec 28): "yellow" is the app's own approved accent. */
+    private String menuAccent() {
+        String k = store.prefs.getString("menuAccent", "yellow");
+        return java.util.Arrays.asList(Ui.ACCENT_KEYS).contains(k) ? k : "yellow";
+    }
+
+    private String menuAccentLabel(String k) {
+        if ("blue".equals(k)) return ui.t("Blue", "أزرق");
+        if ("green".equals(k)) return ui.t("Green", "أخضر");
+        if ("orange".equals(k)) return ui.t("Orange", "برتقالي");
+        if ("purple".equals(k)) return ui.t("Purple", "بنفسجي");
+        return ui.t("Yellow", "أصفر");
+    }
+
+    /** Menu colour: the accent of the icons, buttons, sliders and switches inside every menu, card and sheet. Backgrounds stay the theme's light or dark panel (Basem, Dec 28). */
+    private LinearLayout menuColorRow() {
+        LinearLayout col = ui.vbox(); col.setPadding(0, ui.dp(10), 0, ui.dp(8));
+        LinearLayout top = ui.hbox();
+        top.addView(icon("set", 22, ui.primaryInk));
+        TextView lab = ui.label(ui.t("Menu colour", "لون القوائم"), 15, ui.text, false);
+        top.addView(lab, new LinearLayout.LayoutParams(0, -2, 1f));
+        ((LinearLayout.LayoutParams) lab.getLayoutParams()).setMarginStart(ui.dp(14));
+        ((LinearLayout.LayoutParams) lab.getLayoutParams()).setMarginEnd(ui.dp(8));
+        top.addView(ui.label(menuAccentLabel(menuAccent()), 13, ui.sub, false));
+        col.addView(top);
+        String cur = menuAccent();
+        LinearLayout row = ui.hbox(); row.setTag("menu-accent-row");
+        for (int i = 0; i < Ui.ACCENT_KEYS.length; i++) {
+            final String k = Ui.ACCENT_KEYS[i];
+            View sw = menuSwatch(k, menuAccentLabel(k), k.equals(cur), () -> { store.prefs.edit().putString("menuAccent", k).apply(); recreate(); });
+            sw.setTag("menu-accent-" + k);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ui.dp(68), 1f); if (i != 0) p.setMarginStart(ui.dp(5)); row.addView(sw, p);
+        }
+        col.addView(row, ui.lp(-1, -2, 0, 9, 0, 2));
+        return col;
+    }
+
+    /** One accent choice: the colour as a chip with a tick on it, its name under it. */
+    private View menuSwatch(String key, String name, boolean on, Runnable pick) {
+        int[] ac = Ui.accent(key);
+        FrameLayout cell = new FrameLayout(this);
+        android.graphics.drawable.GradientDrawable edge = ui.round(on ? ui.chip : 0x00000000, 12);
+        edge.setStroke(ui.dp(on ? 2 : 1), on ? ui.primaryInk : swatchEdge());
+        cell.setBackground(edge);
+        cell.setContentDescription(name); cell.setSelected(on);
+        LinearLayout body = ui.vbox(); body.setGravity(Gravity.CENTER);
+        FrameLayout chip = new FrameLayout(this);
+        View fill = new View(this); fill.setBackground(ui.round(ac[0], 9));
+        chip.addView(fill, new FrameLayout.LayoutParams(ui.dp(34), ui.dp(34), Gravity.CENTER));
+        if (on) chip.addView(icon("check", 15, ac[1]), new FrameLayout.LayoutParams(ui.dp(15), ui.dp(15), Gravity.CENTER));
+        body.addView(chip, new LinearLayout.LayoutParams(-1, ui.dp(40)));
+        body.addView(ui.fitLine(name, 10, ui.text, on), new LinearLayout.LayoutParams(-1, -2));
+        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-1, -1); fp.setMargins(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3));
+        cell.addView(body, fp);
+        cell.setOnClickListener(v -> pick.run());
+        return cell;
     }
 
     private View title(String s, View right) {
@@ -2472,7 +2530,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         LinearLayout t = ui.vbox(); t.addView(ui.label(label, 14, ui.text, false));
         if (sub != null) t.addView(ui.label(sub, 11, ui.sub, false));
         r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
-        android.widget.Switch sw = new android.widget.Switch(this); sw.setChecked(on);
+        android.widget.Switch sw = new android.widget.Switch(this); sw.setChecked(on); ui.tint(sw);
         sw.setOnCheckedChangeListener((b, x) -> flip.run());
         r.addView(sw);
         r.setLayoutParams(ui.lp(-1, -2, 0, 0, 0, 8)); return r;
@@ -3859,6 +3917,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         c.addView(ui.divider());
         c.addView(alphaRow());
         c.addView(ui.divider());
+        c.addView(menuColorRow());
+        c.addView(ui.divider());
         c.addView(switchRow("search",ui.t("Places search","بحث الأماكن"),ui.t("Show the Places tab. Points search always works offline.","إظهار تبويب الأماكن. بحث النقط يعمل دائمًا بدون إنترنت."),placesEnabled(),v->setPlacesEnabled(!placesEnabled())));
         c.addView(ui.divider());
         c.addView(settingRow("globe", ui.t("Coordinate system", "نظام الإحداثيات"), crsLabel(), v -> crsSheet(ui.t("Coordinate system", "نظام الإحداثيات"), store.crsKey(), cc -> { store.setCrs(cc.key); applySettingsChange(); })));
@@ -4048,7 +4108,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (ic != null) r.addView(icon(ic, 22, ui.primaryInk));
         LinearLayout cl = ui.vbox(); cl.addView(ui.label(title, 15, ui.text, true)); cl.addView(ui.label(sub, 12, ui.sub, false));
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f); cp.setMarginStart(ui.dp(14)); cp.setMarginEnd(ui.dp(8)); r.addView(cl, cp);
-        android.widget.Switch sw = new android.widget.Switch(this); sw.setChecked(on); sw.setOnClickListener(l); r.addView(sw);
+        android.widget.Switch sw = new android.widget.Switch(this); sw.setChecked(on); ui.tint(sw); sw.setOnClickListener(l); r.addView(sw);
         r.setOnClickListener(l); return r;
     }
     private LinearLayout valueRow(String title, String sub, String value, View.OnClickListener l) {
