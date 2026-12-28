@@ -38,7 +38,7 @@ public class ModePanelTest {
         Store.SLine l1 = new Store.SLine(); l1.crs = s.crsKey(); l1.layer = "DRAW"; l1.kind = ""; l1.pts.add(new double[]{553000, 2734000}); l1.pts.add(new double[]{553020, 2734020}); s.lines.add(l1);
         Store.SLine l2 = new Store.SLine(); l2.crs = s.crsKey(); l2.layer = "DRAW"; l2.kind = ""; l2.pts.add(new double[]{553040, 2734040}); l2.pts.add(new double[]{553060, 2734060}); s.lines.add(l2);
     }
-    private boolean cellOn(int idx) { View cell = a.cad.bar.getChildAt(idx); return ((Icon) ((ViewGroup) cell).getChildAt(0)).color() == Color.WHITE; }
+    private boolean cellOn(int idx) { View cell = a.cad.bar.getChildAt(idx); return ((Icon) ((ViewGroup) cell).getChildAt(0)).color() == a.ui.onPrimary; }
     private TextView findText(View root, String txt) {
         if (root instanceof TextView && ((TextView) root).getText().toString().contains(txt)) return (TextView) root;
         if (root instanceof ViewGroup) { ViewGroup g = (ViewGroup) root; for (int i = 0; i < g.getChildCount(); i++) { TextView f = findText(g.getChildAt(i), txt); if (f != null) return f; } }

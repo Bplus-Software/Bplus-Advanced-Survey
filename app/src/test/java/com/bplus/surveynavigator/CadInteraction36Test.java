@@ -63,7 +63,7 @@ public class CadInteraction36Test {
             for(int i=0;i<4;i++) { TextView tab=(TextView)kinds.getChildAt(i); assertTrue(Math.abs(tab.getWidth()-kinds.getChildAt(0).getWidth())<=1); assertTrue(tab.getPaint().measureText(tab.getText().toString()) <= tab.getWidth()); }
             Bitmap pixels=Bitmap.createBitmap(kinds.getWidth(),kinds.getHeight(),Bitmap.Config.ARGB_8888); kinds.draw(new Canvas(pixels));
             for(int i=0;i<4;i++) {
-                View tab=kinds.getChildAt(i);int ink=i==k?Color.WHITE:a.ui.sub,hits=0;
+                View tab=kinds.getChildAt(i);int ink=i==k?a.ui.onPrimary:a.ui.sub,hits=0;
                 for(int y=tab.getTop()+a.ui.dp(5);y<tab.getBottom()-a.ui.dp(5);y++) for(int x=tab.getLeft()+a.ui.dp(3);x<tab.getRight()-a.ui.dp(3);x++) if(pixels.getPixel(x,y)==ink)hits++;
                 assertTrue("Fully rendered caption " + lang + " tab " + i + ": " + hits, hits>40);
             }
