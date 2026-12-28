@@ -24,26 +24,30 @@ import org.robolectric.annotation.GraphicsMode;
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class LauncherIconTest {
     @Test @Config(sdk = 33, qualifiers = "xxxhdpi")
-    public void adaptiveIconHasSeparateGlobeBackgroundAndOriginalForeground() throws Exception {
+    public void adaptiveIconIsTheApprovedYellowArtwork() throws Exception {
         Context context = RuntimeEnvironment.getApplication();
         ApplicationInfo info = context.getApplicationInfo();
         Drawable launcher = context.getDrawable(info.icon);
         assertTrue(launcher instanceof AdaptiveIconDrawable);
         AdaptiveIconDrawable icon = (AdaptiveIconDrawable) launcher;
-        assertTrue(icon.getBackground() instanceof VectorDrawable);
+        // the approved set ships a bitmap field and his artwork as a bitmap, not a vector globe
+        assertTrue(icon.getBackground() instanceof BitmapDrawable);
         assertTrue(icon.getForeground() instanceof BitmapDrawable);
 
         final int size = 248;
         Bitmap bg = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         icon.getBackground().setBounds(0, 0, size, size);
         icon.getBackground().draw(new Canvas(bg));
-        assertTrue(Math.abs(Color.red(bg.getPixel(10, 10)) - 76) <= 1);
-        int globeRed = 0;
-        for (int y = 49; y <= 55; y++) {
-            globeRed = Math.max(globeRed, Color.red(bg.getPixel(size / 2, y)));
+        int centre = bg.getPixel(size / 2, size / 2);
+        assertTrue("the field is his tile's yellow: " + Integer.toHexString(centre),
+                Color.red(centre) >= 225 && Color.green(centre) >= 175 && Color.blue(centre) <= 90);
+        // no pale rim and no flat panel edge anywhere along the middle row
+        int prev = Color.red(bg.getPixel(4, size / 2));
+        for (int x = 8; x < size - 4; x += 4) {
+            int now = Color.red(bg.getPixel(x, size / 2));
+            assertTrue("the field stays one surface: " + prev + " -> " + now, Math.abs(now - prev) <= 12);
+            prev = now;
         }
-        assertTrue("the globe ring must be visible but faint: red=" + globeRed,
-                globeRed >= 92 && globeRed <= 101);
 
         Bitmap mask = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         icon.setBounds(0, 0, size, size);
