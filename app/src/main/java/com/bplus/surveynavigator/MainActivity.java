@@ -3084,13 +3084,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             if (entered.isEmpty()) { name.setError(ui.t("Enter a project name", "أدخل اسم المشروع")); return; }
             save.setEnabled(false);cancel.setEnabled(false);name.setEnabled(false);dialog[0].setCancelable(false);
             new Thread(() -> {
-                boolean ok;
-                try { store.saveNewGeographicProject(entered, geo); ok = true; }
-                catch (Exception e) { ok = false; }
-                final boolean saved = ok;
+                String made = null;
+                try { made = store.saveNewGeographicProject(entered, geo); }
+                catch (Exception e) { made = null; }
+                final String newId = made;
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || !dialog[0].isShowing()) return;
-                    if (saved) { dialog[0].dismiss();toast(ui.t("Saved in Projects: ", "تم الحفظ في المشاريع: ") + entered); }
+                    if (newId != null) { dialog[0].dismiss(); openImportedProject(newId, entered); }
                     else { save.setEnabled(true);cancel.setEnabled(true);name.setEnabled(true);dialog[0].setCancelable(true);toast(ui.t("Could not save the new project", "تعذر حفظ المشروع الجديد")); }
                 });
             }, "geographic-project-save").start();
@@ -3317,21 +3317,32 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             if(entered.isEmpty()){name.setError(ui.t("Enter a project name", "أدخل اسم المشروع"));return;}
             save.setEnabled(false);cancel.setEnabled(false);d[0].setCancelable(false);
             new Thread(()->{
-                boolean ok;
+                String made=null;
                 try {
                     Store drawing=store.detachedDrawing(entered,crs);
                     CadImportData.populate(drawing,r,file,null,crs,false);
-                    drawing.saveDetachedDrawing(); ok=true;
-                } catch(Exception e){ok=false;}
-                final boolean saved=ok;
+                    made=drawing.saveDetachedDrawing();
+                } catch(Exception e){made=null;}
+                final String newId=made;
                 runOnUiThread(()->{
                     if(isFinishing()||isDestroyed()||!d[0].isShowing())return;
-                    if(saved){d[0].dismiss();toast(ui.t("Saved in Projects: ", "تم الحفظ في المشاريع: ")+entered);}
+                    if(newId!=null){d[0].dismiss();openImportedProject(newId,entered);}
                     else {save.setEnabled(true);cancel.setEnabled(true);d[0].setCancelable(true);toast(ui.t("Could not save the drawing as a new project", "تعذر حفظ الرسم في مشروع جديد"));}
                 });
             },"cad-new-project").start();
         });
         d[0]=sheet(ui.t("Save to a new project", "حفظ في مشروع جديد"),file,body,null,null);
+    }
+
+    /** After a file was imported into a new project, open that project on the map, fitted to its content (Basem, Dec 28). */
+    private void openImportedProject(String id, String name) {
+        if (store.switchTo(id)) {
+            afterProjectChange();
+            if (tab != 0) showTab(0);
+            toast(ui.t("Saved and opened: ", "تم الحفظ وفتح المشروع: ") + name);
+        } else {
+            toast(ui.t("Saved in Projects: ", "تم الحفظ في المشاريع: ") + name);
+        }
     }
 
     private long lastSaveWarn;
