@@ -22,6 +22,7 @@ jobs:
       - name: Build debug APK (auto debug key)
         run: |
           mkdir -p out
+          printf '\nandroid { packagingOptions { jniLibs.excludes += ["**/libdwgjni.so"] } }\n' >> app/build.gradle
           gradle --no-daemon :app:assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk out/app-debug.apk
       - name: Enable KVM
