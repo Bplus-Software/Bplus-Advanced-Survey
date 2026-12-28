@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's accent is the approved icon yellow, so the platform widgets
+     (sliders, switches, progress, edge glow) stop using the default teal. -->
+<resources>
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#F1C11C</item>
+        <item name="android:colorPrimary">#F1C11C</item>
+        <item name="android:colorPrimaryDark">#8A6A00</item>
+        <item name="android:colorControlActivated">#F1C11C</item>
+        <item name="android:colorControlHighlight">#33F1C11C</item>
+        <item name="android:colorEdgeEffect">#F1C11C</item>
+        <item name="android:colorSecondary">#8A6A00</item>
+    </style>
+</resources>
