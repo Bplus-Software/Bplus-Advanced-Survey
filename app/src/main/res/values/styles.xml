@@ -3,12 +3,12 @@
      (sliders, switches, progress, edge glow) stop using the default teal. -->
 <resources>
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:colorAccent">#F1C11C</item>
-        <item name="android:colorPrimary">#F1C11C</item>
-        <item name="android:colorPrimaryDark">#8A6A00</item>
-        <item name="android:colorControlActivated">#F1C11C</item>
-        <item name="android:colorControlHighlight">#33F1C11C</item>
-        <item name="android:colorEdgeEffect">#F1C11C</item>
-        <item name="android:colorSecondary">#8A6A00</item>
+        <item name="android:colorAccent">#4C88C8</item>
+        <item name="android:colorPrimary">#4C88C8</item>
+        <item name="android:colorPrimaryDark">#2F6BA8</item>
+        <item name="android:colorControlActivated">#4C88C8</item>
+        <item name="android:colorControlHighlight">#334C88C8</item>
+        <item name="android:colorEdgeEffect">#4C88C8</item>
+        <item name="android:colorSecondary">#2F6BA8</item>
     </style>
 </resources>

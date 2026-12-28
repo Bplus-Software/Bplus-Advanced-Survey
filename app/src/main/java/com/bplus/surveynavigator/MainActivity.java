@@ -205,7 +205,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         col.addView(top);
         final int cur = Math.max(40, Math.min(100, store.prefs.getInt("panelAlpha", 85)));
         val.setText(cur + "%");
-        android.widget.SeekBar sb = new android.widget.SeekBar(this); sb.setMax(12); sb.setProgress((cur - 40) / 5);
+        android.widget.SeekBar sb = new android.widget.SeekBar(this); sb.setMax(12); sb.setProgress((cur - 40) / 5); ui.tint(sb);
         sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(android.widget.SeekBar s2, int pr, boolean fromUser) { val.setText((40 + pr * 5) + "%"); }
             @Override public void onStartTrackingTouch(android.widget.SeekBar s2) { }
@@ -213,6 +213,41 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         });
         col.addView(sb, new LinearLayout.LayoutParams(-1, -2));
         return col;
+    }
+
+    /** The menu accent he picked in Settings (Basem, Dec 28): "yellow" is the app's own approved accent. */
+    private String menuAccent() {
+        String k = store.prefs.getString("menuAccent", "blue");
+        return java.util.Arrays.asList(Ui.ACCENT_KEYS).contains(k) ? k : "blue";
+    }
+
+    private String menuAccentLabel(String k) {
+        if ("blue".equals(k)) return ui.t("Blue", "أزرق");
+        if ("green".equals(k)) return ui.t("Green", "أخضر");
+        if ("orange".equals(k)) return ui.t("Orange", "برتقالي");
+        if ("purple".equals(k)) return ui.t("Purple", "بنفسجي");
+        return ui.t("Yellow", "أصفر");
+    }
+
+    /** The menu colour as the app's own dropdown: a list of colours, each with its swatch and name, ticked where it is in use (Basem, Dec 28). */
+    private Dialog menuAccentSheet() {
+        LinearLayout body = ui.vbox();
+        final String cur = menuAccent();
+        for (int i = 0; i < Ui.ACCENT_KEYS.length; i++) {
+            final String k = Ui.ACCENT_KEYS[i];
+            int[] ac = Ui.accent(k);
+            LinearLayout r = ui.hbox(); r.setPadding(ui.dp(4), ui.dp(12), ui.dp(4), ui.dp(12)); r.setTag("menu-accent-" + k);
+            View sw = new View(this); sw.setBackground(ui.round(ac[0], 8));
+            r.addView(sw, new LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)));
+            TextView t = ui.label(menuAccentLabel(k), 15, k.equals(cur) ? ui.primaryInk : ui.text, k.equals(cur));
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1f); tp.setMarginStart(ui.dp(14)); r.addView(t, tp);
+            if (k.equals(cur)) r.addView(icon("check", 18, ui.primaryInk));
+            r.setOnClickListener(v -> { store.prefs.edit().putString("menuAccent", k).apply(); if (accentSheet != null) accentSheet.dismiss(); recreate(); });
+            body.addView(r);
+            if (i != Ui.ACCENT_KEYS.length - 1) body.addView(ui.divider());
+        }
+        accentSheet = sheet(ui.t("Menu colour", "لون القوائم"), null, body, null, null);
+        return accentSheet;
     }
 
     private View title(String s, View right) {
@@ -810,6 +845,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     /** Rail edges in map-container pixels, for keeping the loupe clear. -1 when unknown. */
     LinearLayout mapZoomCol;   // the app-styled zoom in/out column (Dec 10)
     private Dialog selectionOwningSheet;
+    private Dialog accentSheet;   // the open «لون القوائم» list
     private View layerSheetCover;
     boolean layerSheetOpen() { return selectionOwningSheet != null && selectionOwningSheet.isShowing(); }
     Dialog openSheet;   // topmost sheet; only explicit field pickers have a parent form
@@ -2472,7 +2508,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         LinearLayout t = ui.vbox(); t.addView(ui.label(label, 14, ui.text, false));
         if (sub != null) t.addView(ui.label(sub, 11, ui.sub, false));
         r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
-        android.widget.Switch sw = new android.widget.Switch(this); sw.setChecked(on);
+        android.widget.Switch sw = new android.widget.Switch(this); sw.setChecked(on); ui.tint(sw);
         sw.setOnCheckedChangeListener((b, x) -> flip.run());
         r.addView(sw);
         r.setLayoutParams(ui.lp(-1, -2, 0, 0, 0, 8)); return r;
@@ -3859,6 +3895,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         c.addView(ui.divider());
         c.addView(alphaRow());
         c.addView(ui.divider());
+        c.addView(settingRow("set", ui.t("Menu colour", "لون القوائم"), menuAccentLabel(menuAccent()), v -> menuAccentSheet()));
+        c.addView(ui.divider());
         c.addView(switchRow("search",ui.t("Places search","بحث الأماكن"),ui.t("Show the Places tab. Points search always works offline.","إظهار تبويب الأماكن. بحث النقط يعمل دائمًا بدون إنترنت."),placesEnabled(),v->setPlacesEnabled(!placesEnabled())));
         c.addView(ui.divider());
         c.addView(settingRow("globe", ui.t("Coordinate system", "نظام الإحداثيات"), crsLabel(), v -> crsSheet(ui.t("Coordinate system", "نظام الإحداثيات"), store.crsKey(), cc -> { store.setCrs(cc.key); applySettingsChange(); })));
@@ -4048,7 +4086,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (ic != null) r.addView(icon(ic, 22, ui.primaryInk));
         LinearLayout cl = ui.vbox(); cl.addView(ui.label(title, 15, ui.text, true)); cl.addView(ui.label(sub, 12, ui.sub, false));
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f); cp.setMarginStart(ui.dp(14)); cp.setMarginEnd(ui.dp(8)); r.addView(cl, cp);
-        android.widget.Switch sw = new android.widget.Switch(this); sw.setChecked(on); sw.setOnClickListener(l); r.addView(sw);
+        android.widget.Switch sw = new android.widget.Switch(this); sw.setChecked(on); ui.tint(sw); sw.setOnClickListener(l); r.addView(sw);
         r.setOnClickListener(l); return r;
     }
     private LinearLayout valueRow(String title, String sub, String value, View.OnClickListener l) {

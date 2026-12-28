@@ -31,11 +31,40 @@ public final class Ui {
         card = (bc & 0xFFFFFF) | (Math.round(pa * 255 / 100f) << 24);
         text = dark ? 0xFFE8EEF3 : 0xFF1B2733;
         sub = dark ? 0xFF93A1AD : 0xFF778899;
-        primary = 0xFFF1C11C;                      // the approved icon's tile yellow (Basem Dec 28)
-        onPrimary = 0xFF2B2400;                    // ink on the yellow
-        primaryInk = dark ? 0xFFF1C11C : 0xFF8A6A00;  // yellow as text/outline on a card stays readable
+        int[] ac = accent(s.prefs.getString("menuAccent", "blue"));   // menu accent he picks in Settings (Basem, Dec 28): the icons, buttons, sliders and switches inside every menu, card and sheet. The panel background itself stays the theme's light or dark panel.
+        primary = ac[0];                           // the accent (filled buttons, icons)
+        onPrimary = ac[1];                         // ink on a filled accent button
+        primaryInk = dark ? ac[3] : ac[2];         // the accent as text or outline on a dark or light panel
         chip = dark ? 0xFF26313B : 0xFFE8EDF3;
         line = dark ? 0xFF2A343D : 0xFFE3E8EE;
+    }
+
+    /** Menu accent choices (Basem, Dec 28): the colour of the icons, buttons, sliders and switches inside the menus. */
+    public static final String[] ACCENT_KEYS = {"blue", "yellow", "green", "orange", "purple"};
+
+    /** {accent, ink on the accent, accent as text/outline on a light panel, the same on a dark panel}. Yellow is the app's own approved accent. */
+    public static int[] accent(String key) {
+        switch (key == null ? "yellow" : key) {
+            case "blue":   return new int[]{0xFF4C88C8, 0xFFFFFFFF, 0xFF4C88C8, 0xFF7FB0E0};   // the app's own blue, its accent before the yellow of 1.0.83 (Basem, Dec 28: back as the default)
+            case "green":  return new int[]{0xFF2E9E5B, 0xFFFFFFFF, 0xFF1E7A44, 0xFF6FD69B};
+            case "orange": return new int[]{0xFFE8590C, 0xFFFFFFFF, 0xFFB8430A, 0xFFFF9A5C};
+            case "purple": return new int[]{0xFF9C36B5, 0xFFFFFFFF, 0xFF7A2691, 0xFFD9A0E8};
+            default:       return new int[]{0xFFF1C11C, 0xFF2B2400, 0xFF8A6A00, 0xFFF1C11C};
+        }
+    }
+
+    /** A switch takes the accent: the platform theme only carries the yellow one. */
+    public void tint(android.widget.Switch sw) {
+        if (sw == null) return;
+        sw.setThumbTintList(android.content.res.ColorStateList.valueOf(primary));
+        sw.setTrackTintList(android.content.res.ColorStateList.valueOf((primary & 0xFFFFFF) | 0x66000000));
+    }
+
+    /** A slider takes the accent for its filled part and its thumb; the unfilled track stays neutral. */
+    public void tint(android.widget.SeekBar sb) {
+        if (sb == null) return;
+        sb.setProgressTintList(android.content.res.ColorStateList.valueOf(primary));
+        sb.setThumbTintList(android.content.res.ColorStateList.valueOf(primary));
     }
 
     public String t(String en, String arabic) { return ar ? arabic : en; }

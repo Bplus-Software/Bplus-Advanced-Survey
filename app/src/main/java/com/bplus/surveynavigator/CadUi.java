@@ -501,7 +501,7 @@ final class CadUi {
             LinearLayout top = ui.hbox(); top.setGravity(Gravity.CENTER_VERTICAL);
             top.addView(ui.label(ui.t("Snap", "التقاط"), 17, ui.text, true), new LinearLayout.LayoutParams(0, -2, 1f));
             final TextView swState = ui.label(snapOn ? ui.t("On", "مفعّل") : ui.t("Off", "متوقف"), 13, snapOn ? GREEN : ui.sub, true);
-            android.widget.Switch sw = new android.widget.Switch(a); sw.setChecked(snapOn);
+            android.widget.Switch sw = new android.widget.Switch(a); sw.setChecked(snapOn); a.ui.tint(sw);
             android.content.res.ColorStateList on = android.content.res.ColorStateList.valueOf(GREEN), off = android.content.res.ColorStateList.valueOf(GRAY);
             sw.setThumbTintList(snapOn ? on : off); sw.setTrackTintList(android.content.res.ColorStateList.valueOf(snapOn ? 0xFF9ED8AE : 0xFFCBD2DA));
             sw.setOnClickListener(v -> { snapOn = sw.isChecked(); store.prefs.edit().putBoolean("snap", snapOn).apply();
