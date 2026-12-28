@@ -7,8 +7,8 @@ android {
         applicationId 'com.bplus.advancedsurvey'
         minSdk 24
         targetSdk 34
-        versionCode 83
-        versionName '1.0.83'
+        versionCode 85
+        versionName '1.0.85'
     }
     buildFeatures { buildConfig true }
     testOptions { unitTests.includeAndroidResources = true }

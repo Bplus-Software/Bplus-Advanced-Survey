@@ -82,6 +82,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private TextView selTitle, mapDistChip, mapGuideInfo, mapGuideTitle; LinearLayout selSub;   // selSub package-visible for tests
     LinearLayout styleSeg;
     private boolean fitted = false;
+    // The camera survives a recreate. Without this the map fell back to the whole-country default
+    // every time a setting rebuilt the activity (Basem, Dec 28: الزوم بيرجع لبعيد).
+    private double restoreLat = Double.NaN, restoreLon = Double.NaN, restoreZoom = Double.NaN;
     private FitCameraIcon mainFitIcon;
     int selected = -1; private Location loc; private float heading = 0; private boolean hasHeading = false;
     private LocationManager lm; private SensorManager sm;
@@ -124,6 +127,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             settingsAdvanced = b.getBoolean("settingsAdvanced");
             settingsAnchor = b.getInt("settingsAnchor", -1);
             settingsOffset = b.getInt("settingsOffset");
+            restoreLat = b.getDouble("mapLat", Double.NaN); restoreLon = b.getDouble("mapLon", Double.NaN); restoreZoom = b.getDouble("mapZoom", Double.NaN);
         }
         buildUi();
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
@@ -137,6 +141,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         out.putBoolean("settingsAdvanced", settingsAdvanced);
         out.putInt("settingsAnchor", settingsAnchor);
         out.putInt("settingsOffset", settingsOffset);
+        if (map != null) { out.putDouble("mapLat", map.getMapCenter().getLatitude()); out.putDouble("mapLon", map.getMapCenter().getLongitude()); out.putDouble("mapZoom", map.getZoomLevelDouble()); }
     }
 
     @Override public void onBackPressed() {
@@ -600,9 +605,12 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         // The view contributes a keep-screen-on request only while the map is visible.
         map.setKeepScreenOn(true);
         map.setMultiTouchControls(true);
+        map.setMinZoomLevel(4.0);   // the map never goes out to world level with repeating tiles (Basem, Dec 28)
         map.getZoomController().setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER);   // app-styled zoom buttons replace the library's white squares (Basem, Dec 10)
         map.setTilesScaleFactor(Math.max(1f, getResources().getDisplayMetrics().density / 2f));
-        map.getController().setZoom(5.0); map.getController().setCenter(new GeoPoint(24.7, 46.7));
+        if (!Double.isNaN(restoreLat) && !Double.isNaN(restoreLon) && !Double.isNaN(restoreZoom)) {
+            map.getController().setZoom(restoreZoom); map.getController().setCenter(new GeoPoint(restoreLat, restoreLon)); fitted = true;
+        } else { map.getController().setZoom(5.0); map.getController().setCenter(new GeoPoint(24.7, 46.7)); }
         mapOverlay = new MapOverlay();
         f.addView(map, new FrameLayout.LayoutParams(-1, -1));
         // normal top: search pill + layers + style switch

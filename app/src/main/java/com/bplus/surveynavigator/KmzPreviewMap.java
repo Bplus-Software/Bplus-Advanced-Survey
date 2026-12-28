@@ -55,7 +55,7 @@ final class KmzPreviewMap extends FollowMapView {
         // Scoped to this dialog map, independent of location and auto-follow.
         setKeepScreenOn(true);
         getZoomController().setVisibility(CustomZoomButtonsController.Visibility.NEVER);
-        setTilesScaleFactor(Math.max(1f,getResources().getDisplayMetrics().density/2f));setMaxZoomLevel(22.0);
+        setTilesScaleFactor(Math.max(1f,getResources().getDisplayMetrics().density/2f));setMaxZoomLevel(22.0);setMinZoomLevel(4.0);
         setBackgroundColor(ui.dark?0xff23272d:0xfff7f8f9);
         if("nomap".equals(sourceStyle))getOverlayManager().getTilesOverlay().setEnabled(false);
         else if("hybrid".equals(sourceStyle)){
@@ -81,7 +81,7 @@ final class KmzPreviewMap extends FollowMapView {
             }
         });
         setContentDescription(ui.t("Survey map with view-only geometry","خريطة Survey مع عناصر العرض فقط"));
-        if(!fit.isEmpty()){getController().setZoom(5.0);getController().setCenter(fit.get(0));}
+        if(!fit.isEmpty()){getController().setZoom(17.0);getController().setCenter(fit.get(0));}   // never park at the whole-country zoom: if the first fit is missed the file would open on all of Saudi (Basem, Dec 28)
         addOnFirstLayoutListener((view,l,t,r,b)->reset());
     }
     String sourceLabel(){
@@ -110,7 +110,8 @@ final class KmzPreviewMap extends FollowMapView {
     static String measureText(double value,String unit){return String.format(java.util.Locale.US,"%,.2f %s",value,unit);}
     void changeZoom(float factor){getController().setZoom(Math.max(2.0,Math.min(22.0,getZoomLevelDouble()+Math.log(factor)/Math.log(2))));}
     void reset(){
-        if(detached||fit.isEmpty()||getWidth()<=0||getHeight()<=0)return;
+        if(detached||fit.isEmpty())return;
+        if(getWidth()<=0||getHeight()<=0){post(this::reset);return;}   // the first layout can arrive before the view has a size: try again instead of leaving the country view
         BoundingBox box=BoundingBox.fromGeoPoints(fit);
         if(box.getLatNorth()-box.getLatSouth()<.00000001&&Math.abs(box.getLonEast()-box.getLonWest())<.00000001){
             getController().setZoom(18.0);getController().setCenter(fit.get(0));
