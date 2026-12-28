@@ -113,7 +113,7 @@ final class SpotCard {
         v.setTextDirection(View.TEXT_DIRECTION_LTR);
         v.setTextIsSelectable(true);
         r.addView(v, new LinearLayout.LayoutParams(0, -2, 1f));
-        View cp = a.icon("copy", 18, ui.primary);
+        View cp = a.icon("copy", 18, ui.primaryInk);
         cp.setContentDescription(ui.t("Copy", "نسخ"));
         cp.setOnClickListener(x -> copy(a, value, copied));
         r.addView(cp, new LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)));

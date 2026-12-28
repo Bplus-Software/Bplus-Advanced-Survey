@@ -48,7 +48,7 @@ final class ConvertUi {
     private void redraw() { if (current != null) { current.dismiss(); open(); } }
 
     private TextView chip(String label, boolean on, View.OnClickListener cb) {
-        TextView tv = ui.label(label, 13, on ? ui.onPrimary : ui.primary, false);
+        TextView tv = ui.label(label, 13, on ? ui.onPrimary : ui.primaryInk, false);
         tv.setBackground(on ? ui.round(ui.primary, 16) : ui.round(ui.chip, 16));
         tv.setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2); lp.setMarginEnd(ui.dp(6)); lp.topMargin = ui.dp(4); lp.bottomMargin = ui.dp(4); tv.setLayoutParams(lp);
@@ -89,7 +89,7 @@ final class ConvertUi {
         addRow(body, ui.label(t("From (input system)", "من: نظام الإدخال"), 11, ui.sub, false));
         addRow(body, pickRowH(nameOf(fromKey), true, v -> pickSystem(true)));
         LinearLayout sw = ui.hbox(); sw.setGravity(android.view.Gravity.CENTER);
-        TextView s = ui.label("⇅", 22, ui.primary, true); s.setPadding(0, ui.dp(2), 0, ui.dp(2));
+        TextView s = ui.label("⇅", 22, ui.primaryInk, true); s.setPadding(0, ui.dp(2), 0, ui.dp(2));
         s.setOnClickListener(v -> { String k = fromKey; fromKey = toKey; toKey = k; hasRes = false; listRows.clear(); listTotal = listSkipped = 0; redraw(); });
         sw.addView(s); addRow(body, sw);
         addRow(body, ui.label(t("To (output system)", "إلى: نظام الإخراج"), 11, ui.sub, false));
@@ -271,7 +271,7 @@ final class ConvertUi {
         }
     }
 
-    private TextView lhead(String s, float w) { TextView tv = ui.label(s, 12, ui.primary, true); tv.setTextDirection(View.TEXT_DIRECTION_LTR); tv.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); tv.setLayoutParams(new LinearLayout.LayoutParams(0, -2, w)); return tv; }
+    private TextView lhead(String s, float w) { TextView tv = ui.label(s, 12, ui.primaryInk, true); tv.setTextDirection(View.TEXT_DIRECTION_LTR); tv.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); tv.setLayoutParams(new LinearLayout.LayoutParams(0, -2, w)); return tv; }
     private TextView lcell(String s, float w) { TextView tv = ui.label(s, 13, ui.text, false); tv.setTextDirection(View.TEXT_DIRECTION_LTR); tv.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); tv.setLayoutParams(new LinearLayout.LayoutParams(0, -2, w)); return tv; }
 
     private void paste() {

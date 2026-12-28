@@ -44,7 +44,7 @@ final class TraverseUi {
     private void redrawInputs() { if (current != null) { current.dismiss(); open(); } }
 
     private TextView chip(String label, boolean on, View.OnClickListener cb) {
-        TextView tv = ui.label(label, 13, on ? ui.onPrimary : ui.primary, false);
+        TextView tv = ui.label(label, 13, on ? ui.onPrimary : ui.primaryInk, false);
         tv.setBackground(on ? ui.round(ui.primary, 16) : ui.round(ui.chip, 16));
         tv.setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2); lp.setMarginEnd(ui.dp(6)); lp.topMargin = ui.dp(4); lp.bottomMargin = ui.dp(4); tv.setLayoutParams(lp);
@@ -52,7 +52,7 @@ final class TraverseUi {
         return tv;
     }
     private void addRow(LinearLayout body, View v) { LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.topMargin = ui.dp(6); body.addView(v, lp); }
-    private TextView head(String s, float w) { TextView tv = ui.label(s, 12, ui.primary, true); tv.setLayoutParams(new LinearLayout.LayoutParams(0, -2, w)); return tv; }
+    private TextView head(String s, float w) { TextView tv = ui.label(s, 12, ui.primaryInk, true); tv.setLayoutParams(new LinearLayout.LayoutParams(0, -2, w)); return tv; }
     private TextView cell(String s, float w) { TextView tv = ui.fitLine(s, 13, ui.text); tv.setTextDirection(View.TEXT_DIRECTION_LTR); tv.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); tv.setLayoutParams(new LinearLayout.LayoutParams(0, -2, w)); return tv; }
     private LinearLayout pickRow(String value, View.OnClickListener cb) {
         LinearLayout r = ui.hbox(); r.setBackground(ui.round(ui.chip, 12)); r.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));

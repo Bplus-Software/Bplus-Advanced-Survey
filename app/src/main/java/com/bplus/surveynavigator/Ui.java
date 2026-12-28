@@ -15,7 +15,7 @@ import java.util.Locale;
 public final class Ui {
     public final Context ctx;
     public final boolean ar, dark;
-    public final int bg, card, text, sub, primary, line, onPrimary, chip;
+    public final int bg, card, text, sub, primary, primaryInk, line, onPrimary, chip;
     private final float d;
 
     public Ui(Context c, Store s) {
@@ -31,8 +31,10 @@ public final class Ui {
         card = (bc & 0xFFFFFF) | (Math.round(pa * 255 / 100f) << 24);
         text = dark ? 0xFFE8EEF3 : 0xFF1B2733;
         sub = dark ? 0xFF93A1AD : 0xFF778899;
-        primary = 0xFF4C88C8;
-        onPrimary = Color.WHITE; chip = dark ? 0xFF26313B : 0xFFE8EDF3;
+        primary = 0xFFF1C11C;                      // the approved icon's tile yellow (Basem Dec 28)
+        onPrimary = 0xFF2B2400;                    // ink on the yellow
+        primaryInk = dark ? 0xFFF1C11C : 0xFF8A6A00;  // yellow as text/outline on a card stays readable
+        chip = dark ? 0xFF26313B : 0xFFE8EDF3;
         line = dark ? 0xFF2A343D : 0xFFE3E8EE;
     }
 

@@ -233,7 +233,7 @@ final class KmzPreviewMap extends FollowMapView {
             RectF box=new RectF(x-halfW,y-halfH,x+halfW,y+halfH);
             measureFill.setColor(ui.dark?0xF21B2733:0xFFE9F2FC);
             canvas.drawRoundRect(box,ui.dp(8),ui.dp(8),measureFill);
-            measureBorder.setStyle(Paint.Style.STROKE);measureBorder.setStrokeWidth(ui.dp(1.4f));measureBorder.setColor(ui.primary);
+            measureBorder.setStyle(Paint.Style.STROKE);measureBorder.setStrokeWidth(ui.dp(1.4f));measureBorder.setColor(ui.primaryInk);
             canvas.drawRoundRect(box,ui.dp(8),ui.dp(8),measureBorder);
             measureInk.setColor(ui.dark?0xFFACD6F5:0xFF2F6FA8);
             Paint.FontMetrics fm=measureInk.getFontMetrics();

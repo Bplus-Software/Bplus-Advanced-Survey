@@ -37,7 +37,7 @@ final class ElementLabelMenu {
         button.setContentDescription(ui.t("Element labels","تسميات العناصر"));
         if(android.os.Build.VERSION.SDK_INT>=30)button.setStateDescription(mode);
         View icon=((FrameLayout)button).getChildAt(0);
-        if(icon instanceof Icon)((Icon)icon).setColor(allHidden?ui.sub:ui.primary);
+        if(icon instanceof Icon)((Icon)icon).setColor(allHidden?ui.sub:ui.primaryInk);
     }
     private String groupTitle(ElementLabelChoices.Group group){
         switch(group){case POINTS:return ui.t("Points","النقاط");case LINES:return ui.t("Lines","الخطوط");default:return ui.t("Polygons","المضلعات");}
@@ -62,7 +62,7 @@ final class ElementLabelMenu {
         Selector(ElementLabelChoices.Group g,View surface,View anchor,int topInset,int bottomInset){
             group=g;target=ui.vbox();LinearLayout heading=ui.hbox();
             String iconKey=g==ElementLabelChoices.Group.POINTS?"vert":g==ElementLabelChoices.Group.LINES?"line":"poly";
-            heading.addView(new Icon(ui.ctx,iconKey,ui.primary),new LinearLayout.LayoutParams(ui.dp(18),ui.dp(18)));
+            heading.addView(new Icon(ui.ctx,iconKey,ui.primaryInk),new LinearLayout.LayoutParams(ui.dp(18),ui.dp(18)));
             LinearLayout.LayoutParams hp=ui.lp(-1,-2,0,3,0,3);hp.setMarginStart(ui.dp(6));
             heading.addView(ui.label(groupTitle(g),14,ui.text,true),hp);
             target.addView(heading,new LinearLayout.LayoutParams(-1,-2));
@@ -77,8 +77,8 @@ final class ElementLabelMenu {
         void update(boolean open){
             String name=ElementLabelChoices.read(prefs,key).title(ui,group);
             value.setText(name);
-            GradientDrawable outline=ui.round(ui.chip,7);outline.setStroke(ui.dp(1),open?ui.primary:ui.line);field.setBackground(outline);
-            chevron.setColor(open?ui.primary:ui.sub);chevron.setRotation(open?90:-90);
+            GradientDrawable outline=ui.round(ui.chip,7);outline.setStroke(ui.dp(1),open?ui.primaryInk:ui.line);field.setBackground(outline);
+            chevron.setColor(open?ui.primaryInk:ui.sub);chevron.setRotation(open?90:-90);
             target.setContentDescription(groupTitle(group)+": "+name);
             if(android.os.Build.VERSION.SDK_INT>=30)target.setStateDescription(open?ui.t("Expanded","موسعة"):ui.t("Collapsed","مطوية"));
         }
@@ -211,7 +211,7 @@ final class ElementLabelMenu {
             Rank num=new Rank(rank,numberColor,badge);num.setTag("element-rank-"+selector.group.name()+"-"+index);
             LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(-2,-2);np.setMarginEnd(ui.dp(7));item.addView(num,np);
             String title=optionTitle(selector.group,option);item.addView(ui.label(title,13,ui.text,picked),new LinearLayout.LayoutParams(0,-2,1));
-            if(picked)item.addView(new Icon(ui.ctx,"check",ui.primary),new LinearLayout.LayoutParams(ui.dp(18),ui.dp(18)));
+            if(picked)item.addView(new Icon(ui.ctx,"check",ui.primaryInk),new LinearLayout.LayoutParams(ui.dp(18),ui.dp(18)));
             item.setContentDescription(rank+". "+title);item.setTag("element-option-"+selector.group.name()+"-"+option.name());item.setSelected(picked);
             item.setOnClickListener(v->{ElementLabelChoices.save(prefs,key,selector.group,option);describe(anchor);if(submenu!=null)submenu.dismiss();});
             list.addView(item,new LinearLayout.LayoutParams(-1,-2));

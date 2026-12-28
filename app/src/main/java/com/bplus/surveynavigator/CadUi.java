@@ -514,8 +514,8 @@ final class CadUi {
             int upto = adv[0] ? keys.length : 4;
             for (int i = 0; i < upto; i++) {
                 if (i == 4) { b.addView(ui.divider()); LinearLayout ah = ui.hbox(); ah.setGravity(Gravity.CENTER_VERTICAL);
-                    ah.addView(ui.label(ui.t("Advanced", "متقدم"), 14, ui.primary, true), new LinearLayout.LayoutParams(0, -2, 1f));
-                    ah.addView(a.icon("chev", 18, ui.primary)); ah.setOnClickListener(v -> { adv[0] = false; draw[0].run(); }); b.addView(ah, ui.lp(-1, -2, 0, 6, 0, 2)); }
+                    ah.addView(ui.label(ui.t("Advanced", "متقدم"), 14, ui.primaryInk, true), new LinearLayout.LayoutParams(0, -2, 1f));
+                    ah.addView(a.icon("chev", 18, ui.primaryInk)); ah.setOnClickListener(v -> { adv[0] = false; draw[0].run(); }); b.addView(ah, ui.lp(-1, -2, 0, 6, 0, 2)); }
                 final int k = i; final boolean[] st = {sn(keys[k], dfl[k])};
                 LinearLayout r = ui.hbox(); r.setGravity(Gravity.CENTER_VERTICAL); r.setPadding(0, ui.dp(9), 0, ui.dp(9));
                 View cb = checkBox(st);
@@ -529,8 +529,8 @@ final class CadUi {
                 b.addView(r);
             }
             if (!adv[0]) { LinearLayout ah = ui.hbox(); ah.setGravity(Gravity.CENTER_VERTICAL);
-                ah.addView(ui.label(ui.t("Advanced", "متقدم"), 14, ui.primary, true), new LinearLayout.LayoutParams(0, -2, 1f));
-                ah.addView(a.icon("chev", 18, ui.primary)); ah.setOnClickListener(v -> { adv[0] = true; draw[0].run(); }); b.addView(ah, ui.lp(-1, -2, 0, 10, 0, 2)); }
+                ah.addView(ui.label(ui.t("Advanced", "متقدم"), 14, ui.primaryInk, true), new LinearLayout.LayoutParams(0, -2, 1f));
+                ah.addView(a.icon("chev", 18, ui.primaryInk)); ah.setOnClickListener(v -> { adv[0] = true; draw[0].run(); }); b.addView(ah, ui.lp(-1, -2, 0, 10, 0, 2)); }
             b.addView(ui.label(ui.t("Each type has its own marker on the map. Basic types are on by default.", "لكل نوع علامة مختلفة على الخريطة؛ الأنواع الأساسية مفعّلة افتراضيًا."), 11, ui.sub, false), ui.lp(-2, -2, 0, 10, 0, 0));
         };
         draw[0].run();
@@ -629,7 +629,7 @@ final class CadUi {
         parent.addView(row, ui.lp(-1, -2, 0, topMargin, 0, 0));
     }
     private FrameLayout sq(String ic, boolean on, View.OnClickListener l) {
-        FrameLayout f = new FrameLayout(a); android.graphics.drawable.GradientDrawable g = ui.round(on ? ui.primary : ui.card, 12); g.setStroke(ui.dp(2), ui.primary); f.setBackground(g);
+        FrameLayout f = new FrameLayout(a); android.graphics.drawable.GradientDrawable g = ui.round(on ? ui.primary : ui.card, 12); g.setStroke(ui.dp(2), ui.primaryInk); f.setBackground(g);
         f.addView(a.icon(ic, 22, on ? Color.WHITE : ui.primary), new FrameLayout.LayoutParams(ui.dp(22), ui.dp(22), Gravity.CENTER)); f.setOnClickListener(l); return f;
     }
 
@@ -791,7 +791,7 @@ final class CadUi {
             if (mode == CIRCLE && !draft.isEmpty()) {
                 double[] tg2 = target(); Crs cc = Crs.fromKey(store.crsKey());
                 double[] e0 = cc.fromLatLon(draft.get(0)[0], draft.get(0)[1]), e1 = cc.fromLatLon(tg2[0], tg2[1]);
-                TextView rv = t(ui.t("Radius ", "نصف القطر ") + ui.iso(a.fmtDist(Math.hypot(e1[0] - e0[0], e1[1] - e0[1])).replace(' ', '\u00A0')), 19, ui.primary, true);
+                TextView rv = t(ui.t("Radius ", "نصف القطر ") + ui.iso(a.fmtDist(Math.hypot(e1[0] - e0[0], e1[1] - e0[1])).replace(' ', '\u00A0')), 19, ui.primaryInk, true);
                 card.addView(rv, ui.lp(-2, -2, 0, 4, 0, 8));
             }
             if (mode == CIRCLE && !draft.isEmpty() && !Crs.fromKey(store.crsKey()).geographic && circleTyped) {
@@ -839,7 +839,7 @@ final class CadUi {
             }
             card.addView(h, ui.lp(-1, -2, 0, cloudDraw ? 22 : 0, 0, 4));
             card.addView(un, ui.lp(-1, -2, 0, 0, 0, 4));
-            TextView big = t(Geo.fmt(Geo.toUnit(ar, areaUnit)) + " " + us[areaUnit], 28, ui.primary, true); big.setTextDirection(View.TEXT_DIRECTION_LTR); card.addView(big);
+            TextView big = t(Geo.fmt(Geo.toUnit(ar, areaUnit)) + " " + us[areaUnit], 28, ui.primaryInk, true); big.setTextDirection(View.TEXT_DIRECTION_LTR); card.addView(big);
             LinearLayout r = ui.hbox(); r.addView(t(ui.t("Perimeter ", "المحيط ") + a.fmtDist(per) + "   ·   " + pts.size() + "\u00a0" + (pts.size() == 1 ? ui.t("vertex", "رأس") : ui.t("vertices", "رؤوس")), 13, ui.text, false)); card.addView(r, ui.lp(-1, -2, 0, 2, 0, 8));
         } else {
             double tot = pts.size() >= 2 ? Geo.length(pts, false) : 0, last = pts.size() >= 2 ? Geo.segment(pts, pts.size() - 2) : 0;
@@ -1230,7 +1230,7 @@ final class CadUi {
     }
     private LinearLayout rowChip(String icon, String label, View.OnClickListener cb) {
         LinearLayout c = ui.vbox(); c.setGravity(Gravity.CENTER); c.setPadding(ui.dp(2), ui.dp(6), ui.dp(2), ui.dp(6)); c.setContentDescription(label);
-        c.addView(a.icon(icon, 26, ui.primary), new LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)));
+        c.addView(a.icon(icon, 26, ui.primaryInk), new LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)));
         TextView tv = capLabel(label, ui.text); c.addView(tv, new LinearLayout.LayoutParams(-1, -2));   // row-wide size, wraps instead of clipping (راجع Dec 9)
         c.setOnClickListener(cb); return c;
     }
@@ -1425,8 +1425,8 @@ final class CadUi {
                 }
                 c.drawLine(left, top, left, base, ax);
                 c.drawLine(left, base, right, base, ax);
-                Paint pl = new Paint(Paint.ANTI_ALIAS_FLAG); pl.setStyle(Paint.Style.STROKE); pl.setStrokeWidth(4); pl.setColor(ui.primary);
-                Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG); dot.setStyle(Paint.Style.FILL); dot.setColor(ui.primary);
+                Paint pl = new Paint(Paint.ANTI_ALIAS_FLAG); pl.setStyle(Paint.Style.STROKE); pl.setStrokeWidth(4); pl.setColor(ui.primaryInk);
+                Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG); dot.setStyle(Paint.Style.FILL); dot.setColor(ui.primaryInk);
                 float lx = 0, ly = 0; boolean first = true;
                 for (double[] d : pr) {
                     float x = left + (float) (d[0] / Math.max(0.01, fend)) * (right - left);
@@ -1533,7 +1533,7 @@ final class CadUi {
                 }
                 c.drawLine(left, top, left, base, ax);
                 c.drawLine(left, base, right, base, ax);
-                Paint pl = new Paint(Paint.ANTI_ALIAS_FLAG); pl.setStyle(Paint.Style.STROKE); pl.setStrokeWidth(4); pl.setColor(ui.primary);
+                Paint pl = new Paint(Paint.ANTI_ALIAS_FLAG); pl.setStyle(Paint.Style.STROKE); pl.setStrokeWidth(4); pl.setColor(ui.primaryInk);
                 pl.setPathEffect(new DashPathEffect(new float[]{ui.dp(8), ui.dp(5)}, 0));   /* dashed = estimate, never confused with surveyed */
                 float lx = 0, ly = 0; boolean first = true;
                 for (double[] d : pr) {
@@ -2131,7 +2131,7 @@ final class CadUi {
             r2.addView(a.chipView(ui.t("Inward", "للداخل"), !out[0], v -> { out[0] = false; draw[0].run(); }));
             b.addView(r2);
             b.addView(ui.divider());
-            TextView at = ui.label((adv[0] ? "\u25B4 " : "\u25BE ") + ui.t("Advanced", "متقدم"), 14, ui.primary, true); at.setPadding(0, ui.dp(8), 0, ui.dp(2));
+            TextView at = ui.label((adv[0] ? "\u25B4 " : "\u25BE ") + ui.t("Advanced", "متقدم"), 14, ui.primaryInk, true); at.setPadding(0, ui.dp(8), 0, ui.dp(2));
             at.setOnClickListener(v -> { adv[0] = !adv[0]; draw[0].run(); }); b.addView(at);
             if (!adv[0]) b.addView(ui.label(temp ? ui.t("Color, layer", "اللون، الطبقة") : ui.t("Color, layer, keep the original", "اللون، الطبقة، الاحتفاظ بالشكل الأصلي"), 12, ui.sub, false));
             else {
@@ -2378,7 +2378,7 @@ final class CadUi {
         GradientDrawable half = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFFE03131, 0xFF2F9E44}); half.setShape(GradientDrawable.OVAL);
         LinearLayout auto = ui.vbox(); auto.setGravity(Gravity.CENTER); auto.setPadding(ui.dp(4), 0, ui.dp(4), 0); auto.setContentDescription(ui.t("Auto", "تلقائي"));
         View ad = new View(a); ad.setBackground(half); auto.addView(ad, new LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)));
-        TextView at = t(ui.t("Auto", "تلقائي"), 11, cur == 0 ? ui.primary : ui.sub, cur == 0); auto.addView(at);
+        TextView at = t(ui.t("Auto", "تلقائي"), 11, cur == 0 ? ui.primaryInk : ui.sub, cur == 0); auto.addView(at);
         auto.setMinimumHeight(ui.dp(42)); auto.setOnClickListener(v -> cb.pick(0)); addOption(row, 0, 5, auto);
         int index = 1;
         int[] sw = SWATCH;
@@ -2612,8 +2612,8 @@ final class CadUi {
             b.addView(ui.label(row, 14, ui.text, false), ui.lp(-1, -2, 0, 3, 0, 3));
         }
         b.addView(ui.divider());
-        b.addView(ui.label(ui.t("Total lengths ", "إجمالي الأطوال ") + a.fmtDist(totLen), 15, ui.primary, true), ui.lp(-1, -2, 0, 6, 0, 2));
-        if (totArea > 0) b.addView(ui.label(ui.t("Total areas ", "إجمالي المساحات ") + Geo.fmt(totArea) + ui.t(" m²", " م²"), 15, ui.primary, true), ui.lp(-1, -2, 0, 2, 0, 6));
+        b.addView(ui.label(ui.t("Total lengths ", "إجمالي الأطوال ") + a.fmtDist(totLen), 15, ui.primaryInk, true), ui.lp(-1, -2, 0, 6, 0, 2));
+        if (totArea > 0) b.addView(ui.label(ui.t("Total areas ", "إجمالي المساحات ") + Geo.fmt(totArea) + ui.t(" m²", " م²"), 15, ui.primaryInk, true), ui.lp(-1, -2, 0, 2, 0, 6));
         a.sheet(ui.t("Measure selection", "قياس التحديد"), null, b, null, null);
     }
 
@@ -3009,7 +3009,7 @@ final class CadUi {
         card.addView(un, ui.lp(-1, -2, 0, 0, 0, 10));
 
         if (mKind == 3 && curveInfo != null) {   // a tapped shape or a finished 3-point arc
-            TextView big = t(curveInfo, 30, ui.primary, true); big.setTextDirection(View.TEXT_DIRECTION_LTR); card.addView(big);
+            TextView big = t(curveInfo, 30, ui.primaryInk, true); big.setTextDirection(View.TEXT_DIRECTION_LTR); card.addView(big);
             card.addView(t(ui.t("Curve length", "طول المنحنى"), 12, ui.sub, false), ui.lp(-2, -2, 0, 0, 0, 6));
             card.addView(btn(ui.t("New measurement", "قياس جديد"), false, v -> { curveInfo = null; measured = false; draft.clear(); refreshCard(); map.invalidate(); }), ui.lp(-1, -2, 0, 8, 0, 0));
             return;
@@ -3017,7 +3017,7 @@ final class CadUi {
         if (mKind == 2) {   // angle: 3 points, the vertex is the 2nd
             if (measured && pts.size() >= 3) {
                 double[] A = toCrsM(pts.get(0)), V = toCrsM(pts.get(1)), B = toCrsM(pts.get(2));
-                TextView big = t(String.format(Locale.US, "%.2f\u00B0", EditGeo.angleDeg(A, V, B)), 30, ui.primary, true); big.setTextDirection(View.TEXT_DIRECTION_LTR); card.addView(big);
+                TextView big = t(String.format(Locale.US, "%.2f\u00B0", EditGeo.angleDeg(A, V, B)), 30, ui.primaryInk, true); big.setTextDirection(View.TEXT_DIRECTION_LTR); card.addView(big);
                 card.addView(t(ui.t("Angle at point 2", "الزاوية عند النقطة ٢"), 12, ui.sub, false), ui.lp(-2, -2, 0, 0, 0, 6));
                 card.addView(btn(ui.t("New measurement", "قياس جديد"), false, v -> { measured = false; draft.clear(); refreshCard(); map.invalidate(); }), ui.lp(-1, -2, 0, 8, 0, 0));
                 return;
@@ -3025,7 +3025,7 @@ final class CadUi {
             card.addView(t(ui.t("Three points: the vertex is point 2", "ثلاث نقاط: الرأس هو النقطة ٢"), 12, ui.sub, false), ui.lp(-2, -2, 0, 2, 0, 6));
             if (pts.size() >= 2) {
                 double[] A = toCrsM(pts.get(0)), V = toCrsM(pts.get(1)), B = toCrsM(target());
-                TextView live = t(String.format(Locale.US, "%.2f\u00B0", EditGeo.angleDeg(A, V, B)), 24, ui.primary, true); live.setTextDirection(View.TEXT_DIRECTION_LTR); card.addView(live, ui.lp(-2, -2, 0, 0, 0, 6));
+                TextView live = t(String.format(Locale.US, "%.2f\u00B0", EditGeo.angleDeg(A, V, B)), 24, ui.primaryInk, true); live.setTextDirection(View.TEXT_DIRECTION_LTR); card.addView(live, ui.lp(-2, -2, 0, 0, 0, 6));
             }
             if (snapTo != null) card.addView(t(ui.t("Snap: ", "التقاط: ") + snapLabel, 12, 0xFF2F9E44, true), ui.lp(-2, -2, 0, 0, 0, 6));
             measureButtons(); return;
@@ -3034,14 +3034,14 @@ final class CadUi {
             card.addView(t(ui.t("Tap an arc, cloud or circle on the map, or add 3 points for a new arc", "المس قوسًا أو سحابة أو دائرة على الخريطة، أو أضف ٣ نقاط لقوس جديد"), 12, ui.sub, false), ui.lp(-2, -2, 0, 2, 0, 6));
             if (pts.size() >= 3) {
                 double[] A = toCrsM(pts.get(0)), M = toCrsM(pts.get(1)), B = toCrsM(pts.get(2));
-                TextView live = t(ui.t("Arc length ", "طول القوس ") + a.fmtDist(DrawGeo.arcLength(A[0], A[1], M[0], M[1], B[0], B[1])), 20, ui.primary, true); live.setTextDirection(View.TEXT_DIRECTION_LTR); card.addView(live, ui.lp(-2, -2, 0, 0, 0, 6));
+                TextView live = t(ui.t("Arc length ", "طول القوس ") + a.fmtDist(DrawGeo.arcLength(A[0], A[1], M[0], M[1], B[0], B[1])), 20, ui.primaryInk, true); live.setTextDirection(View.TEXT_DIRECTION_LTR); card.addView(live, ui.lp(-2, -2, 0, 0, 0, 6));
             }
             if (snapTo != null) card.addView(t(ui.t("Snap: ", "التقاط: ") + snapLabel, 12, 0xFF2F9E44, true), ui.lp(-2, -2, 0, 0, 0, 6));
             measureButtons(); return;
         }
         if (mKind == 1) {   // area
             double ar = pts.size() >= 3 ? Geo.area(pts) : 0, per = pts.size() >= 2 ? Geo.length(pts, true) : 0;
-            TextView big = t(Geo.fmt(ar) + ui.t(" m\u00B2", " م\u00B2"), 28, ui.primary, true); big.setTextDirection(View.TEXT_DIRECTION_LTR); card.addView(big);
+            TextView big = t(Geo.fmt(ar) + ui.t(" m\u00B2", " م\u00B2"), 28, ui.primaryInk, true); big.setTextDirection(View.TEXT_DIRECTION_LTR); card.addView(big);
             card.addView(t(ui.t("Perimeter ", "المحيط ") + a.fmtDist(per), 13, ui.text, false), ui.lp(-1, -2, 0, 2, 0, 8));
             if (measured) {
                 actionRow(card, 48, 0, btn(ui.t("Save as area", "حفظ كمساحة"), true, v -> finishDraft(true)),
@@ -3150,7 +3150,7 @@ final class CadUi {
         if (cornerStage == 0) msg = cornerOp == 2 ? ui.t("Fillet: tap the side to keep on the first line", "تقويس: المس الجزء المراد إبقاؤه من الخط الأول") : cornerOp == 1 ? ui.t("Chamfer: tap the side to keep on the first line", "شطبة: المس الجزء المراد إبقاؤه من الخط الأول") : cornerOp == 3 ? ui.t("Trim: tap the part to remove", "قص: المس الجزء المراد إزالته") : ui.t("Extend: tap near the end to extend", "تمديد: المس بالقرب من الطرف المراد تمديده");
         else if (cornerStage == 1) msg = cornerOp <= 2 ? ui.t("Tap the side to keep on the second line", "المس الجزء المراد إبقاؤه من الخط الثاني") : cornerOp == 3 ? ui.t("Tap the cutting edge", "المس حد القص") : ui.t("Tap the boundary to extend to", "المس حد التمديد");
         else msg = ui.t("Review the preview, then confirm", "راجع المعاينة ثم أكد");
-        TextView prompt = t(msg, 13, ui.primary, true);
+        TextView prompt = t(msg, 13, ui.primaryInk, true);
         prompt.setPaddingRelative(0, 0, ui.dp(30), 0);
         prompt.setMinHeight(ui.dp(26));
         card.addView(prompt, ui.lp(-1, -2, 0, 0, 0, cornerStage == 2 ? 8 : 0));
