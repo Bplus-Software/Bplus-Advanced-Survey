@@ -3419,13 +3419,86 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             go.setOnClickListener(v -> {
                 dlg[0].dismiss();
                 Importer.Result r = new Importer.Result(); r.points.addAll(res.points); r.skipped = res.skipped;
-                finishImportChecked(r, name, null, Crs.fromKey(crsKey[0]));
+                pointsDestinationSheet(r, name, Crs.fromKey(crsKey[0]));   // the same three choices a drawing gets (Basem, Dec 28)
             });
             body.addView(go, ui.lp(-1, ui.dp(50), 0, 4, 0, 0));
             body.addView(textButton(ui.t("Cancel", "إلغاء"), v -> dlg[0].dismiss()), new LinearLayout.LayoutParams(-1, -2));
         };
         draw[0].run();
         dlg[0] = sheet(name, null, body, null, null);
+    }
+
+    /** A points file gets the same choices as a drawing: view only, the current project, or a new project that opens. */
+    private void pointsDestinationSheet(Importer.Result r, String file, Crs crs) {
+        LinearLayout body = ui.vbox(); Dialog[] d = new Dialog[1];
+        body.addView(ui.label(ui.t("Choose what to do with the points.", "اختر ما تريد فعله بالنقاط."), 13, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 8));
+        body.addView(optionRow("eye", ui.t("View only", "عرض فقط"),
+                ui.t("Show the points without adding them to any project.", "اعرض النقاط دون إضافتها إلى أي مشروع."), v -> {
+                    d[0].dismiss(); previewPoints(r, file, crs);
+                }));
+        body.addView(optionRow("layers", ui.t("Import to current project", "استيراد إلى المشروع الحالي"),
+                ui.t("Add the points to the open project.", "أضف النقاط إلى المشروع المفتوح."), v -> {
+                    d[0].dismiss(); finishImportChecked(r, file, null, crs);
+                }));
+        body.addView(optionRow("plus", ui.t("Save to a new project", "حفظ في مشروع جديد"),
+                ui.t("Create a separate project and open it.", "أنشئ مشروعًا مستقلًا وافتحه."), v -> {
+                    d[0].dismiss(); namePointsProject(r, file, crs);
+                }));
+        body.addView(textButton(ui.t("Cancel", "إلغاء"), v -> d[0].dismiss()));
+        d[0] = sheet(ui.t("Import points", "استيراد نقاط"), file, body, null, null);
+    }
+
+    /** The file's points in a detached drawing, so they can be shown without touching any project. */
+    private static void addPointsTo(Store drawing, Importer.Result r, Crs crs) {
+        for (Importer.Pt p : r.points) {
+            Store.SPoint s = new Store.SPoint();
+            s.name = p.name; s.e = p.e; s.n = p.n; s.z = p.z; s.hasZ = p.hz; s.crs = crs.key; s.zs = "file";
+            s.layer = p.layer == null ? "" : p.layer; s.code = p.code == null ? "" : p.code;
+            drawing.points.add(s);
+        }
+    }
+
+    private void previewPoints(Importer.Result r, String file, Crs crs) {
+        new Thread(() -> {
+            try {
+                Store drawing = store.detachedDrawing(file, crs);
+                addPointsTo(drawing, r, crs);
+                CadPreviewData preview = new CadPreviewData(drawing, file, "points-preview-map", false);
+                runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) kmzViewer.openDrawing(preview); });
+            } catch (RuntimeException ex) {
+                runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) toast(ui.t("Could not open these points for viewing", "تعذر فتح النقاط للعرض")); });
+            }
+        }, "points-view-prep").start();
+    }
+
+    private void namePointsProject(Importer.Result r, String file, Crs crs) {
+        LinearLayout body = ui.vbox(); final Dialog[] d = new Dialog[1];
+        body.addView(ui.label(ui.t("The current project stays open and unchanged.", "يبقى المشروع الحالي مفتوحًا دون تغيير."), 13, ui.sub, false));
+        EditText name = edit(ui.t("Project name", "اسم المشروع"), false);
+        name.setSingleLine(true); name.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+        name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(180)});
+        String proposed = KmzViewLibrary.label(file.replaceFirst("(?i)\\.(csv|txt|asc|pts|gsi|sdr|dat)$", ""));
+        name.setText(proposed.isEmpty() ? ui.t("New project", "مشروع جديد") : proposed);
+        body.addView(name, ui.lp(-1, -2, 0, 10, 0, 8));
+        Button save = ui.button(ui.t("Save project", "حفظ المشروع"), true); body.addView(save, ui.lp(-1, -2, 0, 6, 0, 0));
+        TextView cancel = textButton(ui.t("Cancel", "إلغاء"), v -> d[0].dismiss()); body.addView(cancel);
+        save.setOnClickListener(v -> {
+            String entered = KmzViewLibrary.label(name.getText().toString());
+            if (entered.isEmpty()) { name.setError(ui.t("Enter a project name", "أدخل اسم المشروع")); return; }
+            save.setEnabled(false); cancel.setEnabled(false); d[0].setCancelable(false);
+            new Thread(() -> {
+                String made = null;
+                try { Store drawing = store.detachedDrawing(entered, crs); addPointsTo(drawing, r, crs); made = drawing.saveDetachedDrawing(); }
+                catch (Exception e) { made = null; }
+                final String newId = made;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || !d[0].isShowing()) return;
+                    if (newId != null) { d[0].dismiss(); openImportedProject(newId, entered); }
+                    else { save.setEnabled(true); cancel.setEnabled(true); d[0].setCancelable(true); toast(ui.t("Could not save the points as a new project", "تعذر حفظ النقاط في مشروع جديد")); }
+                });
+            }, "points-new-project").start();
+        });
+        d[0] = sheet(ui.t("Save to a new project", "حفظ في مشروع جديد"), file, body, null, null);
     }
 
     private void chooseLayers(Importer.Result r, String name) {
