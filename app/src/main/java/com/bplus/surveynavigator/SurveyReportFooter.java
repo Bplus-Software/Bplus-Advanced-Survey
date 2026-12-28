@@ -1,4 +1,4 @@
-// Survey Navigator - GPLv3-or-later. See LICENSE.
+// B+ GeoCAD Studio - GPLv3-or-later. See LICENSE.
 package com.bplus.surveynavigator;
 
 import android.graphics.Canvas;
@@ -7,8 +7,8 @@ import android.graphics.Typeface;
 
 /** Final-page signature. Product name and URL are LTR and retain their physical edges in RTL. */
 final class SurveyReportFooter {
-    private static final String APP = "B+ Advanced Survey";
-    static final String SITE = "github.com/Bplus-Software/Bplus-Advanced-Survey";
+    private static final String APP = "B+ GeoCAD Studio";
+    static final String SITE = "github.com/Bplus-Software/Bplus-GeoCAD-Studio";
     private static final int BASELINE = 826;
     private static final float LINK_SIZE = 9.5f;
     private SurveyReportFooter() { }

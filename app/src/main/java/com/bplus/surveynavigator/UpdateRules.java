@@ -1,4 +1,4 @@
-// Survey Navigator - GPLv3-or-later. See LICENSE.
+// B+ GeoCAD Studio - GPLv3-or-later. See LICENSE.
 package com.bplus.surveynavigator;
 
 import org.json.JSONArray;
@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 /** Decides which GitHub release the app may offer. Only plain version tags with the exact APK name are eligible. */
 public final class UpdateRules {
     public static final String TAG_PREFIX = "advanced-v";
-    private static final String RELEASE_BASE = "https://github.com/Bplus-Software/Bplus-Advanced-Survey/releases/download/";
+    private static final String RELEASE_BASE = "https://github.com/Bplus-Software/Bplus-GeoCAD-Studio/releases/download/";
     public static final String APK_PREFIX = "bplus-advanced-survey-";
     private static final Pattern TAG = Pattern.compile("^advanced-v\\d+(\\.\\d+){1,3}$");
 

@@ -1,4 +1,4 @@
-# B+ Advanced Survey
+# B+ GeoCAD Studio
 
 Copyright (C) 2026 Bplus Software (Basem Helmy)
 

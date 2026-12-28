@@ -1,4 +1,4 @@
-// Survey Navigator - GPLv3-or-later. See LICENSE.
+// B+ GeoCAD Studio - GPLv3-or-later. See LICENSE.
 package com.bplus.surveynavigator;
 
 import org.json.JSONArray;
@@ -35,7 +35,7 @@ public final class Places {
                     if(cancelled)return null;
                     c=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();
                     c.setInstanceFollowRedirects(false);
-                    c.setRequestProperty("User-Agent", "BplusAdvancedSurvey/1.0 (Android)");
+                    c.setRequestProperty("User-Agent", "BplusGeoCADStudio/1.0 (Android)");
                     c.setConnectTimeout(12000); c.setReadTimeout(15000); connection=c;
                 }
                 if(cancelled)return null;

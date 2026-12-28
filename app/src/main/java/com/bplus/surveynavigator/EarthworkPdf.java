@@ -1,4 +1,4 @@
-// Survey Navigator - GPLv3-or-later. See LICENSE.
+// B+ GeoCAD Studio - GPLv3-or-later. See LICENSE.
 package com.bplus.surveynavigator;
 
 import android.graphics.*;
@@ -51,7 +51,7 @@ final class EarthworkPdf {
     }
     private static void draw(Canvas c,Report r,Bitmap mesh){
         c.drawColor(Color.WHITE);Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-        text(c,r,"B+ Advanced Survey",M,35,CW,11,BLUE,true,1);
+        text(c,r,"B+ GeoCAD Studio",M,35,CW,11,BLUE,true,1);
         rect(c,p,BLUE,M,51,CW,2);
         text(c,r,r.t("Cut and fill report","تقرير كميات الحفر والردم"),M,66,CW,26,INK,true,1);
         facts(c,p,r,110,r.t("Project","المشروع"),r.project.isEmpty()?r.t("Unnamed project","مشروع بلا اسم"):r.project);

@@ -1,4 +1,4 @@
-// Survey Navigator - GPLv3-or-later. See LICENSE.
+// B+ GeoCAD Studio - GPLv3-or-later. See LICENSE.
 package com.bplus.surveynavigator;
 
 import java.util.ArrayList;
@@ -97,7 +97,7 @@ public final class Exporter {
     // ------------------------------------------------------------ SDR33
     /** SDR33 point records (08NM): point id, northing, easting, elevation, code; 16-character fields. */
     public static String sdr(List<Store.SPoint> pts, Crs target) {
-        StringBuilder sb = new StringBuilder("00NMSDR33 V04-04.27     B+ Advanced Survey\r\n");
+        StringBuilder sb = new StringBuilder("00NMSDR33 V04-04.27     B+ GeoCAD Studio\r\n");
         for (Store.SPoint p : pts) {
             double[] ll = p.latLon(); double[] en = target.fromLatLon(ll[0], ll[1]);
             sb.append("08NM").append(String.format(Locale.US, "%-16.16s", p.name.isEmpty() ? "P" : p.name));

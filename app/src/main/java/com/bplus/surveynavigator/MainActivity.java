@@ -1,4 +1,4 @@
-// Survey Navigator - GPLv3-or-later. See LICENSE.
+// B+ GeoCAD Studio - GPLv3-or-later. See LICENSE.
 package com.bplus.surveynavigator;
 
 import android.Manifest;
@@ -106,7 +106,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        setTaskDescription(new android.app.ActivityManager.TaskDescription("B+ Advanced Survey"));
+        setTaskDescription(new android.app.ActivityManager.TaskDescription("B+ GeoCAD Studio"));
         store = new Store(this); ui = new Ui(this, store); kmzViewer = new KmzViewerUi(this);
         store.onProblem = k -> runOnUiThread(() -> problemNotice(k));
         if (store.dirty && store.projects().isEmpty()) new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> problemNotice("save"), 900);
@@ -4213,7 +4213,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private void aboutDialog() {
         LinearLayout c = ui.vbox(); c.setPadding(ui.dp(20), ui.dp(12), ui.dp(20), 0);
         c.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
-        c.addView(ui.label("B+ Advanced Survey  " + BuildConfig.VERSION_NAME, 16, ui.text, true));
+        c.addView(ui.label("B+ GeoCAD Studio  " + BuildConfig.VERSION_NAME, 16, ui.text, true));
         c.addView(ui.label(ui.t("Bplus Software · Basem Helmy", "Bplus Software · باسم حلمي"), 13, ui.sub, false));
         String[][] links = {{ui.t("Email", "البريد"), "mailto:basem.sadoun@gmail.com"}, {"Facebook", "https://www.facebook.com/share/1Dc1WUNHUF/"}, {"YouTube", "https://youtube.com/@basem.sadoun"}, {"GitHub", "https://github.com/Bplus-Software"}};
         LinearLayout row = null;
@@ -4228,7 +4228,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         LinearLayout duaCard = ui.vbox(); duaCard.setBackground(ui.round(ui.chip, 14)); duaCard.setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(14)); duaCard.addView(dua, new LinearLayout.LayoutParams(-1, -2));
         c.addView(duaCard, ui.lp(-1, -2, 0, 14, 0, 10));
         c.addView(ui.label(ui.t("Maps: © OpenStreetMap contributors; imagery © Esri, Maxar, Earthstar Geographics.", "الخرائط: © مساهمو OpenStreetMap؛ الصور © Esri, Maxar, Earthstar Geographics."), 11, ui.sub, false));
-        c.addView(ui.label(ui.t("Open source: GNU GPL v3 or later. Source: github.com/Bplus-Software/Bplus-Advanced-Survey", "برنامج مفتوح المصدر: رخصة GNU GPL الإصدار 3 أو أحدث. الشيفرة: github.com/Bplus-Software/Bplus-Advanced-Survey"), 11, ui.sub, false));
+        c.addView(ui.label(ui.t("Open source: GNU GPL v3 or later. Source: github.com/Bplus-Software/Bplus-GeoCAD-Studio", "برنامج مفتوح المصدر: رخصة GNU GPL الإصدار 3 أو أحدث. الشيفرة: github.com/Bplus-Software/Bplus-GeoCAD-Studio"), 11, ui.sub, false));
         c.addView(ui.label(ui.t("KSA-GRF17 (new Saudi national system) is treated as WGS84 UTM (the difference is below GPS accuracy). Old NGN / Ain el Abd 1970 uses a published datum shift with 10 to 20 m accuracy: reference only, not for staking. Other local datums are not supported.", "نظام KSA-GRF17 (الوطني السعودي الجديد) يُعامل كـ WGS84 UTM (الفرق أقل من دقة الـGPS). أما NGN القديم / عين العبد 1970 فيستخدم تحويلًا مرجعيًا منشورًا بدقة 10 إلى 20 م: للاطلاع فقط وليس للتوقيع. باقي الأنظمة المحلية غير مدعومة."), 11, ui.sub, false));
         ui.dlg(this).setView(c).setPositiveButton(ui.t("OK", "حسنًا"), null).show();
     }
@@ -4256,7 +4256,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             if (state[0].equals("available")) {
                 Button b = ui.button(ui.t("Download", "تنزيل"), true);
                 b.setOnClickListener(v -> {
-                    if (!Updater.canInstall(this)) { Toast.makeText(this, ui.t("Allow B+ Advanced Survey to install apps, then tap Check for updates again", "اسمح للتطبيق بتثبيت التطبيقات ثم اضغط التحقق من التحديثات مرة أخرى"), Toast.LENGTH_LONG).show(); return; }
+                    if (!Updater.canInstall(this)) { Toast.makeText(this, ui.t("Allow B+ GeoCAD Studio to install apps, then tap Check for updates again", "اسمح للتطبيق بتثبيت التطبيقات ثم اضغط التحقق من التحديثات مرة أخرى"), Toast.LENGTH_LONG).show(); return; }
                     if (Updater.busy()) return;
                     state[0] = "downloading"; pct[0] = 0; draw[0].run();
                     Updater.download(this, offer, (st, p) -> { state[0] = st; pct[0] = p; draw[0].run(); }, (ok2, m2, o2) -> {
@@ -4282,7 +4282,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             }
         };
         draw[0].run();
-        h[0] = sheet(ui.t("Update available", "تحديث متاح"), "B+ Advanced Survey " + offer.version, body, null, null);
+        h[0] = sheet(ui.t("Update available", "تحديث متاح"), "B+ GeoCAD Studio " + offer.version, body, null, null);
     }
 
     // ---------------------------------------------------------------- location + sensors

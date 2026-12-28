@@ -1,4 +1,4 @@
-// Survey Navigator - GPLv3-or-later. See LICENSE.
+// B+ GeoCAD Studio - GPLv3-or-later. See LICENSE.
 package com.bplus.surveynavigator;
 
 /** AutoCAD Color Index (ACI) to screen color. Table = canonical AutoCAD palette (as in GNU LibreDWG rgb_palette). */

@@ -1,4 +1,4 @@
-// Survey Navigator - GPLv3-or-later. See LICENSE.
+// B+ GeoCAD Studio - GPLv3-or-later. See LICENSE.
 package com.bplus.surveynavigator;
 
 /** Native DWG/DXF reader and writer (GNU LibreDWG, arm64 only). read() returns the entities as text, see DwgReader.

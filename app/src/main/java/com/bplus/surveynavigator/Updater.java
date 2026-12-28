@@ -1,4 +1,4 @@
-// Survey Navigator - GPLv3-or-later. See LICENSE.
+// B+ GeoCAD Studio - GPLv3-or-later. See LICENSE.
 package com.bplus.surveynavigator;
 
 import android.app.Activity;
@@ -14,7 +14,11 @@ import java.security.MessageDigest;
 
 /** In-app update from GitHub releases, filtered by UpdateRules. One download at a time. */
 public final class Updater {
-    public static final String REPO = "Bplus-Software/Bplus-Advanced-Survey";
+    public static final String REPO = "Bplus-Software/Bplus-GeoCAD-Studio";
+    /** The repo was renamed on Dec 29, 2026. Installs from before that still ask for the old name; GitHub redirects
+     *  a renamed repo, and this build tries both names, so neither the old installs nor a later rename get stranded. */
+    public static final String OLD_REPO = "Bplus-Software/Bplus-Advanced-Survey";
+    private static final String[] REPOS = {REPO, OLD_REPO};
     private static final java.util.concurrent.atomic.AtomicBoolean busy = new java.util.concurrent.atomic.AtomicBoolean();
     private static final long MAX_APK_BYTES = 128L * 1024 * 1024;
 
@@ -23,7 +27,7 @@ public final class Updater {
     private static byte[] get(String url, int max) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(15000); c.setReadTimeout(30000);
-        c.setRequestProperty("User-Agent", "BplusAdvancedSurvey/" + BuildConfig.VERSION_NAME);
+        c.setRequestProperty("User-Agent", "BplusGeoCADStudio/" + BuildConfig.VERSION_NAME);
         c.setRequestProperty("Accept", "application/vnd.github+json");
         c.setInstanceFollowRedirects(true);
         try {
@@ -40,11 +44,16 @@ public final class Updater {
     public static void check(Activity a, Callback cb) {
         new Thread(() -> {
             try {
-                String json;
-                try { json = new String(get("https://api.github.com/repos/" + REPO + "/releases?per_page=20", 4_000_000), "UTF-8"); }
-                catch (IOException apiErr) {   // API refused (403 rate limit on shared mobile IPs, 429): fall back to the public releases feed
-                    json = fromAtom(new String(get("https://github.com/" + REPO + "/releases.atom", 2_000_000), "UTF-8"));
+                String json = null; IOException lastErr = null;
+                for (String repo : REPOS) {
+                    try { json = new String(get("https://api.github.com/repos/" + repo + "/releases?per_page=20", 4_000_000), "UTF-8"); break; }
+                    catch (IOException apiErr) {   // API refused (403 rate limit on shared mobile IPs, 429): fall back to the public releases feed
+                        lastErr = apiErr;
+                        try { json = fromAtom(repo, new String(get("https://github.com/" + repo + "/releases.atom", 2_000_000), "UTF-8")); break; }
+                        catch (IOException feedErr) { lastErr = feedErr; }
+                    }
                 }
+                if (json == null) throw lastErr != null ? lastErr : new IOException("no releases");
                 UpdateRules.Offer o = UpdateRules.pick(json, BuildConfig.VERSION_NAME);
                 a.runOnUiThread(() -> cb.done(true, o == null ? "latest" : "available", o));
             } catch (Exception e) {
@@ -54,7 +63,7 @@ public final class Updater {
     }
 
     /** Builds the same JSON shape UpdateRules.pick reads from the public releases.atom feed (no API quota). */
-    static String fromAtom(String atom) throws IOException {
+    static String fromAtom(String repo, String atom) throws IOException {
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("/releases/tag/([^\"'<>\\s]+)").matcher(atom);
         java.util.LinkedHashSet<String> tags = new java.util.LinkedHashSet<>();
         while (m.find() && tags.size() < 20) tags.add(java.net.URLDecoder.decode(m.group(1), "UTF-8"));
@@ -62,7 +71,7 @@ public final class Updater {
             org.json.JSONArray arr = new org.json.JSONArray();
             for (String tag : tags) {
                 String ver = UpdateRules.strip(tag);
-                String base = "https://github.com/" + REPO + "/releases/download/" + tag + "/";
+                String base = "https://github.com/" + repo + "/releases/download/" + tag + "/";
                 org.json.JSONArray assets = new org.json.JSONArray()
                     .put(new org.json.JSONObject().put("name", UpdateRules.APK_PREFIX + ver + ".apk").put("browser_download_url", base + UpdateRules.APK_PREFIX + ver + ".apk"))
                     .put(new org.json.JSONObject().put("name", "SHA256SUMS-" + ver + ".txt").put("browser_download_url", base + "SHA256SUMS-" + ver + ".txt"));
@@ -107,7 +116,7 @@ public final class Updater {
                 File apk = new File(dir, part.getName().replace(".part", ".apk"));
                 c = (HttpURLConnection) new URL(o.apkUrl).openConnection();
                 c.setConnectTimeout(15000); c.setReadTimeout(60000);
-                c.setRequestProperty("User-Agent", "BplusAdvancedSurvey/" + BuildConfig.VERSION_NAME);
+                c.setRequestProperty("User-Agent", "BplusGeoCADStudio/" + BuildConfig.VERSION_NAME);
                 int code = c.getResponseCode();
                 if (code != 200) throw new IOException("HTTP " + code);
                 MessageDigest md = MessageDigest.getInstance("SHA-256");
