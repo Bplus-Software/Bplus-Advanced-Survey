@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#F1C11C</item>
+        <item name="android:colorPrimary">#F1C11C</item>
+        <item name="android:colorPrimaryDark">#12171C</item>
+        <item name="android:colorControlActivated">#F1C11C</item>
+        <item name="android:colorControlHighlight">#33F1C11C</item>
+        <item name="android:colorEdgeEffect">#F1C11C</item>
+        <item name="android:colorSecondary">#F1C11C</item>
+    </style>
+</resources>
