@@ -8,7 +8,10 @@ import java.util.regex.Pattern;
 /** Decides which GitHub release the app may offer. Only plain version tags with the exact APK name are eligible. */
 public final class UpdateRules {
     public static final String TAG_PREFIX = "advanced-v";
-    private static final String RELEASE_BASE = "https://github.com/Bplus-Software/Bplus-GeoCAD-Studio/releases/download/";
+    /** Release download roots this app accepts: the new repo name and the old one (the repo was renamed in 1.0.88). */
+    private static final String[] RELEASE_BASES = {
+            "https://github.com/Bplus-Software/Bplus-GeoCAD-Studio/releases/download/",
+            "https://github.com/Bplus-Software/Bplus-Advanced-Survey/releases/download/" };
     public static final String APK_PREFIX = "bplus-advanced-survey-";
     private static final Pattern TAG = Pattern.compile("^advanced-v\\d+(\\.\\d+){1,3}$");
 
@@ -54,8 +57,13 @@ public final class UpdateRules {
                     if (n.equals(want)) apk = a.optString("browser_download_url", null);
                     if (n.equals(wantSums)) sums = a.optString("browser_download_url", null);
                 }
-                String base = RELEASE_BASE + tag + "/";
-                if (!(base + want).equals(apk) || !(base + wantSums).equals(sums)) continue;
+                boolean okApk = false, okSums = false;
+                for (String root : RELEASE_BASES) {
+                    String base = root + tag + "/";
+                    if ((base + want).equals(apk)) okApk = true;
+                    if ((base + wantSums).equals(sums)) okSums = true;
+                }
+                if (!okApk || !okSums) continue;
                 if (compare(ver, current) <= 0) continue;
                 if (best == null || compare(ver, best.version) > 0) best = new Offer(ver, apk, sums, r.optString("body", ""));
             }
