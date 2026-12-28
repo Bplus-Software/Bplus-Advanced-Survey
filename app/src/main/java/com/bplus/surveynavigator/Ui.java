@@ -15,7 +15,7 @@ import java.util.Locale;
 public final class Ui {
     public final Context ctx;
     public final boolean ar, dark;
-    public final int bg, card, text, sub, primary, primaryInk, line, onPrimary, chip;
+    public final int bg, card, chrome, text, sub, primary, primaryInk, line, onPrimary, chip;
     private final float d;
 
     public Ui(Context c, Store s) {
@@ -28,7 +28,9 @@ public final class Ui {
         bg = dark ? 0xFF12171C : 0xFFF2F4F7;
         int pa = Math.max(40, Math.min(100, s.prefs.getInt("panelAlpha", 85)));   // panel transparency, % opaque: the map shows through cards and sheets (Basem Dec 10)
         int bc = dark ? 0xFF1B232B : 0xFFFFFFFF;
-        card = (bc & 0xFFFFFF) | (Math.round(pa * 255 / 100f) << 24);
+        chrome = (bc & 0xFFFFFF) | (Math.round(pa * 255 / 100f) << 24);   // app chrome (tab bar, floating buttons, system bars): always the theme's own panel, never the menu colour
+        int mc = menuBase(s.prefs.getString("menuColor", "auto"), dark);
+        card = (mc & 0xFFFFFF) | (Math.round(pa * 255 / 100f) << 24);     // menu colour he picks in Settings (Basem, Dec 28)
         text = dark ? 0xFFE8EEF3 : 0xFF1B2733;
         sub = dark ? 0xFF93A1AD : 0xFF778899;
         primary = 0xFFF1C11C;                      // the approved icon's tile yellow (Basem Dec 28)
@@ -36,6 +38,21 @@ public final class Ui {
         primaryInk = dark ? 0xFFF1C11C : 0xFF8A6A00;  // yellow as text/outline on a card stays readable
         chip = dark ? 0xFF26313B : 0xFFE8EDF3;
         line = dark ? 0xFF2A343D : 0xFFE3E8EE;
+    }
+
+    /** Menu colour choices (Basem, Dec 28): the panel colour every menu, card and sheet takes. */
+    public static final String[] MENU_KEYS = {"auto", "blue", "yellow", "green", "grey"};
+
+    /** Panel colour for a menu-colour key: a light tint on the light theme and a deep one on the dark theme, so card text keeps its contrast either way. */
+    public static int menuBase(String key, boolean dark) {
+        String k = key == null ? "auto" : key;
+        switch (k) {
+            case "blue":   return dark ? 0xFF17293B : 0xFFDCE9F8;
+            case "yellow": return dark ? 0xFF342B0B : 0xFFFFF2C4;
+            case "green":  return dark ? 0xFF16271C : 0xFFE2F0E5;
+            case "grey":   return dark ? 0xFF262E36 : 0xFFE7EBEF;
+            default:       return dark ? 0xFF1B232B : 0xFFFFFFFF;
+        }
     }
 
     public String t(String en, String arabic) { return ar ? arabic : en; }

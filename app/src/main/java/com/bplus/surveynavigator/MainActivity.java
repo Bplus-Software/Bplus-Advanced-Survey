@@ -117,7 +117,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if(MockLocationService.awaitsFresh(this))fieldMinFixNs=android.os.SystemClock.elapsedRealtimeNanos();
         mockUi=new MockLocationUi(this);
         sm = (SensorManager) getSystemService(SENSOR_SERVICE);
-        getWindow().setStatusBarColor(ui.bg); getWindow().setNavigationBarColor(ui.dark ? ui.bg : ui.card);
+        getWindow().setStatusBarColor(ui.bg); getWindow().setNavigationBarColor(ui.dark ? ui.bg : ui.chrome);
         getWindow().getDecorView().setSystemUiVisibility(ui.dark ? 0 : (LIGHT_STATUS | (Build.VERSION.SDK_INT >= 26 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0)));
         if (b != null) {
             tab = Math.max(0, Math.min(panels.length - 1, b.getInt("activeTab", 0)));
@@ -167,7 +167,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     // ------------------------------------------------------------ small view helpers
     Icon icon(String n, int sizeDp, int color) { Icon i = new Icon(this, n, color); i.setLayoutParams(new LinearLayout.LayoutParams(ui.dp(sizeDp), ui.dp(sizeDp))); return i; }
     FrameLayout fab(String ic, boolean accent, int sizeDp, View.OnClickListener l) {
-        FrameLayout f = new FrameLayout(this); f.setBackground(ui.round(accent ? ui.primary : ui.card, sizeDp / 2f)); f.setElevation(ui.dp(3));
+        FrameLayout f = new FrameLayout(this); f.setBackground(ui.round(accent ? ui.primary : ui.chrome, sizeDp / 2f)); f.setElevation(ui.dp(3));
         Icon i = new Icon(this, ic, accent ? ui.onPrimary : ui.primary);
         f.addView(i, new FrameLayout.LayoutParams(ui.dp(sizeDp * 0.5f), ui.dp(sizeDp * 0.5f), Gravity.CENTER));
         f.setOnClickListener(l); return f;
@@ -213,6 +213,65 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         });
         col.addView(sb, new LinearLayout.LayoutParams(-1, -2));
         return col;
+    }
+
+    /** The menu colour he picked in Settings (Basem, Dec 28): "auto" keeps the theme's own panel colour. */
+    private String menuColor() {
+        String k = store.prefs.getString("menuColor", "auto");
+        return java.util.Arrays.asList(Ui.MENU_KEYS).contains(k) ? k : "auto";
+    }
+
+    private String menuColorLabel(String k) {
+        if ("blue".equals(k)) return ui.t("Blue", "أزرق");
+        if ("yellow".equals(k)) return ui.t("Yellow", "أصفر");
+        if ("green".equals(k)) return ui.t("Green", "أخضر");
+        if ("grey".equals(k)) return ui.t("Grey", "رمادي");
+        return ui.t("Auto", "تلقائي");
+    }
+
+    /** Menu colour: one row of panel swatches. The chosen colour is the panel colour of every menu, card and sheet (Basem, Dec 28). */
+    private LinearLayout menuColorRow() {
+        LinearLayout col = ui.vbox(); col.setPadding(0, ui.dp(10), 0, ui.dp(8));
+        LinearLayout top = ui.hbox();
+        top.addView(icon("set", 22, ui.primaryInk));
+        TextView lab = ui.label(ui.t("Menu colour", "لون القوايم"), 15, ui.text, false);
+        top.addView(lab, new LinearLayout.LayoutParams(0, -2, 1f));
+        ((LinearLayout.LayoutParams) lab.getLayoutParams()).setMarginStart(ui.dp(14));
+        ((LinearLayout.LayoutParams) lab.getLayoutParams()).setMarginEnd(ui.dp(8));
+        top.addView(ui.label(menuColorLabel(menuColor()), 13, ui.sub, false));
+        col.addView(top);
+        String cur = menuColor();
+        LinearLayout row = ui.hbox(); row.setTag("menu-colour-row");
+        for (int i = 0; i < Ui.MENU_KEYS.length; i++) {
+            final String k = Ui.MENU_KEYS[i];
+            View sw = menuSwatch(k, menuColorLabel(k), k.equals(cur), () -> { store.prefs.edit().putString("menuColor", k).apply(); recreate(); });
+            sw.setTag("menu-colour-" + k);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ui.dp(54), 1f); if (i != 0) p.setMarginStart(ui.dp(5)); row.addView(sw, p);
+        }
+        col.addView(row, ui.lp(-1, -2, 0, 9, 0, 2));
+        col.addView(ui.label(ui.t("Every menu, card and sheet takes this colour, still see-through at the transparency above.", "كل القوائم والكروت تاخد اللون ده، وتفضل شفافة بنسبة الشفافية اللي فوق."), 11, ui.sub, false), ui.lp(-1, -2, 0, 4, 0, 0));
+        return col;
+    }
+
+    /** One menu-colour choice: a small panel in that colour carrying its name, ticked when in use. */
+    private View menuSwatch(String key, String name, boolean on, Runnable pick) {
+        FrameLayout cell = new FrameLayout(this);
+        android.graphics.drawable.GradientDrawable edge = ui.round(on ? ui.chip : 0x00000000, 12);
+        edge.setStroke(ui.dp(on ? 2 : 1), on ? ui.primaryInk : swatchEdge());
+        cell.setBackground(edge);
+        cell.setContentDescription(name); cell.setSelected(on);
+        int pa = Math.max(40, Math.min(100, store.prefs.getInt("panelAlpha", 85)));
+        int col = (Ui.menuBase(key, ui.dark) & 0xFFFFFF) | (Math.round(pa * 255 / 100f) << 24);
+        LinearLayout body = ui.vbox(); body.setBackground(ui.round(col, 9)); body.setGravity(Gravity.CENTER);
+        body.setPadding(ui.dp(5), ui.dp(6), ui.dp(5), ui.dp(6));
+        body.addView(ui.fitLine(name, 10, ui.text, true), new LinearLayout.LayoutParams(-1, -2));
+        View bar = new View(this); bar.setBackground(ui.round(ui.sub, 2));
+        body.addView(bar, ui.lp(-1, ui.dp(3), 0, 4, 0, 0));
+        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-1, -1); fp.setMargins(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3));
+        cell.addView(body, fp);
+        if (on) { FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(ui.dp(14), ui.dp(14), Gravity.END | Gravity.TOP); cp.setMarginEnd(ui.dp(6)); cp.topMargin = ui.dp(6); cell.addView(markerColorCheck(), cp); }
+        cell.setOnClickListener(v -> pick.run());
+        return cell;
     }
 
     private View title(String s, View right) {
@@ -471,7 +530,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         root.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
-        nav = ui.hbox(); nav.setBackgroundColor(ui.card); nav.setElevation(ui.dp(6)); nav.setPadding(0, ui.dp(6), 0, ui.dp(6));
+        nav = ui.hbox(); nav.setBackgroundColor(ui.chrome); nav.setElevation(ui.dp(6)); nav.setPadding(0, ui.dp(6), 0, ui.dp(6));
         root.addView(nav, new LinearLayout.LayoutParams(-1, ui.dp(62)));
         panels[0] = buildMap(); panels[1] = buildPoints(); panels[2] = buildTools(); panels[3] = buildSettings(); guidePanel = buildGuide();
         for (View p : panels) content.addView(p, new FrameLayout.LayoutParams(-1, -1));
@@ -3858,6 +3917,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         c.addView(settingRow("moon", ui.t("Theme", "المظهر"), themeName(), v -> optionSheet(ui.t("Theme", "المظهر"), new String[]{"system", "light", "dark"}, new String[]{ui.t("System", "النظام"), ui.t("Light", "فاتح"), ui.t("Dark", "داكن")}, store.theme(), x -> { store.prefs.edit().putString("theme", x).apply(); recreate(); })));
         c.addView(ui.divider());
         c.addView(alphaRow());
+        c.addView(ui.divider());
+        c.addView(menuColorRow());
         c.addView(ui.divider());
         c.addView(switchRow("search",ui.t("Places search","بحث الأماكن"),ui.t("Show the Places tab. Points search always works offline.","إظهار تبويب الأماكن. بحث النقط يعمل دائمًا بدون إنترنت."),placesEnabled(),v->setPlacesEnabled(!placesEnabled())));
         c.addView(ui.divider());
