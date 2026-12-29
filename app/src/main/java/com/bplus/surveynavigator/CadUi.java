@@ -765,6 +765,9 @@ final class CadUi {
         }
         if (selMode && cornerOp != 0) { cornerCard(); return; }
         if (selMode && selKind == 0 && selTotal() == 0) { setCardVisibility(View.GONE); return; }
+        if (selMode && selIns.size() == 1 && selSet.isEmpty() && selPts.isEmpty() && selTxts.isEmpty() && selIns.get(0) >= 0 && selIns.get(0) < store.inserts.size()) {
+            insertCard(store.inserts.get(selIns.get(0))); return;   // one block on its own: the same settings a shape gets (Basem, Dec 29)
+        }
         if (selMode && selTotal() > 0) { multiCard(); return; }                                       // any box-selected set, even one point (device feedback Dec 9)
         if (selMode && selKind == 1) { if (copyActive()) copyCard(); else { shapeCard(); if (!simple()) selActionRows(); } return; }   // single shape: card plus the action bar (device feedback Dec 9)
         if (selMode && selKind == 2) { textCard(); selActionRows(); return; }                          // single text: card plus the action bar
@@ -1886,13 +1889,30 @@ final class CadUi {
                 || preview.parts.stream().anyMatch(l -> !joinVisible(l))) { cancelJoin(); return; }
         store.pushUndo();
         Store.SLine line=preview.parts.get(0);
-        int keptColor=Aci.lineColor(line, ui.dark);   // the colour he saw before the join, so a closed result does not turn red (Basem, Dec 29)
+        /* Keep the colour the pieces carry as a SETTING, not a snapshot (Basem, Dec 29): a ByLayer piece used to
+           resolve to 0, which read as Auto on the closed result and turned the area red by itself. */
+        int aci = line.color, rgb = line.colorRgb;
+        int seen = Aci.lineColor(line, ui.dark);             // the colour he saw on the part, while it is still open
+        if (rgb == 0 && (aci < 0 || aci > 255)) {            // ByLayer (256) or a bogus index: take the layer's colour
+            Store.SLayer ld = store.layerDef(line.layer);
+            if (ld != null && ld.colorRgb != 0) { rgb = ld.colorRgb; aci = 0; }
+            else if (ld != null && ld.color > 0 && ld.color <= 255) { aci = ld.color; }
+            else { aci = 0; }                                // no layer colour: keep the colour he saw below
+        }
         line.kind=""; line.param=0; line.closed=preview.plan.closed;
-        if (keptColor == 0xFF000000) { line.color = 7; line.colorRgb = 0; }   // pure black cannot ride in colorRgb (0 means "unset")
-        else { line.color = 0; line.colorRgb = keptColor & 0x00FFFFFF; }
+        if (rgb != 0) { line.color = 0; line.colorRgb = rgb & 0x00FFFFFF; }
+        else if (aci > 0 && aci <= 255) { line.color = aci; line.colorRgb = 0; }
+        else {                                                // Auto: keep the colour he saw, never the closed-red of the result
+            if (seen == 0 || seen == 0xFF000000) { line.color = 0; line.colorRgb = 0; }
+            else { line.color = 0; line.colorRgb = seen & 0x00FFFFFF; }
+        }
         line.pts=preview.plan.points;
         for(int i=1;i<preview.parts.size();i++) store.lines.remove(preview.parts.get(i));
-        store.edited(); clearSel(); a.deselectPoint(); changed();
+        store.edited();
+        // The result opens its own card at once, so its settings are in reach without hunting for the shape again (Basem, Dec 29)
+        clearSel(); a.deselectPoint(); changed();
+        int at = store.lines.indexOf(line);
+        if (at >= 0) { selKind = 1; selIdx = at; selSet.clear(); cardExpand = 0; refreshCard(); }
     }
     private void joinCard() {
         JoinPreview p=joinPreview; setCardVisibility(View.VISIBLE);
@@ -2630,6 +2650,78 @@ final class CadUi {
         selActionRows();
     }
 
+    /** The colour a block placement draws with: its own setting, else its first member's (Basem, Dec 29). */
+    private int insColor(Store.SIns ins) {
+        if (ins.colorRgb != 0) return 0xFF000000 | ins.colorRgb;
+        if (ins.color != 0) return Aci.rgb(ins.color, ui.dark);
+        Store.SBlk bk = store.blockDef(ins.name);
+        if (bk != null) for (Store.SLine m : bk.members) return Aci.lineColor(m, ui.dark);
+        return ui.sub;
+    }
+
+    /** One selected block placement: the same settings a shape carries, applied to every member (Basem, Dec 29). */
+    private void insertCard(final Store.SIns ins) {
+        setCardVisibility(View.VISIBLE);
+        Store.SBlk bk = store.blockDef(ins.name);
+        LinearLayout h = ui.hbox(); View dot = new View(a); dot.setBackground(ui.round(insColor(ins), 2)); dot.setContentDescription("shape-colour");
+        h.addView(dot, new LinearLayout.LayoutParams(ui.dp(10), ui.dp(10)));
+        String nm = ins.name == null || ins.name.trim().isEmpty() ? ui.t("Block", "بلوك") : ins.name.trim();
+        TextView tt = t(ui.iso(nm), 15, ui.text, true); tt.setPaddingRelative(ui.dp(8), 0, 0, 0); h.addView(tt, new LinearLayout.LayoutParams(0, -2, 1f));
+        h.setPaddingRelative(0, 0, ui.dp(30), 0); card.addView(h);
+        String layer = ins.layer == null || ins.layer.isEmpty() ? "-" : ins.layer;
+        card.addView(t(ui.t("Block", "بلوك") + "  ·  " + ui.iso(layer), 12, ui.sub, false), ui.lp(-1, -2, 0, 3, 0, 4));
+        LinearLayout row = ui.hbox();
+        row.addView(iconCell(null, colorDot(insColor(ins), null), ui.t("Color", "اللون"), ui.primary, true, v -> toggleExpand(1)), new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(iconCell("dash", null, ui.t("Linetype", "نوع الخط"), ui.primary, true, v -> toggleExpand(2)), new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(iconCell("wt", null, ui.t("Lineweight", "السماكة"), ui.primary, true, v -> toggleExpand(3)), new LinearLayout.LayoutParams(0, -2, 1f));
+        uniformCaptions(row);
+        card.addView(row, ui.lp(-1, -2, 0, 4, 0, 0));
+        LinearLayout row2 = ui.hbox();
+        row2.addView(iconCell("fit", null, ui.t("Zoom", "تقريب"), ui.primary, true, v -> zoomIns(ins)), new LinearLayout.LayoutParams(0, -2, 1f));
+        row2.addView(iconCell("layers", null, ui.t("Layer", "الطبقة"), ui.primary, true, v -> toggleExpand(4)), new LinearLayout.LayoutParams(0, -2, 1f));
+        row2.addView(iconCell("trash", null, ui.t("Delete", "حذف"), 0xFFD64545, true, v -> insDelete(ins)), new LinearLayout.LayoutParams(0, -2, 1f));
+        uniformCaptions(row2);
+        card.addView(row2, ui.lp(-1, -2, 0, 2, 0, 4));
+        if (cardExpand == 1) card.addView(insColorRow(ins), ui.lp(-1, -2, 0, 4, 0, 0));
+        else if (cardExpand == 2) card.addView(ltypeOptions(ins.ltype == null ? "" : ins.ltype, type -> {
+            store.pushUndo(); ins.ltype = type; store.edited(); cardExpand = 0; changed(); refreshCard(); map.invalidate(); }), ui.lp(-1, -2, 0, 4, 0, 0));
+        else if (cardExpand == 3) card.addView(weightOptions(ui.t("ByLayer", "حسب الطبقة"), ins.weight, w -> {
+            store.pushUndo(); ins.weight = w; store.edited(); cardExpand = 0; changed(); refreshCard(); map.invalidate(); }), ui.lp(-1, -2, 0, 4, 0, 0));
+        else if (cardExpand == 4) card.addView(insLayerRow(ins), ui.lp(-1, -2, 0, 4, 0, 0));
+    }
+
+    private View insColorRow(final Store.SIns ins) {
+        LinearLayout wrap = optionGrid("inlineColor");
+        swatchesInto(wrap, ins.color, aci -> {
+            store.pushUndo(); ins.color = aci; ins.colorRgb = 0; store.edited(); cardExpand = 0; changed(); refreshCard(); map.invalidate(); });
+        return wrap;
+    }
+
+    private View insLayerRow(final Store.SIns ins) {
+        Set<String> names = new TreeSet<>();
+        for (Store.SLayer d : store.layers) names.add(d.name);
+        for (Store.SLine q : store.lines) names.add(q.layer == null ? "" : q.layer);
+        Store.SBlk bk = store.blockDef(ins.name);
+        if (bk != null) for (Store.SLine m : bk.members) names.add(m.layer == null ? "" : m.layer);
+        LinearLayout wrap = chipScroll("inlineLayer"); LinearLayout row = chipRowOf(wrap);
+        final String cur = ins.layer == null ? "" : ins.layer;
+        for (final String nm : names) if (!nm.isEmpty()) row.addView(chip(nm, nm.equals(cur), v -> {
+            store.pushUndo(); ins.layer = nm; store.edited(); cardExpand = 0; changed(); refreshCard(); map.invalidate(); }), ui.lp(-2, -2, 4, 0, 4, 0));
+        return wrap;
+    }
+
+    private void zoomIns(Store.SIns ins) {
+        double[] ll = Crs.fromKey(ins.crs == null || ins.crs.isEmpty() ? store.crsKey() : ins.crs).toLatLon(ins.e, ins.n);
+        map.getController().setZoom(21.0);
+        map.getController().setCenter(new GeoPoint(ll[0], ll[1]));
+        map.invalidate();
+    }
+
+    private void insDelete(Store.SIns ins) {
+        ui.confirmDelete(ui.t("Delete block", "حذف البلوك"), ui.t("Delete this block? You can undo until the project is closed.", "حذف هذا البلوك؟ يمكن التراجع حتى إغلاق المشروع."), () -> {
+            store.pushUndo(); store.inserts.remove(ins); store.edited(); clearSel(); changed(); });
+    }
+
     /** "2 shapes, 1 point" style summary across shapes, points, texts and blocks. */
     private String selSummary() {
         int shapes = effLines().size(), pts = selPts.size(), txs = effTxts().size(), ins = selIns.size();
@@ -3146,6 +3238,7 @@ final class CadUi {
         try {
             Store.SBlk bk = store.blockDef(ins.name);
             if (bk == null) return false;   // a def-less insert draws nothing: not selectable
+            if (ins.layer != null && !ins.layer.isEmpty() && store.hidden.contains(ins.layer)) return false;   // the placement's own layer hides the whole block (Basem, Dec 29)
             for (Store.SLine ml : bk.members) if (!store.hidden.contains(ml.layer == null ? "" : ml.layer)) return true;   // any visible member keeps the whole block selectable
             for (Store.SIns ni : bk.inserts) if (insVisible(ni, depth + 1, guard)) return true;
             return false;
@@ -3321,6 +3414,23 @@ final class CadUi {
             float m = ui.dp(6);
             float bdx = Math.max(0, Math.max(bb[0] - m - e.getX(), e.getX() - bb[2] - m)), bdy = Math.max(0, Math.max(bb[1] - m - e.getY(), e.getY() - bb[3] - m));
             double d = Math.hypot(bdx, bdy); if (d < best) { best = d; bk = 3; bi = i; }
+        }
+        if (bk == 0) {   // a tap inside an area shape selects it (Basem, Dec 29: its settings felt unreachable)
+            double bestArea = Double.MAX_VALUE;
+            for (int i = 0; i < store.lines.size(); i++) {
+                Store.SLine cl = store.lines.get(i);
+                if (!cl.closed || cl.isCircle() || cl.isArc() || cl.isCloud() || cl.isLeader()) continue;
+                if (store.hidden.contains(cl.layer == null ? "" : cl.layer)) continue;
+                List<double[]> ring = lls(cl); if (ring.size() < 3) continue;
+                float[] vx = new float[ring.size()], vy = new float[ring.size()];
+                for (int k = 0; k < ring.size(); k++) { pr.toPixels(new GeoPoint(ring.get(k)[0], ring.get(k)[1]), p0); vx[k] = p0.x; vy[k] = p0.y; }
+                boolean in = false; double a2 = 0;
+                for (int k = 0, j2 = ring.size() - 1; k < ring.size(); j2 = k++) {
+                    if ((vy[k] > e.getY()) != (vy[j2] > e.getY()) && e.getX() < (vx[j2] - vx[k]) * (e.getY() - vy[k]) / (vy[j2] - vy[k]) + vx[k]) in = !in;
+                    a2 += (double) vx[j2] * vy[k] - (double) vx[k] * vy[j2];
+                }
+                if (in) { a2 = Math.abs(a2); if (a2 < bestArea) { bestArea = a2; bk = 1; bi = i; } }
+            }
         }
         if (bk == 0) {
             if (selKind != 0 || selTotal() > 0) {   // a tap on empty space clears the selection (Basem, Dec 29: بيفضل متحدد)

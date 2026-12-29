@@ -1572,14 +1572,19 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             double ca = Math.cos(Math.toRadians(ins.rot)), sa = Math.sin(Math.toRadians(ins.rot));
             for (Store.SLine ml : bk.members) {
                 if (store.hidden.contains(ml.layer == null ? "" : ml.layer)) continue;
-                lp.setColor(Aci.lineColor(ml, darkMap())); lp.setStrokeWidth(4); lp.setPathEffect(null);
+                /* the placement's own settings win over the member's (Basem, Dec 29: a block selected on its own gets the same card as a shape) */
+                int mcol = ins.colorRgb != 0 ? (0xFF000000 | ins.colorRgb) : ins.color != 0 ? Aci.rgb(ins.color, darkMap()) : Aci.lineColor(ml, darkMap());
+                String mlt = ins.ltype != null && !ins.ltype.isEmpty() ? ins.ltype : ml.ltype;
+                int mlw = ins.weight != 0 ? ins.weight : ml.weight;
+                float mlsw = mlw > 0 ? (float) (3 + mlw / 12.0) : 4;
+                lp.setColor(mcol); lp.setStrokeWidth(mlsw); lp.setPathEffect(Store.dashFor(mlt, Math.max(1.5f, mlsw / 2f)));
                 if (ml.isCircle() && !ml.pts.isEmpty()) {
                     double[] d = ml.pts.get(0); double dx = d[0] * ins.sx, dy = d[1] * ins.sy;
                     double[] ll2 = ic.toLatLon(ins.e + dx * ca - dy * sa, ins.n + dx * sa + dy * ca);
                     pr.toPixels(new GeoPoint(ll2[0], ll2[1]), tmp);
                     c.drawCircle(tmp.x, tmp.y, pr.metersToPixels((float) (ml.param * (Math.abs(ins.sx) + Math.abs(ins.sy)) / 2)), lp); continue;
                 }
-                if (ml.isHatch() && ml.pts.size() >= 3) { drawHatchX(c, pr, ml, ins.e, ins.n, ca, sa, ins.sx, ins.sy, ic, lp); continue; }
+                if (ml.isHatch() && ml.pts.size() >= 3) { drawHatchX(c, pr, ml, ins.e, ins.n, ca, sa, ins.sx, ins.sy, ic, lp, mcol); continue; }
                 Path bp = new Path(); boolean bf = true;
                 for (double[] d : ml.pts) {
                     double dx = d[0] * ins.sx, dy = d[1] * ins.sy;
@@ -1630,7 +1635,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         }
 
         /** Block-member hatch: same as drawHatch but every file-space point passes the insert transform first. */
-        void drawHatchX(Canvas c, Projection pr, Store.SLine ml, double e, double n, double ca, double sa, double sx, double sy, Crs ic, Paint p) {
+        void drawHatchX(Canvas c, Projection pr, Store.SLine ml, double e, double n, double ca, double sa, double sx, double sy, Crs ic, Paint p, int col) {
             Path path = new Path(); path.setFillType(Path.FillType.EVEN_ODD);
             boolean first = true;
             for (double[] d : ml.pts) {
@@ -1648,7 +1653,6 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     if (f2) { path.moveTo(tmp.x, tmp.y); f2 = false; } else path.lineTo(tmp.x, tmp.y); }
                 path.close();
             }
-            int col = Aci.lineColor(ml, darkMap());
             hfp.setStyle(Paint.Style.FILL); hfp.setColor((col & 0xFFFFFF) | ((ml.hatchSolid ? 0x88 : 0x22) << 24)); c.drawPath(path, hfp);
             c.drawPath(path, p);
             if (ml.hatchSolid) return;

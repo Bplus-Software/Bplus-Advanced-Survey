@@ -53,7 +53,7 @@ public class Join40Test {
         line(p(-8,0,10),p(0,0,12)); line(p(.18,0,15),p(8,2,17)); Store.SLine unselected=line(p(8,2,17),p(9,3,18));
         select(0,1); a.afterEdit(); map(22); a.cad.joinSelected(); assertEquals(3,a.store.lines.size()); assertFalse(a.store.canUndo());
         shot("gap-preview"); a.cad.confirmJoin(); assertEquals(2,a.store.lines.size()); assertTrue(a.store.lines.contains(unselected));
-        assertTrue(vertex(0,0,12)); assertTrue(vertex(.18,0,15)); assertEquals(0,a.cad.selTotal()); assertEquals(-1,a.cad.selIdx);
+        assertTrue(vertex(0,0,12)); assertTrue(vertex(.18,0,15)); assertEquals(0,a.cad.selTotal()); assertEquals(0,a.cad.selIdx);   // the result is selected on its own, so its card opens (Basem, Dec 29)
         shot("gap-joined"); assertTrue(a.store.undo()); assertEquals(3,a.store.lines.size()); assertFalse(a.store.canUndo()); assertTrue(a.store.redo()); assertEquals(2,a.store.lines.size());
     }
     @Test public void realFilletExplodeJoinPreservesCurvatureAndKnownElevations() throws Exception {
@@ -63,7 +63,7 @@ public class Join40Test {
         double[] anchor=a.store.lines.get(2).pts.get(1).clone(); a.afterEdit(); map(19.25); shot("fillet-finished");
         a.cad.selKind=1; a.cad.selIdx=2; a.cad.explodeSelected(); assertTrue(a.store.lines.size()>8);
         all(); shot("exploded-selected"); int pieces=a.store.lines.size(); a.cad.joinSelected(); assertEquals(pieces,a.store.lines.size()); shot("exploded-review");
-        a.cad.confirmJoin(); assertEquals(1,a.store.lines.size()); assertEquals(0,a.cad.selTotal()); assertEquals(-1,a.cad.selIdx);
+        a.cad.confirmJoin(); assertEquals(1,a.store.lines.size()); assertEquals(0,a.cad.selTotal()); assertEquals(0,a.cad.selIdx);   // the result is selected on its own, so its card opens (Basem, Dec 29)
         assertTrue(vertex(-66,0,100)); assertTrue(vertex(0,-66,190)); assertTrue(a.store.lines.get(0).pts.stream().anyMatch(p->Arrays.equals(anchor,p)));
         assertTrue(a.store.lines.get(0).pts.size()>8); shot("exploded-rejoined"); assertTrue(a.store.undo()); assertEquals(pieces,a.store.lines.size());
     }

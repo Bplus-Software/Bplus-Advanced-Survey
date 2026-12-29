@@ -81,7 +81,7 @@ public final class Aci {
     /** Stored shape color on the map: true color, else ACI, else Auto (closed red / open green, same as the CAD export). */
     public static int lineColor(Store.SLine l, boolean dark) {
         if (l.colorRgb != 0) return 0xFF000000 | l.colorRgb;
-        if (l.color != 0) return rgb(l.color, dark);
+        if (l.color != 0) { int c = rgb(l.color, dark); if (c != 0) return c; }   // an unusable index (ByLayer, out of range) reads as Auto, never as a transparent shape
         return l.closed ? 0xFFFF0000 : 0xFF00FF00;
     }
 

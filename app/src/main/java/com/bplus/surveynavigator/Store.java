@@ -72,6 +72,12 @@ public final class Store {
     public static final class SIns {
         public String name, crs;
         public double e, n, sx = 1, sy = 1, rot;
+        /** The insert's own layer ("" = none). A hidden layer hides the whole block (Basem, Dec 29). */
+        public String layer = "";
+        /** Settings that apply to every member of this placement: 0 / "" means the member keeps its own (Basem, Dec 29). */
+        public int color, colorRgb;
+        public String ltype = "";
+        public int weight;
     }
     public final List<SBlk> blocks = new ArrayList<>();
     public final List<SIns> inserts = new ArrayList<>();
@@ -342,6 +348,8 @@ public final class Store {
             for (int i = 0; ia != null && i < ia.length(); i++) { JSONObject j = ia.getJSONObject(i);
                 SIns ins = new SIns(); ins.name = j.optString("name", ""); ins.crs = j.optString("crs", "GEO");
                 ins.e = j.optDouble("e", 0); ins.n = j.optDouble("n", 0); ins.sx = j.optDouble("sx", 1); ins.sy = j.optDouble("sy", 1); ins.rot = j.optDouble("rot", 0);
+                ins.layer = j.optString("layer", ""); ins.color = j.optInt("c", 0); ins.colorRgb = j.optInt("crgb", 0);
+                ins.ltype = j.optString("lt", ""); ins.weight = j.optInt("w", 0);
                 inserts.add(ins); }
             JSONArray ha = o.optJSONArray("hidden");
             for (int i = 0; ha != null && i < ha.length(); i++) hidden.add(ha.getString(i));
@@ -413,7 +421,11 @@ public final class Store {
             if (bi.length() > 0) bj.put("ins", bi);
             bj.put("m", ma); yb.put(bj); }
         JSONArray yi = new JSONArray();
-        for (SIns ins : inserts) yi.put(new JSONObject().put("name", ins.name).put("crs", ins.crs).put("e", ins.e).put("n", ins.n).put("sx", ins.sx).put("sy", ins.sy).put("rot", ins.rot));
+        for (SIns ins : inserts) { JSONObject ij = new JSONObject().put("name", ins.name).put("crs", ins.crs).put("e", ins.e).put("n", ins.n).put("sx", ins.sx).put("sy", ins.sy).put("rot", ins.rot);
+            if (ins.layer != null && !ins.layer.isEmpty()) ij.put("layer", ins.layer);
+            if (ins.color != 0) ij.put("c", ins.color); if (ins.colorRgb != 0) ij.put("crgb", ins.colorRgb);
+            if (ins.ltype != null && !ins.ltype.isEmpty()) ij.put("lt", ins.ltype); if (ins.weight != 0) ij.put("w", ins.weight);
+            yi.put(ij); }
         o.put("name", cur.name).put("crs", cur.crs).put("modified", cur.modified).put("points", pa).put("lines", la).put("texts", ta).put("hidden", ha).put("srcUri", srcUri).put("srcName", srcName).put("layouts", ya).put("layers", yl).put("blocks", yb).put("inserts", yi);
         return o;
     }
