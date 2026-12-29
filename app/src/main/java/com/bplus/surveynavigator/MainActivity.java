@@ -1973,13 +1973,12 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             if (cad != null && cad.drawing() && cad.mode != CadUi.VERTEX && cad.mode != CadUi.POINT) {
                 String cm = store.prefs.getString("connect", "cross");
                 if (cm.equals("cross")) return false;
-                Projection pr = mv.getProjection();
-                Point tapM = cad.mapPx(e.getX(), e.getY());   // the map may be rotated: read the finger in the map's own space
+                Projection pr = mv.getProjection();   // the map may be rotated: read the finger in the map's own space
                 int best = -1; double bd = ui.dp(28);
                 if(projectPointsVisible())for (int i = 0; i < pts.size(); i++) {
                     if (store.hidden.contains(ptLayer(store.points.get(i)))) continue;
                     pr.toPixels(pts.get(i), tmp);
-                    double d = Math.hypot(tmp.x - tapM.x, tmp.y - tapM.y);
+                    double d = Math.hypot(tmp.x - e.getX(), tmp.y - e.getY());
                     if (d < bd) { bd = d; best = i; }
                 }
                 if (best >= 0) {
@@ -1987,7 +1986,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     for (int i = 0; i < pts.size(); i++) {
                         if (i == best || store.hidden.contains(ptLayer(store.points.get(i)))) continue;
                         pr.toPixels(pts.get(i), tmp);
-                        double d = Math.hypot(tmp.x - tapM.x, tmp.y - tapM.y);
+                        double d = Math.hypot(tmp.x - e.getX(), tmp.y - e.getY());
                         if (d < ui.dp(28) && Math.abs(d - bd) <= ui.dp(6)) cand.add(i);
                     }
                     if (cand.isEmpty()) cad.tapPoint(best);
@@ -1998,7 +1997,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                         ui.dlg(MainActivity.this).setTitle(ui.t("Which point?", "أي نقطة؟")).setItems(nm, (d2, w) -> cad.tapPoint(cand.get(w))).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
                     }
                 } else if (cm.equals("both")) {
-                    GeoPoint g = (GeoPoint) pr.fromPixels(tapM.x, tapM.y);
+                    GeoPoint g = (GeoPoint) pr.fromPixels((int) e.getX(), (int) e.getY());
                     cad.tapFree(g.getLatitude(), g.getLongitude());
                 }
                 return true;
@@ -2006,12 +2005,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             if (cad != null && cad.mode == CadUi.VERTEX) return cad.pick(e);   // vertex edit owns taps; empty taps keep editing
             if (cad != null && cad.drawing()) return false;
             if (cad != null && cad.ownsMapTaps()) return cad.pick(e);   // a pending CAD op (break, fillet, trim...) owns taps, even near survey points (device feedback Dec 9)
-            Projection pr = mv.getProjection(); Point selM = cad == null ? new Point((int) e.getX(), (int) e.getY()) : cad.mapPx(e.getX(), e.getY());
-            int best = -1; double bd = ui.dp(32);
+            Projection pr = mv.getProjection(); int best = -1; double bd = ui.dp(32);
             if(projectPointsVisible())for (int i = 0; i < pts.size(); i++) {
                 if (store.hidden.contains(ptLayer(store.points.get(i)))) continue;
                 pr.toPixels(pts.get(i), tmp);
-                double d = Math.hypot(tmp.x - selM.x, tmp.y - selM.y);
+                double d = Math.hypot(tmp.x - e.getX(), tmp.y - e.getY());
                 if (d < bd) { bd = d; best = i; }
             }
             if (best >= 0) { select(best); return true; }

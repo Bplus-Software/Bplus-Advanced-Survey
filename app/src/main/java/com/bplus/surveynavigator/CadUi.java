@@ -714,8 +714,7 @@ final class CadUi {
     }
     /** Long press on empty map, released without dragging: the location card for that spot (Basem, Dec 27). */
     void openSpotCard(float x, float y) {
-        Point sp = mapPx(x, y);
-        GeoPoint g = (GeoPoint) map.getProjection().fromPixels(sp.x, sp.y);
+        GeoPoint g = (GeoPoint) map.getProjection().fromPixels((int) x, (int) y);
         spotLat = g.getLatitude(); spotLon = g.getLongitude();
         selKind = 0; selIdx = -1; selSet.clear(); selPts.clear(); selTxts.clear(); selIns.clear(); cardExpand = 0;
         a.deselectPoint();

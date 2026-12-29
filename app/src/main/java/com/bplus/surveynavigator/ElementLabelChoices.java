@@ -8,7 +8,7 @@ import java.util.List;
 /** Per-geometry choices. The old mode is a read-only fallback on upgrade. */
 final class ElementLabelChoices {
     enum Point {
-        LEGACY, NAME, NAME_CODE, NAME_Z_CODE, HIDE, NAME_Z, HIDE_POINTS;
+        LEGACY, NAME, NAME_CODE, NAME_Z_CODE, HIDE, NAME_Z, HIDE_POINTS, CODE;
         boolean labelsVisible(){return this!=HIDE&&this!=HIDE_POINTS;}
         boolean pointsVisible(){return this!=HIDE_POINTS;}
         String title(Ui u) {
@@ -17,7 +17,8 @@ final class ElementLabelChoices {
                 case NAME_CODE:return u.t("Name and code", "الاسم والكود");
                 case NAME_Z:return u.t("Name and elevation", "الاسم والمنسوب");
                 case NAME_Z_CODE:return u.t("Name, elevation and code", "الاسم والمنسوب والكود");
-                case HIDE:return u.t("Hide labels only","إخفاء التسميات فقط");
+                case CODE:return u.t("Code only","الكود فقط");
+                case HIDE:return u.t("Point only","النقطة فقط");
                 case HIDE_POINTS:return u.t("Hide points completely","إخفاء النقاط بالكامل");
                 default:return ElementLabelMode.NAME.title(u);
             }
@@ -27,6 +28,7 @@ final class ElementLabelChoices {
             List<String> out=new ArrayList<>(3);
             if(!labelsVisible())return out;
             String name=KmzPointLabels.shortName(p.name),code=KmzPointLabels.shortName(p.code);
+            if(this==CODE){if(!code.isEmpty())out.add(code);return out;}   // the code alone (Basem, Dec 30)
             if(!name.isEmpty())out.add(name);
             if((this==NAME_Z||this==NAME_Z_CODE)&&p.hasZ&&Double.isFinite(p.z))out.add(NumberDisplay.decimal(p.z,NumberDisplay.places(prefs.getInt(NumberDisplay.ELEVATION,2),2)));
             if((this==NAME_CODE||this==NAME_Z_CODE)&&!code.isEmpty())out.add(code);
@@ -36,6 +38,7 @@ final class ElementLabelChoices {
             if(src==null||!labelsVisible())return "";
             List<String> out=new ArrayList<>(3);
             String name=KmzPointLabels.shortName(src.name);
+            if(this==CODE){String code=KmzPointLabels.shortName(src.code());if(!code.isEmpty())out.add(code);return String.join("\n",out);}
             if(!name.isEmpty())out.add(name);
             if((this==NAME_Z||this==NAME_Z_CODE)&&Double.isFinite(altitude))out.add(NumberDisplay.decimal(altitude,places));
             if(this==NAME_CODE||this==NAME_Z_CODE){String code=KmzPointLabels.shortName(src.code());if(!code.isEmpty())out.add(code);}

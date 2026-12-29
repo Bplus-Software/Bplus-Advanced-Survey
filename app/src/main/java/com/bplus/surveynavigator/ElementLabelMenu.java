@@ -49,7 +49,7 @@ final class ElementLabelMenu {
     }
     private Enum<?>[] options(ElementLabelChoices.Group g){
         switch(g){
-            case POINTS:return new Enum<?>[]{ElementLabelChoices.Point.NAME,ElementLabelChoices.Point.NAME_CODE,ElementLabelChoices.Point.NAME_Z,ElementLabelChoices.Point.NAME_Z_CODE,ElementLabelChoices.Point.HIDE,ElementLabelChoices.Point.HIDE_POINTS};
+            case POINTS:return new Enum<?>[]{ElementLabelChoices.Point.NAME,ElementLabelChoices.Point.NAME_CODE,ElementLabelChoices.Point.NAME_Z,ElementLabelChoices.Point.NAME_Z_CODE,ElementLabelChoices.Point.CODE,ElementLabelChoices.Point.HIDE,ElementLabelChoices.Point.HIDE_POINTS};
             case LINES:return new Enum<?>[]{ElementLabelMode.NAME,ElementLabelMode.LENGTH,ElementLabelMode.NAME_LENGTH,ElementLabelMode.HIDE};
             default:return new Enum<?>[]{ElementLabelMode.NAME,ElementLabelMode.AREA,ElementLabelMode.LENGTH,ElementLabelMode.NAME_AREA,ElementLabelMode.HIDE};
         }
