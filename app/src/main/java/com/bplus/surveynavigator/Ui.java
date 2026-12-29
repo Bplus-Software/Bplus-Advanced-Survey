@@ -127,7 +127,16 @@ public final class Ui {
                 int[] ids = {android.R.id.button1, android.R.id.button2, android.R.id.button3};
                 for (int id : ids) { Button b = d.getButton(id == android.R.id.button1 ? android.app.AlertDialog.BUTTON_POSITIVE : id == android.R.id.button2 ? android.app.AlertDialog.BUTTON_NEGATIVE : android.app.AlertDialog.BUTTON_NEUTRAL); if (b != null) { b.setTextColor(primary); b.setAllCaps(false); b.setTextSize(15); } }
                 TextView t = d.findViewById(android.R.id.message); if (t != null) t.setTextColor(text);
-                int tid = c.getResources().getIdentifier("alertTitle", "id", "android"); TextView tt = d.findViewById(tid); if (tt != null) tt.setTextColor(text);
+                int tid = c.getResources().getIdentifier("alertTitle", "id", "android"); TextView tt = d.findViewById(tid);
+                if (tt != null) {
+                    tt.setTextColor(text);
+                    if (ar) {   // Arabic titles start from the right like the body (Basem, Dec 29)
+                        tt.setGravity(android.view.Gravity.RIGHT | android.view.Gravity.CENTER_VERTICAL);
+                        tt.setTextAlignment(TextView.TEXT_ALIGNMENT_VIEW_END);
+                        tt.setTextDirection(TextView.TEXT_DIRECTION_RTL);
+                    }
+                }
+                if (ar) d.getWindow().getDecorView().setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);
                 return d;
             }
         };
