@@ -28,6 +28,10 @@ public class Join40Test {
     private void layout() {
         View v=a.getWindow().getDecorView(); v.measure(View.MeasureSpec.makeMeasureSpec(1080,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(2280,View.MeasureSpec.EXACTLY)); v.layout(0,0,1080,2280);
     }
+    private void mapAt(double zoom,double e,double n) {
+        double[] ll=CRS.toLatLon(e,n); a.map.setMaxZoomLevel(22.0);
+        a.map.getController().setZoom(zoom); a.map.getController().setCenter(new GeoPoint(ll[0],ll[1])); layout();
+    }
     private void map(double zoom) {
         double[] ll=CRS.toLatLon(E,N); a.map.setMaxZoomLevel(22.0);
         a.map.getController().setZoom(zoom); a.map.getController().setCenter(new GeoPoint(ll[0],ll[1])); layout();
@@ -76,6 +80,59 @@ public class Join40Test {
         line(p(-8,0,10),p(0,0,12)); line(p(0,0,15),p(8,0,17)); line(p(0,0,9),p(0,8,1)); all();
         a.cad.joinSelected(); a.cad.confirmJoin(); assertFalse(a.store.canUndo()); assertEquals(3,a.store.lines.size());
         a.store.lines.get(1).pts.get(0)[0]=E+.251; select(0,1); a.cad.joinSelected(); a.cad.confirmJoin(); assertEquals(3,a.store.lines.size());
+    }
+    @Test public void farShapeIsLeftOutAndTheTouchingOnesJoin() throws Exception {
+        line(p(-8,0,10),p(0,0,12)); line(p(0,0,15),p(8,0,17)); Store.SLine far=line(p(25,25,1),p(35,35,2));
+        select(0,1,2); a.afterEdit(); map(20); a.cad.joinSelected();
+        assertEquals(3,a.store.lines.size()); assertFalse(a.store.canUndo());
+        shot("far-left-out"); a.cad.confirmJoin();
+        assertEquals(2,a.store.lines.size()); assertTrue(a.store.lines.contains(far));
+        assertEquals(2,far.pts.size()); assertEquals(4,a.store.lines.get(0).pts.size());
+        shot("far-joined"); assertTrue(a.store.undo()); assertEquals(3,a.store.lines.size());
+    }
+    @Test public void farShapeSelectedFirstDoesNotBlockTheTouchingPair() {
+        Store.SLine far=line(p(25,25,1),p(35,35,2)); line(p(-8,0,10),p(0,0,12)); line(p(0,0,15),p(8,0,17));
+        select(0,1,2); a.cad.joinSelected(); a.cad.confirmJoin();
+        assertEquals(2,a.store.lines.size()); assertTrue(a.store.lines.contains(far)); assertEquals(2,far.pts.size());
+        assertTrue(a.store.lines.stream().anyMatch(l -> l!=far && l.pts.size()==4));
+    }
+    @Test public void joinToleranceComesFromSettings() {
+        line(p(-8,0,10),p(0,0,12)); line(p(.10,0,12),p(8,0,12)); select(0,1);
+        a.store.prefs.edit().putFloat("joinTol",0.05f).apply();
+        a.cad.joinSelected(); a.cad.confirmJoin();
+        assertEquals(2,a.store.lines.size()); assertFalse(a.store.canUndo());
+        a.store.prefs.edit().putFloat("joinTol",0.25f).apply();
+        a.cad.joinSelected(); a.cad.confirmJoin(); assertEquals(1,a.store.lines.size());
+        a.store.prefs.edit().remove("joinTol").apply(); assertEquals(0.25,a.cad.joinLimit(),0.0001);
+    }
+    @Test public void ignoreElevationsJoinsTheLineOnOneLevel() throws Exception {
+        line(p(-8,0,10),p(0,0,12)); line(p(0,0,15),p(8,0,17)); select(0,1);
+        a.cad.joinSelected(); a.cad.confirmJoin(); assertEquals(1,a.store.lines.size());
+        assertTrue(vertex(0,0,12)); assertTrue(vertex(0,0,15)); assertTrue(a.store.undo());
+        select(0,1); a.afterEdit(); map(20); a.cad.joinSelected(); a.cad.joinIgnoreElevation(); shot("ignore-levels-review");
+        a.cad.confirmJoin(); assertEquals(1,a.store.lines.size());
+        assertEquals(3,a.store.lines.get(0).pts.size());
+        assertEquals(1,a.store.lines.get(0).pts.stream().filter(q -> q[0]==E && q[1]==N).count());   // one point, one level at the joint
+        assertTrue(a.store.lines.get(0).pts.stream().anyMatch(q -> q[0]==E-8 && q[2]==10));
+        assertTrue(a.store.lines.get(0).pts.stream().anyMatch(q -> q[0]==E+8 && q[2]==17));
+    }
+    @Test public void defaultToleranceJoins24cmAndRejects26cm() {
+        line(p(-8,0,10),p(0,0,12)); line(p(.24,0,12),p(8,0,12)); select(0,1);
+        a.cad.joinSelected(); a.cad.confirmJoin(); assertEquals(1,a.store.lines.size());
+        assertTrue(a.store.undo()); assertEquals(2,a.store.lines.size());
+        a.store.lines.get(1).pts.get(0)[0]=E+.26; select(0,1);
+        a.cad.joinSelected(); a.cad.confirmJoin(); assertEquals(2,a.store.lines.size()); assertFalse(a.store.canUndo());
+    }
+    @Test public void ignoreElevationsKeepsTheHorizontalTolerance() {
+        line(p(-8,0,10),p(0,0,12)); line(p(.30,0,15),p(8,0,17)); select(0,1);
+        a.cad.joinSelected(); a.cad.joinIgnoreElevation(); a.cad.confirmJoin();
+        assertEquals(2,a.store.lines.size()); assertFalse(a.store.canUndo());
+        a.store.lines.get(1).pts.get(0)[0]=E+.10; select(0,1);
+        a.cad.joinSelected(); a.cad.joinIgnoreElevation(); a.cad.confirmJoin();
+        assertEquals(1,a.store.lines.size());
+        assertTrue(a.store.undo()); assertEquals(2,a.store.lines.size());
+        assertTrue(a.store.lines.get(0).pts.stream().anyMatch(q -> q.length==3 && q[2]==12));
+        assertTrue(a.store.lines.get(1).pts.stream().anyMatch(q -> q.length==3 && q[2]==15));
     }
     @Test public void rejoinClosedLoopDropsOnlyExactDuplicate() {
         line(p(0,0,3),p(8,0,4)); line(p(8,8,5),p(8,0,4)); line(p(0,8,6),p(8,8,5)); line(p(0,0,3),p(0,8,6)); all();

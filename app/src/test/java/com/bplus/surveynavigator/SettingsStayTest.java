@@ -91,6 +91,17 @@ public class SettingsStayTest {
         }
     }
 
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test public void joinToleranceDefaultsTo25cmAndStaysInSettings() throws Exception {
+        assertEquals(0.25f, a.store.prefs.getFloat("joinTol", 0.25f), 0f);
+        assertNotNull(find(a.getWindow().getDecorView(), "Join tolerance"));
+        assertNotNull(find(a.getWindow().getDecorView(), "25 cm"));
+        int y = moveToCard(1, 0); assertTrue(y > 0);
+        capture("join-tolerance-setting.png");
+        pick("Join tolerance", "10 cm");
+        stays(); assertEquals(0.10f, a.store.prefs.getFloat("joinTol", 0.25f), 1e-6f);
+        assertNotNull(find(a.getWindow().getDecorView(), "10 cm"));
+    }
     @Test public void geoidAndFixedMapShortcutsSurviveExplicitNavigation() {
         moveToCard(4, 10);
         press("EGM2008"); stays(); assertEquals("egm2008", Geoid.model(a));

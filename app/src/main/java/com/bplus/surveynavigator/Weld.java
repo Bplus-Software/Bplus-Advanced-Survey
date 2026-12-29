@@ -18,6 +18,8 @@ final class Weld {
         final List<double[]> points = new ArrayList<>();
         final List<Joint> joints = new ArrayList<>();
         boolean closed;
+        boolean zIgnored;   // the joints took the earlier elevation instead of keeping a step
+        double zLevel=Double.NaN;   // the elevation the ignored joints were set to
     }
     static double gap(Crs crs, double[] a,double[] b) {
         if (!crs.geographic) return Math.hypot(a[0]-b[0],a[1]-b[1]);
@@ -29,8 +31,10 @@ final class Weld {
     private static double[] endpoint(List<List<double[]>> p,int e) {
         List<double[]> part=p.get(e/2); return part.get(e%2==0?0:part.size()-1);
     }
-    /** Each endpoint has at most one mutual match; reject branches, disconnected sets and ties. */
-    static Plan plan(List<List<double[]>> parts,Crs crs) {
+    static Plan plan(List<List<double[]>> parts,Crs crs) { return plan(parts,crs,LIMIT,false); }
+    /** Each endpoint has at most one mutual match; reject branches, disconnected sets and ties.
+     *  ignoreZ welds across an elevation step: the later point takes the earlier elevation, so the result is one level. */
+    static Plan plan(List<List<double[]>> parts,Crs crs,double limit,boolean ignoreZ) {
         if (parts.size()<2 || parts.size()>MAX_PARTS) return null;
         int n=parts.size()*2;
         for(List<double[]> p:parts) if(p.size()<2) return null;
@@ -40,7 +44,7 @@ final class Weld {
             for(int j=0;j<n;j++) {
                 if(i/2==j/2) continue;
                 double d=gap(crs,endpoint(parts,i),endpoint(parts,j));
-                if(!Double.isFinite(d) || d>LIMIT || d>nearest+SAME) continue;
+                if(!Double.isFinite(d) || d>limit || d>nearest+SAME) continue;
                 if(d<nearest-SAME) { nearest=d; mates[i]=j; }
                 else { nearest=Math.min(nearest,d); mates[i]=-2; }
             }
@@ -52,14 +56,23 @@ final class Weld {
         }
         if(ends!=0 && ends!=2) return null;
         Plan out=new Plan(); out.closed=ends==0;
-        boolean[] used=new boolean[parts.size()]; int count=0, at=start;
+        boolean[] used=new boolean[parts.size()]; int count=0, at=start, lastPart=-1;
         do {
             int part=at/2; if(used[part]) return null; used[part]=true; count++;
             List<double[]> seq=parts.get(part); boolean forward=at%2==0;
             for(int k=0;k<seq.size();k++) {
                 double[] p=seq.get(forward?k:seq.size()-1-k);
-                if(k==0 && !out.points.isEmpty() && duplicate(crs,out.points.get(out.points.size()-1),p)) continue;
-                out.points.add(p.clone());
+                if(k==0 && !out.points.isEmpty()) {
+                    double[] prev=out.points.get(out.points.size()-1);
+                    if(ignoreZ && prev.length>2 && p.length>2 && prev[2]!=p[2]) {
+                        // Ignore the step: one level at the joint, taken from the part that comes first in the selection.
+                        if(lastPart>=0 && part<lastPart) { out.zLevel=p[2]; prev[2]=p[2]; }
+                        else { out.zLevel=prev[2]; p=new double[]{p[0],p[1],prev[2]}; }
+                        out.zIgnored=true;
+                    }
+                    if(duplicate(crs,prev,p)) continue;
+                }
+                out.points.add(p.clone()); lastPart=part;
             }
             int next=mates[at^1];
             if(next>=0) { double[] a=endpoint(parts,at^1), b=endpoint(parts,next); out.joints.add(new Joint(a,b,gap(crs,a,b))); }

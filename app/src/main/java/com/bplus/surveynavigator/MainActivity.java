@@ -4023,6 +4023,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         ce.addView(valueRow(ui.t("Snap distance", "مسافة الالتقاط"), ui.t("About 2 mm on screen", "حوالي 2 ملم على الشاشة"), st + " px", v -> optionSheet(ui.t("Snap distance", "مسافة الالتقاط"), new String[]{"12", "16", "24", "32", "48"}, new String[]{"12 px", "16 px", "24 px", "32 px", "48 px"}, String.valueOf(st), x -> { store.prefs.edit().putInt("snapTol", Integer.parseInt(x)).apply(); applySettingsChange(); })));
         ce.addView(ui.divider());
         int pr = store.prefs.getInt("prec", 1);
+        ce.addView(ui.divider());
+        float jt = store.prefs.getFloat("joinTol", 0.25f);
+        ce.addView(valueRow(ui.t("Join tolerance", "حساسية الدمج"), ui.t("Line ends this close get welded when you join", "نهايات الخطوط اللي المسافة بينها كده أو أقل تتوصل عند الدمج"), joinTolLabel(jt), v -> optionSheet(ui.t("Join tolerance", "حساسية الدمج"), JOIN_TOL, joinTolNames(), joinTolKey(jt), x -> { store.prefs.edit().putFloat("joinTol", Float.parseFloat(x)).apply(); applySettingsChange(); })));
+        ce.addView(ui.divider());
         ce.addView(valueRow(ui.t("Distance decimals", "الكسور العشرية للمسافات"), ui.t("Shown in every distance and length", "تظهر في كل المسافات والأطوال"), String.valueOf(pr), v -> optionSheet(ui.t("Distance decimals", "الكسور العشرية للمسافات"), new String[]{"0", "1", "2", "3"}, new String[]{"0", "1", "2", "3"}, String.valueOf(pr), x -> { store.prefs.edit().putInt("prec", Integer.parseInt(x)).apply(); applySettingsChange(); })));
         ce.addView(ui.divider());
         final String[] cfv = {"0", "1"}; final String[] cfn = {ui.t("Decimal degrees", "درجات عشرية"), ui.t("Degrees, minutes, seconds", "درجات ودقائق وثوانٍ")};
@@ -4197,6 +4201,20 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     private String trimTol(float f) { return f == (int) f ? String.valueOf((int) f) : String.valueOf(f); }
+    /** Join endpoint tolerance in metres; 0.25 m is the app default (Basem, Dec 29). */
+    private static final String[] JOIN_TOL = {"0", "0.01", "0.05", "0.1", "0.25", "0.5", "1"};
+    private String[] joinTolNames() {
+        return new String[]{ui.t("Exact only", "مطابق تمامًا"), "1 cm", "5 cm", "10 cm", "25 cm", "50 cm", "1 m"};
+    }
+    private static String joinTolKey(float v) {
+        String best = "0.25"; double near = Double.MAX_VALUE;
+        for (String s : JOIN_TOL) { double d = Math.abs(Double.parseDouble(s) - v); if (d < near) { near = d; best = s; } }
+        return best;
+    }
+    private String joinTolLabel(float v) {
+        if (v <= 0) return ui.t("Exact only", "مطابق تمامًا");
+        return v < 1 ? Math.round(v * 100) + " cm" : trimTol(v) + " m";
+    }
 
     private interface StrCb { void on(String v); }
 

@@ -1758,8 +1758,9 @@ final class CadUi {
         final List<Store.SLine> parts;
         final Weld.Plan plan;
         final Crs crs;
-        JoinPreview(String project,List<Store.SLine> parts,Weld.Plan plan,Crs crs) {
-            this.project=project; this.parts=parts; this.plan=plan; this.crs=crs;
+        final int ignored;
+        JoinPreview(String project,List<Store.SLine> parts,Weld.Plan plan,Crs crs,int ignored) {
+            this.project=project; this.parts=parts; this.plan=plan; this.crs=crs; this.ignored=ignored;
         }
     }
     private JoinPreview joinPreview;
@@ -1775,6 +1776,13 @@ final class CadUi {
         joinPreview=null; refreshCard(); map.invalidate(); return true;
     }
     private void joinMessage(String en,String ar) { Toast.makeText(a,ui.t(en,ar),Toast.LENGTH_LONG).show(); }
+    /** Endpoint tolerance the join welds with: Settings > Join tolerance, 0.25 m unless he changed it. */
+    double joinLimit() { return store.prefs.getFloat("joinTol", (float)Weld.LIMIT); }
+    private String joinLimitText() {
+        double v=joinLimit();
+        return ui.ar ? (Math.abs(v-Math.rint(v))<1e-9 ? String.format(Locale.US,"%.0f",v) : String.format(Locale.US,"%.2f",v)) + " م"
+                     : (Math.abs(v-Math.rint(v))<1e-9 ? String.format(Locale.US,"%.0f",v) : String.format(Locale.US,"%.2f",v)) + " m";
+    }
     /** Explicit multi-select joins only its own members. Single select retains nearby-chain discovery, with review. */
     void joinSelected() {
         List<Integer> selected=new ArrayList<>(new LinkedHashSet<>(effLines()));
@@ -1800,16 +1808,61 @@ final class CadUi {
                 List<double[]> path=paths.get(k); double[] first=path.get(0), last=path.get(path.size()-1);
                 for(Iterator<Store.SLine> it=candidates.iterator();it.hasNext();) {
                     Store.SLine l=it.next(); double[] x=l.pts.get(0), y=l.pts.get(l.pts.size()-1);
-                    if(Math.min(Math.min(Weld.gap(crs,first,x),Weld.gap(crs,first,y)),Math.min(Weld.gap(crs,last,x),Weld.gap(crs,last,y)))>Weld.LIMIT) continue;
+                    if(Math.min(Math.min(Weld.gap(crs,first,x),Weld.gap(crs,first,y)),Math.min(Weld.gap(crs,last,x),Weld.gap(crs,last,y)))>joinLimit()) continue;
                     parts.add(l); paths.add(weldPath(l)); it.remove();
                     if(parts.size()>Weld.MAX_PARTS) break;
                 }
             }
         }
-        Weld.Plan plan=Weld.plan(paths,crs);
-        if(plan==null) { joinMessage("Select one continuous path without branches (gaps up to 0.25 m)", "حدد مسارًا متصلًا واحدًا بلا تفرعات (الفجوات حتى ٠٫٢٥ م)"); return; }
+        if(selSet.isEmpty()) {
+            Weld.Plan one=Weld.plan(paths,crs,joinLimit(),false);
+            if(one==null) { joinMessage("Select one continuous path without branches (gaps up to "+joinLimitText()+")", "حدد مسارًا متصلًا واحدًا بلا تفرعات (الفجوات حتى "+joinLimitText()+")"); return; }
+            finishJoinPreview(parts,one,crs,0); return;
+        }
+        // A selected shape that touches nothing else is dropped and the touching ones are joined (Basem, Dec 29).
+        List<List<Store.SLine>> groups=joinClusters(parts,crs,joinLimit());
+        if(groups.stream().noneMatch(g -> g.size()>1)) {
+            joinMessage("Selected shapes do not touch each other (gaps up to "+joinLimitText()+")", "الأشكال المحددة لا تتلامس مع بعضها (الفجوات حتى "+joinLimitText()+")"); return;
+        }
+        groups.sort((x,y) -> y.size()-x.size());   // stable: equal groups keep the selection order
+        for(List<Store.SLine> g:groups) {
+            if(g.size()<2) continue;
+            List<List<double[]>> gp=new ArrayList<>();
+            for(Store.SLine l:g) gp.add(weldPath(l));
+            Weld.Plan p=Weld.plan(gp,crs,joinLimit(),false);
+            if(p==null) continue;
+            finishJoinPreview(g,p,crs,parts.size()-g.size()); return;
+        }
+        joinMessage("Select one continuous path without branches (gaps up to "+joinLimitText()+")", "حدد مسارًا متصلًا واحدًا بلا تفرعات (الفجوات حتى "+joinLimitText()+")");
+    }
+    /** Split a selection into groups whose endpoints touch (within the weld limit); each group welds on its own. */
+    private static List<List<Store.SLine>> joinClusters(List<Store.SLine> parts,Crs crs,double limit) {
+        int n=parts.size(); int[] up=new int[n];
+        for(int i=0;i<n;i++) up[i]=i;
+        for(int i=0;i<n;i++) for(int j=i+1;j<n;j++) {
+            List<double[]> a=weldPath(parts.get(i)), b=weldPath(parts.get(j));
+            double[][] ea={a.get(0),a.get(a.size()-1)}, eb={b.get(0),b.get(b.size()-1)};
+            double best=Double.POSITIVE_INFINITY;
+            for(double[] p:ea) for(double[] q:eb) best=Math.min(best,Weld.gap(crs,p,q));
+            if(best<=limit) { int ri=find(up,i), rj=find(up,j); if(ri!=rj) up[ri]=rj; }
+        }
+        LinkedHashMap<Integer,List<Store.SLine>> byRoot=new LinkedHashMap<>();
+        for(int i=0;i<n;i++) byRoot.computeIfAbsent(find(up,i),k -> new ArrayList<>()).add(parts.get(i));
+        return new ArrayList<>(byRoot.values());
+    }
+    private static int find(int[] up,int i) { while(up[i]!=i) { up[i]=up[up[i]]; i=up[i]; } return i; }
+    /** Join across an elevation step: the later part takes the earlier elevation, so the result is one level. */
+    void joinIgnoreElevation() {
+        JoinPreview p=joinPreview; if(p==null) return;
+        List<List<double[]>> paths=new ArrayList<>();
+        for(Store.SLine l:p.parts) paths.add(weldPath(l));
+        Weld.Plan plan=Weld.plan(paths,p.crs,joinLimit(),true);
+        if(plan==null) { joinMessage("These parts cannot be joined into one path", "لا يمكن دمج هذه الأجزاء في مسار واحد"); return; }
+        joinPreview=new JoinPreview(p.project,p.parts,plan,p.crs,p.ignored); refreshCard(); map.invalidate();
+    }
+    private void finishJoinPreview(List<Store.SLine> parts,Weld.Plan plan,Crs crs,int ignored) {
         cornerReset(); breakOp=false; breakReset(); cancelBoxPending(); boxArm=boxActive=false;
-        joinPreview=new JoinPreview(store.currentId(),parts,plan,crs); refreshCard(); map.invalidate();
+        joinPreview=new JoinPreview(store.currentId(),parts,plan,crs,ignored); refreshCard(); map.invalidate();
     }
     void confirmJoin() {
         JoinPreview preview=joinPreview;
@@ -1829,9 +1882,12 @@ final class CadUi {
         for(Weld.Joint j:p.plan.joints) { if(j.gap>Weld.SAME) { count++; max=Math.max(max,j.gap); } if(j.zStep()) steps++; }
         card.addView(t(ui.t("Parts: ","الأجزاء: ")+p.parts.size()+ui.t(" · Result: one shape"," · النتيجة: شكل واحد"),14,ui.text,true));
         if(count>0) card.addView(t(ui.t("Gaps: ", "الفجوات: ")+count+ui.t(" · largest ", " · أكبرها ")+String.format(Locale.US,"%.3f",max)+ui.t(" m", " م"),13,ui.text,false),ui.lp(-1,-2,0,4,0,0));
-        if(steps>0) card.addView(t(ui.t("Different elevations kept as recorded", "المناسيب المختلفة تبقى كما هي"),13,ui.text,false),ui.lp(-1,-2,0,4,0,0));
+        if(p.plan.zIgnored) card.addView(t(ui.t("Elevations ignored: one level at "+String.format(Locale.US,"%.3f",p.plan.zLevel)+" m", "تم تجاهل المناسيب: منسوب واحد عند "+String.format(Locale.US,"%.3f",p.plan.zLevel)+" م"),13,ui.text,false),ui.lp(-1,-2,0,4,0,0));
+        else if(steps>0) card.addView(t(ui.t("Different elevations kept as recorded", "المناسيب المختلفة تبقى كما هي"),13,ui.text,false),ui.lp(-1,-2,0,4,0,0));
+        if(p.ignored>0) card.addView(t(ui.t(p.ignored==1?"Left out: 1 shape not touching the rest":"Left out: "+p.ignored+" shapes not touching the rest", p.ignored==1?"مستبعد: شكل واحد لا يلمس الباقي":"مستبعد: "+p.ignored+" أشكال لا تلمس الباقي"),13,ui.sub,false),ui.lp(-1,-2,0,4,0,0));
         if(p.parts.stream().anyMatch(Store.SLine::isArc)) card.addView(t(ui.t("Arcs become short segments in the joined shape", "تتحول الأقواس إلى مقاطع قصيرة في الشكل المدمج"),12,ui.sub,false),ui.lp(-1,-2,0,4,0,0));
-        actionRow(card,46,8,btn(ui.t("Join", "دمج"),true,v->confirmJoin()));
+        if(steps>0 && !p.plan.zIgnored) actionRow(card,46,8,btn(ui.t("Ignore elevations", "تجاهل المناسيب"),false,v->joinIgnoreElevation()),btn(ui.t("Join", "دمج"),true,v->confirmJoin()));
+        else actionRow(card,46,8,btn(ui.t("Join", "دمج"),true,v->confirmJoin()));
     }
 
     /** Explode the selected shape into plain 2-point open line segments on the same layer and color. One undo. */
