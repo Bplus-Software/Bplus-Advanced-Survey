@@ -67,6 +67,25 @@ public final class DrawGeo {
 
     /** Mid point of the arc from A to B with radius r, so the arc can be stored as start/mid/end (Basem, Dec 29: قوس بنقطتين ونصف قطر).
         large=false is the minor arc, true the major one. Null when r is shorter than half the chord or the points coincide. */
+    /** True when a path turns by more than 10 degrees at vertex i: the handles of a joined arc sit on its real corners only. */
+    public static boolean turnsAt(java.util.List<double[]> p, int i) {
+        int n = p.size(); if (n < 3) return true;
+        double[] b = p.get(i);
+        double[] a = null, d = null;
+        for (int s = 1; s < n && a == null; s++) {   // the nearest distinct neighbours: a join can repeat a corner point
+            double[] q = p.get((i - s + n) % n);
+            if (Math.hypot(b[0] - q[0], b[1] - q[1]) > 1e-9) a = q;
+        }
+        for (int s = 1; s < n && d == null; s++) {
+            double[] q = p.get((i + s) % n);
+            if (Math.hypot(b[0] - q[0], b[1] - q[1]) > 1e-9) d = q;
+        }
+        if (a == null || d == null) return false;
+        double ux = b[0] - a[0], uy = b[1] - a[1], vx = d[0] - b[0], vy = d[1] - b[1];
+        double lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy);
+        if (lu < 1e-12 || lv < 1e-12) return false;
+        return (ux * vx + uy * vy) / (lu * lv) < Math.cos(Math.toRadians(10));   // a bend of more than 10 degrees
+    }
     public static double[] arcMidFromChord(double ax, double ay, double bx, double by, double r, boolean large) {
         return arcMidFromChord(ax, ay, bx, by, r, large, 1);
     }

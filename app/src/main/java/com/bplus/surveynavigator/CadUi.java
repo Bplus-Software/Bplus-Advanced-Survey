@@ -808,6 +808,7 @@ final class CadUi {
                     : mode == RECT ? ui.t(draft.isEmpty() ? "Rectangle: first corner" : "Rectangle: opposite corner", draft.isEmpty() ? "المستطيل: الركن الأول" : "المستطيل: الركن المقابل")
                     : mode == LEADER ? ui.t(draft.isEmpty() ? "Leader: the point to show (arrow)" : draft.size() == 1 ? "Leader: the bend" : "Leader: where the text goes", draft.isEmpty() ? "خط الإشارة: النقطة المشار إليها (السهم)" : draft.size() == 1 ? "خط الإشارة: نقطة الكسر" : "خط الإشارة: مكان النص")
                     : (mode == CIRCLE ? ui.t(draft.isEmpty() ? "Center of the circle" : circleTyped ? "Enter circle size" : "A point on the circle", draft.isEmpty() ? "مركز الدائرة" : circleTyped ? "أدخل مقاس الدائرة" : "نقطة على المحيط")
+                                      : arcSidePick != 0 ? ui.t("Arc: tap the side the curve bulges to", "القوس: المس الجهة التي يتقوس ناحيتها")
                                       : arcRadius ? ui.t(draft.isEmpty() ? "Arc: start point" : "Arc: end point", draft.isEmpty() ? "القوس: نقطة البداية" : "القوس: نقطة النهاية")
                                       : ui.t(draft.size() < 2 ? "Arc: start, then middle" : "Arc: end point", draft.size() < 2 ? "القوس: البداية ثم الوسط" : "القوس: نقطة النهاية")), 12, snapTo != null ? 0xFF2F9E44 : ui.sub, false);
             r0.addView(hint, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -1884,7 +1885,11 @@ final class CadUi {
         if(!Objects.equals(preview.project,store.currentId()) || !store.lines.containsAll(preview.parts)
                 || preview.parts.stream().anyMatch(l -> !joinVisible(l))) { cancelJoin(); return; }
         store.pushUndo();
-        Store.SLine line=preview.parts.get(0); line.kind=""; line.param=0; line.closed=preview.plan.closed;
+        Store.SLine line=preview.parts.get(0);
+        int keptColor=Aci.lineColor(line, ui.dark);   // the colour he saw before the join, so a closed result does not turn red (Basem, Dec 29)
+        line.kind=""; line.param=0; line.closed=preview.plan.closed;
+        if (keptColor == 0xFF000000) { line.color = 7; line.colorRgb = 0; }   // pure black cannot ride in colorRgb (0 means "unset")
+        else { line.color = 0; line.colorRgb = keptColor & 0x00FFFFFF; }
         line.pts=preview.plan.points;
         for(int i=1;i<preview.parts.size();i++) store.lines.remove(preview.parts.get(i));
         store.edited(); clearSel(); a.deselectPoint(); changed();
@@ -2645,7 +2650,14 @@ final class CadUi {
         if (enabled) cell.setOnClickListener(cb); else cell.setAlpha(0.45f);
         return cell;
     }
-    private void toggleExpand(int k) { cardExpand = cardExpand == k ? 0 : k; refreshCard(); }
+    private void toggleExpand(int k) {
+        cardExpand = cardExpand == k ? 0 : k; refreshCard();
+        // The card can be scrolled down when a property is tapped; the picker opens above, so bring it into view (Basem, Dec 29)
+        if (cardExpand != 0 && card.getParent() instanceof android.widget.ScrollView) {
+            android.widget.ScrollView sv = (android.widget.ScrollView) card.getParent();
+            sv.post(() -> sv.smoothScrollTo(0, 0));
+        }
+    }
     /** One labeled chip for the inline pickers; the current value is highlighted. */
     private TextView chip(String label, boolean on, View.OnClickListener cb) {
         TextView ch = t(label, 13, on ? ui.onPrimary : ui.text, on);
@@ -3170,6 +3182,21 @@ final class CadUi {
     }
 
     /** Side of the chord A->B that a screen point falls on: +1 is the side the "right" chip gives. */
+    /** The arc the side pick is about to make, drawn under the crosshair: the side comes from where the crosshair sits,
+        never from a third point (Basem, Dec 29: the pick looked like it was adding a point). */
+    List<double[]> arcSidePreview() {
+        if (arcSidePick == 0 || arcPickR <= 0 || draft.size() < 2 || mode != ARC) return null;
+        Crs c = Crs.fromKey(store.crsKey());
+        double[] A = c.fromLatLon(draft.get(0)[0], draft.get(0)[1]), B = c.fromLatLon(draft.get(1)[0], draft.get(1)[1]);
+        double[] tg = target(); Projection pr = map.getProjection(); Point t = new Point();
+        pr.toPixels(new GeoPoint(tg[0], tg[1]), t);
+        int sd = sideOfTap(draft.get(0)[0], draft.get(0)[1], draft.get(1)[0], draft.get(1)[1], t.x, t.y);
+        double[] M = DrawGeo.arcMidFromChord(A[0], A[1], B[0], B[1], arcPickR, arcPickLarge, sd);
+        if (M == null) return null;
+        List<double[]> out = new ArrayList<>();
+        for (double[] en : DrawGeo.arcTessellate(A[0], A[1], M[0], M[1], B[0], B[1])) out.add(c.toLatLon(en[0], en[1]));
+        return out;
+    }
     private int sideOfTap(double ax, double ay, double bx, double by, float x, float y) {
         Projection pr = map.getProjection(); Point pa = new Point(), pb = new Point();
         pr.toPixels(new GeoPoint(ax, ay), pa); pr.toPixels(new GeoPoint(bx, by), pb);
@@ -4091,12 +4118,16 @@ final class CadUi {
         void anchors(Canvas c, Projection pr, List<double[]> p, int color) {
             for (double[] q : p) { pr.toPixels(new GeoPoint(q[0], q[1]), t0); dot.setStyle(Paint.Style.FILL); dot.setColor(Color.WHITE); c.drawRect(t0.x - 11, t0.y - 11, t0.x + 11, t0.y + 11, dot); dot.setColor(color); c.drawRect(t0.x - 7, t0.y - 7, t0.x + 7, t0.y + 7, dot); }
         }
+        /** True when the path actually turns at vertex i, so a joined arc keeps its line clean instead of a dot per segment. */
+        private boolean corner(List<double[]> p, int i) { return DrawGeo.turnsAt(p, i); }
         void draw(Canvas c, Projection pr, List<double[]> p, boolean closed, int color, boolean sq, boolean lbl) {
             if (p.isEmpty()) return; Path path = new Path();
             for (int i = 0; i < p.size(); i++) { pr.toPixels(new GeoPoint(p.get(i)[0], p.get(i)[1]), t0); if (i == 0) path.moveTo(t0.x, t0.y); else path.lineTo(t0.x, t0.y); }
             if (closed && p.size() > 2) { path.close(); fill.setColor((color & 0x00FFFFFF) | 0x33000000); c.drawPath(path, fill); }
             ln.setColor(color); ln.setStrokeWidth(sq ? 8 : 6); c.drawPath(path, ln);
+            boolean sparse = p.size() > 8;   // a joined arc is dozens of points: handles only on the real corners, not on every segment
             for (int i = 0; i < p.size(); i++) {
+                if (sparse && !corner(p, i)) continue;
                 pr.toPixels(new GeoPoint(p.get(i)[0], p.get(i)[1]), t0); dot.setStyle(Paint.Style.FILL); dot.setColor(Color.WHITE);
                 if (sq) { c.drawRect(t0.x - 11, t0.y - 11, t0.x + 11, t0.y + 11, dot); dot.setColor(color); c.drawRect(t0.x - 7, t0.y - 7, t0.x + 7, t0.y + 7, dot); }
                 else { c.drawCircle(t0.x, t0.y, 13, dot); dot.setColor(color); c.drawCircle(t0.x, t0.y, 9, dot); }
@@ -4470,7 +4501,11 @@ final class CadUi {
                     ln.setColor(ORANGE); ln.setStrokeWidth(8); c.drawPath(ap, ln);
                     Point[] an = {qa, qm, qb};   // three anchors only: start, on-arc, end
                     for (Point q : an) { dot.setStyle(Paint.Style.FILL); dot.setColor(Color.WHITE); c.drawRect(q.x - 11, q.y - 11, q.x + 11, q.y + 11, dot); dot.setColor(ORANGE); c.drawRect(q.x - 7, q.y - 7, q.x + 7, q.y + 7, dot); }
-                } else draw(c, pr, lls(l), l.closed, ORANGE, mode != VERTEX && l.isPlain(), true);
+                } else {
+                    // The selected shape keeps its own colour inside an orange halo, so a colour change is visible at once (Basem, Dec 29)
+                    strokePath(c, pr, lls(l), 0x66CF5E12, 11);
+                    draw(c, pr, lls(l), l.closed, Aci.lineColor(l, ui.dark), mode != VERTEX && l.isPlain(), true);
+                }
                 if (mode == VERTEX) { handles(c, pr, l); midHandles(c, pr, l); }
                 if (l.isCloud() && !l.pts.isEmpty() && !copyActive()) { double[] ce = centreOf(l); double[] q = Crs.fromKey(l.crs).toLatLon(ce[0], ce[1]); pr.toPixels(new GeoPoint(q[0], q[1]), t0); moveHandle(c, t0.x, t0.y, ui.dp(15)); }   // cloud move disc (approved Dec 9)
                 if (copyActive() && l == copyShape && !l.pts.isEmpty()) { double[] ce = centreOf(l); double[] q = Crs.fromKey(l.crs).toLatLon(ce[0], ce[1]); pr.toPixels(new GeoPoint(q[0], q[1]), t0); moveHandle(c, t0.x, t0.y, ui.dp(18)); } }
@@ -4486,6 +4521,11 @@ final class CadUi {
                     Crs rc = Crs.fromKey(store.crsKey()); double[] tg = target(); List<double[]> k = DrawGeo.rectCorners(rc.fromLatLon(draft.get(0)[0], draft.get(0)[1]), rc.fromLatLon(tg[0], tg[1]));
                     if (k != null) { List<double[]> kk = new ArrayList<>(); for (double[] d : k) kk.add(rc.toLatLon(d[0], d[1])); draw(c, pr, kk, true, ORANGE, false, true); }
                     double[] q0 = draft.get(0); pr.toPixels(new GeoPoint(q0[0], q0[1]), t0); dot.setStyle(Paint.Style.FILL); dot.setColor(Color.WHITE); c.drawCircle(t0.x, t0.y, 13, dot); dot.setColor(ORANGE); c.drawCircle(t0.x, t0.y, 9, dot);
+                } else if (mode == ARC && arcSidePreview() != null) {
+                    draw(c, pr, arcSidePreview(), false, ORANGE, false, true);
+                    for (double[] q : new double[][]{draft.get(0), draft.get(1)}) {
+                        pr.toPixels(new GeoPoint(q[0], q[1]), t0); dot.setStyle(Paint.Style.FILL); dot.setColor(Color.WHITE); c.drawCircle(t0.x, t0.y, 13, dot); dot.setColor(ORANGE); c.drawCircle(t0.x, t0.y, 9, dot);
+                    }
                 } else {
                     List<double[]> p = new ArrayList<>(draft); boolean live = !measured; if (live) p.add(target());
                     if (curveDraw && mode == LINE && p.size() >= 3) draw(c, pr, smoothPath(p, 12), false, ORANGE, false, true);
