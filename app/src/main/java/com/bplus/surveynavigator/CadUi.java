@@ -272,13 +272,13 @@ final class CadUi {
     void updateUndo() { if (undoB == null) return; undoB.setAlpha(store.canUndo() ? 1f : 0.6f); redoB.setAlpha(store.canRedo() ? 1f : 0.6f); }
 
     // ------------------------------------------------------------ state
-    boolean cloudDraw, dimDiam, circleTyped, arcRadius; String dimA = "", dimB = ""; int dimDir = -1;
+    boolean cloudDraw, dimDiam, circleTyped, arcRadius, curveDraw; String dimA = "", dimB = ""; int dimDir = -1;
     // "tap the map to choose the side" for the two-point arc: 0 off, 1 creating, 2 editing an existing arc
     int arcSidePick; double arcPickR; boolean arcPickLarge; int arcPickLine = -1;
     void resetDims() { circleTyped = false; dimDiam = false; arcRadius = false; dimA = ""; dimB = ""; dimDir = -1; }
     void setMode(int m) {
         cancelCopy();
-        hideDrawRow(); joinPreview=null; cloudDraw = false; resetDims(); cornerReset(); curveInfo = null;
+        hideDrawRow(); joinPreview=null; cloudDraw = false; curveDraw = false; arcSidePick = 0; resetDims(); cornerReset(); curveInfo = null;
         if (m == mode && m != SELECT) m = SELECT;
         if (m != SELECT) { cancelBoxPending(); boxArm = false; boxActive = false; spotLat = null; spotLon = null; }   // the window gesture only lives in Select (Box merged, approved Dec 10)
         mode = m; breakOp = false; draft.clear(); measured = false; snapTo = null; snapZ = Double.NaN;
@@ -781,6 +781,15 @@ final class CadUi {
             card.addView(pa, new LinearLayout.LayoutParams(-1, -2));
             return;
         }
+        if (mode == LINE) {   // straight or curved while connecting points (Basem, Dec 29)
+            LinearLayout r0 = ui.hbox();
+            TextView hint = t(snapTo != null ? ui.t("Snap: ", "التقاط: ") + snapLabel : ui.t(draft.isEmpty() ? "Line: tap the first point" : "Line: tap the next point", draft.isEmpty() ? "الخط: المس النقطة الأولى" : "الخط: المس النقطة التالية"), 12, snapTo != null ? 0xFF2F9E44 : ui.sub, false);
+            r0.addView(hint, new LinearLayout.LayoutParams(0, -2, 1f));
+            r0.addView(sq("magnet", snapOn, v -> { snapOn = !snapOn; store.prefs.edit().putBoolean("snap", snapOn).apply(); moved(); refreshCard(); }), new LinearLayout.LayoutParams(ui.dp(40), ui.dp(34)));
+            addDrawHeader(r0);
+            card.addView(chipRow(ui.t("Shape", "الشكل"), new String[]{ui.t("Straight", "مستقيم"), ui.t("Curved", "منحنى")}, curveDraw ? 1 : 0,
+                    i -> { curveDraw = i == 1; refreshCard(); map.invalidate(); }), ui.lp(-1, -2, 0, 4, 0, 6));
+        }
         if (mode == CIRCLE || mode == ARC || mode == RECT || mode == LEADER) {
             LinearLayout r0 = ui.hbox(); TextView hint = t(snapTo != null ? ui.t("Snap: ", "التقاط: ") + snapLabel
                     : mode == RECT ? ui.t(draft.isEmpty() ? "Rectangle: first corner" : "Rectangle: opposite corner", draft.isEmpty() ? "المستطيل: الركن الأول" : "المستطيل: الركن المقابل")
@@ -1086,10 +1095,28 @@ final class CadUi {
         finishDraft(mode == AREA);
     }
 
+    /** A smooth curve through the drawn points (Catmull-Rom), so a line can be drawn curved instead of straight (Basem, Dec 29). */
+    static List<double[]> smoothPath(List<double[]> p, int per) {
+        if (p == null || p.size() < 3) return p;
+        List<double[]> out = new ArrayList<>();
+        for (int i = 0; i < p.size() - 1; i++) {
+            double[] p0 = p.get(Math.max(0, i - 1)), p1 = p.get(i), p2 = p.get(i + 1), p3 = p.get(Math.min(p.size() - 1, i + 2));
+            for (int k = 0; k < per; k++) {
+                double t = k / (double) per, t2 = t * t, t3 = t2 * t;
+                double x = 0.5 * (2 * p1[0] + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3);
+                double y = 0.5 * (2 * p1[1] + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
+                out.add(new double[]{x, y});
+            }
+        }
+        out.add(p.get(p.size() - 1));
+        return out;
+    }
+
     void finishDraft(boolean closed) {
         store.pushUndo();
         Store.SLine l = new Store.SLine(); l.crs = store.crsKey(); l.layer = DRAW; l.closed = closed;
-        for (double[] p : draft) { double[] en = toCrs(p); l.pts.add(p.length > 2 ? new double[]{en[0], en[1], p[2]} : en); }
+        List<double[]> src = curveDraw && !closed ? smoothPath(new ArrayList<>(draft), 12) : draft;
+        for (double[] p : src) { double[] en = toCrs(p); l.pts.add(p.length > 2 ? new double[]{en[0], en[1], p[2]} : en); }
         store.lines.add(l); store.edited(); draft.clear(); measured = false; mode = SELECT; refreshBar();
         selKind = 1; selIdx = store.lines.size() - 1; cross.setVisibility(View.GONE); a.deselectPoint();
         Toast.makeText(a, ui.t("Saved in the project", "تم الحفظ في المشروع"), Toast.LENGTH_SHORT).show(); changed();
@@ -4375,7 +4402,8 @@ final class CadUi {
                     double[] q0 = draft.get(0); pr.toPixels(new GeoPoint(q0[0], q0[1]), t0); dot.setStyle(Paint.Style.FILL); dot.setColor(Color.WHITE); c.drawCircle(t0.x, t0.y, 13, dot); dot.setColor(ORANGE); c.drawCircle(t0.x, t0.y, 9, dot);
                 } else {
                     List<double[]> p = new ArrayList<>(draft); boolean live = !measured; if (live) p.add(target());
-                    draw(c, pr, p, mode == AREA, ORANGE, false, true);
+                    if (curveDraw && mode == LINE && p.size() >= 3) draw(c, pr, smoothPath(p, 12), false, ORANGE, false, true);
+                    else draw(c, pr, p, mode == AREA, ORANGE, false, true);
                 }
             }
             if(joinPreview!=null) {

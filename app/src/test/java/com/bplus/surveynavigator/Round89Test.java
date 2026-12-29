@@ -113,6 +113,23 @@ public class Round89Test {
         assertTrue("the cap is above 22", a.map.getMaxZoomLevel() >= 24.0);
     }
 
+    @Test public void aLineCanBeDrawnCurved() throws Exception {
+        setup();
+        a.cad.setMode(CadUi.LINE);
+        a.cad.curveDraw = true;
+        Crs c = Crs.fromKey(s.crsKey());
+        double[][] en = {{553000, 2734000}, {553020, 2734040}, {553060, 2734050}};
+        for (double[] q : en) { double[] ll = c.toLatLon(q[0], q[1]); a.cad.draft.add(new double[]{ll[0], ll[1]}); }
+        a.cad.finishDraft(false);
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        assertEquals(1, s.lines.size());
+        Store.SLine l = s.lines.get(0);
+        assertTrue("a curved line is stored as a smooth path, not three corners", l.pts.size() > 20);
+        assertEquals("it starts where he started", 553000, l.pts.get(0)[0], 0.5);
+        assertEquals("and ends where he ended", 553060, l.pts.get(l.pts.size() - 1)[0], 0.5);
+        for (double[] p : l.pts) { assertTrue(p[0] > 552990 && p[0] < 553070); assertTrue(p[1] > 2733990 && p[1] < 2734060); }
+    }
+
     @Test public void tappingTheMapPicksTheArcSide() throws Exception {
         setup();
         a.cad.setMode(CadUi.ARC); a.cad.arcRadius = true;
@@ -301,6 +318,10 @@ public class Round89Test {
         View lenDlg = org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
         shotNatural(lenDlg, "arc89-6-length", 1080);
         if (org.robolectric.shadows.ShadowDialog.getLatestDialog() != null) org.robolectric.shadows.ShadowDialog.getLatestDialog().dismiss();
+        a.cad.setMode(CadUi.LINE); a.cad.curveDraw = true; a.cad.refreshCard();
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        shot(a.getWindow().getDecorView(), "arc89-8-curved", 1080, 2280);
+        a.cad.setMode(CadUi.SELECT);
         a.cad.selKind = 1; a.cad.selIdx = 0; a.cad.selSet.add(0); a.cad.selSet.add(1); a.cad.selSet.add(2);
         a.cad.refreshCard();
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
