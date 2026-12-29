@@ -338,6 +338,30 @@ final class CadUi {
         float mid = top + (bottom - top) * 0.60f;
         return mid > top + ui.dp(60) ? mid : map.getHeight() / 2f;
     }
+    /** A screen point in the map's own pixel space. The map is rotated about its centre, so with a rotated map a
+        screen point has to be turned back before it can be read as a coordinate; osmdroid's own inverse is used
+        (the same call KmzPreviewMap makes). Without this the point landed beside the X whenever the map was
+        rotated - and the error came and went with the two-finger zoom that also rotates (Basem, Dec 30). */
+    Point mapPx(float x, float y) {
+        float o = map.getMapOrientation();
+        if (o != 0 && map.getWidth() > 0) {
+            // the renderer turns the map by +orientation about the view centre, so undo that turn here
+            // (measured against the drawn pixels: a point at map pixel P is drawn at C + R(+o)(P - C))
+            double a = Math.toRadians(o), cos = Math.cos(a), sin = Math.sin(a);
+            float cxm = map.getWidth() / 2f, cym = map.getHeight() / 2f;
+            float dx = x - cxm, dy = y - cym;
+            x = (float) (cxm + dx * cos + dy * sin);
+            y = (float) (cym - dx * sin + dy * cos);
+        }
+        return new Point(Math.round(x), Math.round(y));
+    }
+    /** The crosshair as a coordinate, whatever the map's rotation. */
+    double[] crossLatLon() {
+        float[] cp = crossPx();
+        Point p = mapPx(cp[0], cp[1]);
+        IGeoPoint g = map.getProjection().fromPixels(p.x, p.y);
+        return new double[]{g.getLatitude(), g.getLongitude()};
+    }
     /** The crosshair exactly where it is drawn, in map pixel space: ONE source of truth for drawing, snapping and
         placing a point (Basem, Dec 29: the pick centre sat away from the X, so he had to aim off a target to take it).
         The cross view's real position on screen is used, so a header, a rail or a card that changes the layout can
@@ -356,8 +380,7 @@ final class CadUi {
         if (!crossShown()) { GeoPoint c0 = (GeoPoint) map.getMapCenter(); return new double[]{c0.getLatitude(), c0.getLongitude()}; }   // no X on screen: nothing to aim
         float[] cp = crossPx();
         if (Math.abs(cp[1] - map.getHeight() / 2f) < 1f && Math.abs(cp[0] - map.getWidth() / 2f) < 1f) { GeoPoint c = (GeoPoint) map.getMapCenter(); return new double[]{c.getLatitude(), c.getLongitude()}; }
-        IGeoPoint g = map.getProjection().fromPixels((int) cp[0], (int) cp[1]);
-        return new double[]{g.getLatitude(), g.getLongitude()};
+        return crossLatLon();
     }
     private double[] target() { return snapTo != null ? snapTo : center(); }
 
@@ -393,7 +416,7 @@ final class CadUi {
         if (!drawing() || map.getWidth() == 0) { if (snapTo != null) { snapTo = null; snapZ = Double.NaN; } if (cross != null) cross.setVisibility(crossShown() ? View.VISIBLE : View.GONE); return; }
         snapTo = null; snapLabel = null; snapZ = Double.NaN; snapKind = 0;
         if (snapOn && mode != VERTEX) {
-            Projection pr = map.getProjection(); float[] cp = crossPx(); float cx = cp[0], cy = cp[1]; double best = snapTolPx; Point t = new Point();
+            Projection pr = map.getProjection(); float[] cp = crossPx(); Point cpM = mapPx(cp[0], cp[1]); float cx = cpM.x, cy = cpM.y; double best = snapTolPx; Point t = new Point();
             if (a.projectPointsVisible() && sn("snapPt", true)) for (int i = 0; i < store.points.size(); i++) {
                 Store.SPoint p = store.points.get(i); if (store.hidden.contains(layerOf(p))) continue;
                 double[] q = p.latLon(); pr.toPixels(new GeoPoint(q[0], q[1]), t); double d = Math.hypot(t.x - cx, t.y - cy);
@@ -691,7 +714,8 @@ final class CadUi {
     }
     /** Long press on empty map, released without dragging: the location card for that spot (Basem, Dec 27). */
     void openSpotCard(float x, float y) {
-        GeoPoint g = (GeoPoint) map.getProjection().fromPixels((int) x, (int) y);
+        Point sp = mapPx(x, y);
+        GeoPoint g = (GeoPoint) map.getProjection().fromPixels(sp.x, sp.y);
         spotLat = g.getLatitude(); spotLon = g.getLongitude();
         selKind = 0; selIdx = -1; selSet.clear(); selPts.clear(); selTxts.clear(); selIns.clear(); cardExpand = 0;
         a.deselectPoint();
