@@ -5,6 +5,7 @@ import static org.junit.Assert.*;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.view.MotionEvent;
+import java.util.List;
 import android.view.View;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -196,7 +197,7 @@ public class Round89Test {
     @Test public void theSideChoicePutsTheArcOnTheOtherSide() throws Exception {
         setup();
         Crs c = Crs.fromKey(s.crsKey());
-        double[] A = c.toLatLon(553000, 2734000), B = c.toLatLon(553040, 2734000);
+        double[] A = {553000, 2734000}, B = {553040, 2734000};   // metres, exactly how the app calls the geometry
         double[] right = DrawGeo.arcMidFromChord(A[0], A[1], B[0], B[1], 30.0, false, 1);
         double[] left = DrawGeo.arcMidFromChord(A[0], A[1], B[0], B[1], 30.0, false, -1);
         assertNotNull(right); assertNotNull(left);
@@ -204,9 +205,17 @@ public class Round89Test {
         double cross2 = (B[0] - A[0]) * (left[1] - A[1]) - (B[1] - A[1]) * (left[0] - A[0]);
         assertTrue("the two sides are opposite sides of the chord", cross1 * cross2 < 0);
         assertEquals("both are 30 m from the chord's centre line", Math.abs(cross1), Math.abs(cross2), 0.5);
+        double[] gR = DrawGeo.arc3(A[0], A[1], right[0], right[1], B[0], B[1]);
+        double[] gL = DrawGeo.arc3(A[0], A[1], left[0], left[1], B[0], B[1]);
+        assertNotNull(gR); assertNotNull(gL);
+        assertEquals("the right-side arc keeps the radius", 30.0, gR[2], 0.01);
+        assertEquals("the left-side arc keeps the radius", 30.0, gL[2], 0.01);
+        double sweepL = Math.abs(((gL[4] - gL[3]) % 360 + 360) % 360); if (sweepL < 1e-9) sweepL = 360;
+        assertTrue("a 40 m chord on a 30 m radius cannot sweep most of a circle (" + sweepL + " deg)", sweepL < 180);
 
         a.cad.setMode(CadUi.ARC); a.cad.arcRadius = true;
-        a.cad.draft.add(new double[]{A[0], A[1]}); a.cad.draft.add(new double[]{B[0], B[1]});
+        double[] Al = c.toLatLon(553000, 2734000), Bl = c.toLatLon(553040, 2734000);
+        a.cad.draft.add(new double[]{Al[0], Al[1]}); a.cad.draft.add(new double[]{Bl[0], Bl[1]});
         a.cad.finishArcRadius(30.0, false, -1);
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         Store.SLine l = s.lines.get(0);
@@ -286,6 +295,39 @@ public class Round89Test {
         System.out.println("shape card height: " + h + " px of 2280");
         assertTrue("the card is visible", h > 0);
         assertTrue("the properties card is back to its original height (" + h + " px)", h > 830);   // the shrink was reverted (Basem, Dec 29)
+    }
+
+    /** A plain diagram of the fixed geometry: same two points, same 30 m radius, one arc on each side. */
+    @Test public void sideDiagram() throws Exception {
+        double ax = 0, ay = 0, bx = 40, by = 0, r = 30;
+        File dir = new File(System.getProperty("shots", "/tmp/shots")); dir.mkdirs();
+        int W = 1000, H = 760;
+        Bitmap b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(b); cv.drawColor(0xFFF7F5EC);
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        float sx = 18f, ox = W / 2f - 20 * sx, oy = H / 2f;
+        android.graphics.Path chord = new android.graphics.Path();
+        chord.moveTo(ox + (float) ax * sx, oy); chord.lineTo(ox + (float) bx * sx, oy);
+        p.setStyle(android.graphics.Paint.Style.STROKE); p.setStrokeWidth(5); p.setColor(0xFF9AA5AD); cv.drawPath(chord, p);
+        int[] cols = {0xFF4C88C8, 0xFF2FA84F};
+        for (int i = 0; i < 2; i++) {
+            double[] seg = DrawGeo.arcMidFromChord(ax, ay, bx, by, r, false, i == 0 ? 1 : -1);
+            List<double[]> pts = DrawGeo.arcTessellate(ax, ay, seg[0], seg[1], bx, by);
+            android.graphics.Path path = new android.graphics.Path();
+            for (int k = 0; k < pts.size(); k++) {
+                float x = ox + (float) pts.get(k)[0] * sx, y = oy - (float) pts.get(k)[1] * sx;
+                if (k == 0) path.moveTo(x, y); else path.lineTo(x, y);
+            }
+            p.setStyle(android.graphics.Paint.Style.STROKE); p.setStrokeWidth(7); p.setColor(cols[i]); cv.drawPath(path, p);
+            p.setStyle(android.graphics.Paint.Style.FILL); cv.drawCircle(ox + (float) seg[0] * sx, oy - (float) seg[1] * sx, 9, p);
+        }
+        p.setColor(0xFF1B2733); p.setStyle(android.graphics.Paint.Style.FILL); p.setTextSize(30);
+        cv.drawCircle(ox, oy, 8, p); cv.drawCircle(ox + (float) bx * sx, oy, 8, p);
+        cv.drawText("A", ox - 30, oy + 40, p); cv.drawText("B", ox + (float) bx * sx + 12, oy + 40, p);
+        cv.drawText("radius 30 m, chord 40 m - each side gives an 83.6 deg arc", 40, H - 60, p);
+        p.setTextSize(34); p.setColor(0xFF4C88C8); cv.drawText("right / يمين", 40, 60, p);
+        p.setColor(0xFF2FA84F); cv.drawText("left / يسار", 40, 110, p);
+        try (FileOutputStream o = new FileOutputStream(new File(dir, "arc89-9-sides.png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
     }
 
     @Test public void pictures() throws Exception {

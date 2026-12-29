@@ -59,13 +59,10 @@ public final class DrawGeo {
 
     /** The same, but side -1 puts the bulge on the other side of A->B (Basem, Dec 29: القوس على الجهة التانية). */
     public static double[] arcMidFromChord(double ax, double ay, double bx, double by, double r, boolean large, int side) {
-        double[] m = arcMidFromChord1(ax, ay, bx, by, r, large);
-        if (m == null || side >= 0) return m;
-        double dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
-        if (l2 < 1e-12) return m;
-        double t = ((m[0] - ax) * dx + (m[1] - ay) * dy) / l2;
-        double px = ax + t * dx, py = ay + t * dy;
-        return new double[]{2 * px - m[0], 2 * py - m[1]};
+        // The other side means the centre sits on the other side of the chord: solve the same chord reversed.
+        // (Mirroring the mid point instead put it off the circle, which made the arc sweep most of a circle - Basem, Dec 29.)
+        if (side < 0) return arcMidFromChord1(bx, by, ax, ay, r, large);
+        return arcMidFromChord1(ax, ay, bx, by, r, large);
     }
 
     private static double[] arcMidFromChord1(double ax, double ay, double bx, double by, double r, boolean large) {

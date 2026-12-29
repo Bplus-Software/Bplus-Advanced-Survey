@@ -3638,13 +3638,15 @@ final class CadUi {
         Store.SLine l = store.lines.get(selIdx);
         LinearLayout b = ui.vbox(); Dialog[] h = new Dialog[1];
         String[][] it = {{"move", "pin", ui.t("Move by distance", "تحريك بمسافة")}, {"copy", "copy", ui.t("Copy", "نسخ")}, {"offset", "offset", ui.t("Offset", "إزاحة")}, {"ltext", "edit", ui.t("Edit text", "تعديل النص")}, {"rot", "rot", ui.t("Rotate", "تدوير")}, {"scale", "scale", ui.t("Scale", "تكبير / تصغير")},
-                {"len", "ruler", ui.t("Edit length", "تعديل الطول")}, {"rad", "scale", ui.t("Edit radius", "تعديل نصف القطر")}, {"dims", "scale", ui.t("Edit dimensions", "تعديل الأبعاد")}, {"vert", "vert", ui.t("Edit vertices", "تعديل الرؤوس")}, {"copt", "cloud", ui.t("Cloud options", "خيارات السحابة")}, {"layer", "cad", ui.t("Change layer", "تغيير الطبقة")}, {"del", "trash", ui.t("Delete", "حذف")}};
+                {"len", "ruler", ui.t("Edit length", "تعديل الطول")}, {"join", "join", ui.t("Join", "دمج")}, {"explode", "explode", ui.t("Explode", "تفكيك")}, {"rad", "scale", ui.t("Edit radius", "تعديل نصف القطر")}, {"dims", "scale", ui.t("Edit dimensions", "تعديل الأبعاد")}, {"vert", "vert", ui.t("Edit vertices", "تعديل الرؤوس")}, {"copt", "cloud", ui.t("Cloud options", "خيارات السحابة")}, {"layer", "cad", ui.t("Change layer", "تغيير الطبقة")}, {"del", "trash", ui.t("Delete", "حذف")}};
         for (String[] x : it) {
             if (x[0].equals("vert") && !l.isPlain()) continue;
             if (x[0].equals("offset") && (l.isCloud() || l.isLeader())) continue;
             if (x[0].equals("ltext") && !l.isLeader()) continue;
             if (x[0].equals("rad") && !l.isCircle() && !l.isArc()) continue;
             if (x[0].equals("len") && !(l.isPlain() && !l.closed && l.pts.size() >= 2)) continue;
+            if (x[0].equals("join") && !weldable(l)) continue;
+            if (x[0].equals("explode") && l.isLeader()) continue;
             if (x[0].equals("dims") && !isRectShape(l)) continue;
             if (x[0].equals("copt") && !l.isCloud()) continue;
             LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(12), 0, ui.dp(12)); boolean red = x[0].equals("del"); int col = red ? 0xFFD64545 : ui.primary;
@@ -3684,6 +3686,8 @@ final class CadUi {
                     } catch (Exception ex) { Toast.makeText(a, ui.t("Invalid values", "قيم غير صحيحة"), Toast.LENGTH_SHORT).show(); }
                 }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show(); break; }
             case "len": { lengthDialog(l); break; }
+            case "join": { joinSelected(); break; }
+            case "explode": { explodeSelected(); break; }
             case "rad": {
                 if (l.isArc()) { editArcRadius(l); break; }
                 LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
