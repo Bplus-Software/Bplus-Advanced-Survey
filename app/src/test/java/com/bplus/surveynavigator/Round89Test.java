@@ -146,6 +146,27 @@ public class Round89Test {
         return null;
     }
 
+    @Test public void theShapeCardIsCompact() throws Exception {
+        setup();
+        a.cad.setMode(CadUi.ARC); a.cad.arcRadius = true;
+        Crs c = Crs.fromKey(s.crsKey());
+        double[] A = c.toLatLon(553000, 2734000), B = c.toLatLon(553040, 2734000);
+        a.cad.draft.add(new double[]{A[0], A[1]}); a.cad.draft.add(new double[]{B[0], B[1]});
+        a.cad.finishArcRadius(30.0, false);
+        a.cad.refreshCard();
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        View v = a.getWindow().getDecorView();
+        v.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2280, View.MeasureSpec.EXACTLY));
+        v.layout(0, 0, 1080, 2280);
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        View cardView = a.cad.card;
+        cardView.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2280, View.MeasureSpec.AT_MOST));
+        int h = cardView.getMeasuredHeight();
+        System.out.println("shape card height: " + h + " px of 2280");
+        assertTrue("the card is visible", h > 0);
+        assertTrue("the properties card stays around a third of the screen (" + h + " px)", h < 790);   // it measured about 890 px before this round
+    }
+
     @Test public void pictures() throws Exception {
         setup();
         a.cad.drawSheet();

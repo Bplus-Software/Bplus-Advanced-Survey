@@ -120,7 +120,7 @@ final class CadUi {
         f.addView(bar, bp);
         zoomBaseMargin = bp.height + bp.bottomMargin + ui.dp(8);   // floor above the tools bar for the app-styled zoom column and for raised sheets (device feedback Dec 10)
         map.post(() -> updateZoomMargin());
-        card = ui.vbox(); card.setBackground(ui.round(ui.card, 18)); card.setElevation(ui.dp(5)); card.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12)); card.setVisibility(View.GONE);
+        card = ui.vbox(); card.setBackground(ui.round(ui.card, 18)); card.setElevation(ui.dp(5)); card.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8)); card.setVisibility(View.GONE);   // compact card (Basem, Dec 29: حجم الكارت كبير)
         CardWrap cw = new CardWrap(); cw.setClipChildren(false); cardWrap = cw;
         ScrollView scroll = new ScrollView(a);
         cardScroll = scroll;
@@ -208,7 +208,7 @@ final class CadUi {
     }
     /** Caption for icon cells: one line at the row-wide size set by uniformCaptions, two lines max so it wraps instead of clipping. */
     private TextView capLabel(String s, int color) {
-        TextView t = t(s, 11, color, false); t.setGravity(Gravity.CENTER); t.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); t.setMaxLines(2); return t;
+        TextView t = t(s, 10, color, false); t.setGravity(Gravity.CENTER); t.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); t.setMaxLines(2); return t;
     }
     /** One caption size for a whole icon row: the largest size (11sp start, 7sp floor) at which EVERY caption fits its equal-width cell
         on one line; below the floor captions wrap to two lines instead of clipping (device feedback Dec 9: consistent text size, labels never clip). */
@@ -2421,9 +2421,9 @@ final class CadUi {
     }
 
     /** One icon cell with a tiny caption (approved Dec 9): every panel action is an icon that shows its function. */
-    private LinearLayout iconCell(String ic, View custom, String caption, int color, boolean enabled, View.OnClickListener cb) { return iconCell(ic, custom, caption, color, enabled, cb, 22); }
+    private LinearLayout iconCell(String ic, View custom, String caption, int color, boolean enabled, View.OnClickListener cb) { return iconCell(ic, custom, caption, color, enabled, cb, 16); }
     private LinearLayout iconCell(String ic, View custom, String caption, int color, boolean enabled, View.OnClickListener cb, int iconDp) {
-        LinearLayout cell = ui.vbox(); cell.setGravity(Gravity.CENTER); cell.setPadding(ui.dp(2), ui.dp(4), ui.dp(2), ui.dp(4)); cell.setContentDescription(caption);
+        LinearLayout cell = ui.vbox(); cell.setGravity(Gravity.CENTER); cell.setPadding(ui.dp(2), ui.dp(1), ui.dp(2), 0); cell.setContentDescription(caption);
         cell.addView(custom != null ? custom : a.icon(ic, iconDp, enabled ? color : ui.sub), new LinearLayout.LayoutParams(ui.dp(iconDp), ui.dp(iconDp)));   // one slot size for every cell (device feedback Dec 9)
         TextView tv = capLabel(caption, color == 0xFFD64545 ? 0xFFD64545 : ui.text); cell.addView(tv, new LinearLayout.LayoutParams(-1, -2));
         if (enabled) cell.setOnClickListener(cb); else cell.setAlpha(0.45f);
@@ -2651,14 +2651,14 @@ final class CadUi {
         cells.add(iconCell("x", null, ui.t("Clear", "إلغاء"), ui.primary, true, v -> clearSel()));
         if (singleShape) {   // confirmed divider between the property rows and the edit tools (his green markup, Dec 10)
             View div = new View(a); div.setBackgroundColor(ui.dark ? 0x59FFFFFF : ui.line);
-            LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(-1, ui.dp(1)); dp.setMargins(0, ui.dp(4), 0, ui.dp(4));
+            LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(-1, ui.dp(1)); dp.setMargins(0, ui.dp(2), 0, ui.dp(2));
             card.addView(div, dp);
         }
         for (int i = 0; i < cells.size(); i += 4) {   // four per row, whole-word captions (approved Dec 10: ٨ ادوات ٤ فى كل صف)
             LinearLayout row = ui.hbox();
             for (int j = i; j < Math.min(i + 4, cells.size()); j++) row.addView(cells.get(j), new LinearLayout.LayoutParams(0, -2, 1f));
             uniformCaptions(row);
-            card.addView(row, ui.lp(-1, -2, 0, 4, 0, 0));
+            card.addView(row, ui.lp(-1, -2, 0, 1, 0, 0));
         }
     }
 
