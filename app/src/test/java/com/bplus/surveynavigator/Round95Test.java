@@ -80,6 +80,18 @@ public class Round95Test {
         shot("joined-keeps-colour");
     }
 
+    @Test public void theCardTitleSquareFollowsTheShapesColour() throws Exception {
+        closedTriangle();
+        Store.SLine r=a.store.lines.get(0);
+        a.cad.clearSel(); a.cad.selKind=1; a.cad.selIdx=0; a.cad.cardExpand=0; a.cad.refreshCard(); layout();
+        View sq=findDesc(a.cad.card,"shape-colour");
+        assertNotNull("the card title carries the colour square", sq);
+        int want=Aci.lineColor(r,false);
+        android.graphics.drawable.GradientDrawable g=(android.graphics.drawable.GradientDrawable) sq.getBackground();
+        assertEquals("the square is the shape's colour, not the layer's orange", want, g.getColor().getDefaultColor());
+        assertNotEquals("and it is not the layer orange", 0xFFCF5E12, g.getColor().getDefaultColor());
+    }
+
     @Test public void theColourButtonOpensThePaletteOnAJoinedShape() throws Exception {
         closedTriangle();
         Store.SLine r=a.store.lines.get(0);

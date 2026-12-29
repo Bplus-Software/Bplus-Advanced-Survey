@@ -3469,7 +3469,7 @@ final class CadUi {
         // The object's own name leads the card when the file carries one; the shape type stays visible under it (Basem, Dec 27).
         String type = l.isCircle() ? ui.t("Circle", "دائرة") : l.isArc() ? ui.t("Arc", "منحنى") : l.isCloud() ? ui.t("Revision cloud", "سحابة مراجعة") : l.isLeader() ? ui.t("Leader", "خط إشارة") : l.closed ? ui.t("Area shape", "شكل مغلق") : ui.t("Line", "خط");
         String name = l.sourceName == null ? "" : l.sourceName.trim();
-        LinearLayout h = ui.hbox(); View dot = new View(a); dot.setBackground(ui.round(layerColor(l.layer), 2)); h.addView(dot, new LinearLayout.LayoutParams(ui.dp(10), ui.dp(10)));
+        LinearLayout h = ui.hbox(); View dot = new View(a); dot.setBackground(ui.round(Aci.lineColor(l, ui.dark), 2)); dot.setContentDescription("shape-colour"); h.addView(dot, new LinearLayout.LayoutParams(ui.dp(10), ui.dp(10)));   // the square follows the shape's own colour (Basem, Dec 29)
         TextView tt = t(name.isEmpty() ? type : ui.iso(name), 15, ui.text, true); tt.setPaddingRelative(ui.dp(8), 0, 0, 0); h.addView(tt, new LinearLayout.LayoutParams(0, -2, 1f));
         h.setPaddingRelative(0, 0, ui.dp(30), 0); card.addView(h);   // one corner X only: the shared wrapper button (approved Dec 10)
         String layer = l.layer == null || l.layer.isEmpty() ? "-" : l.layer;
