@@ -1963,6 +1963,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         }
         @Override public boolean onSingleTapConfirmed(MotionEvent e, MapView mv) {
             if (readOnly) return false;
+            // A pending «على الخريطة» side pick owns the tap. Without this the tap went to the drawing path instead:
+            // it added a third point (or did nothing) and the arc came out of the three-point path, not the radius (Basem, Dec 29).
+            if (cad != null && cad.arcSidePick != 0) return cad.pick(e);
             if (cad != null && cad.drawing() && cad.mode != CadUi.VERTEX && cad.mode != CadUi.POINT) {
                 String cm = store.prefs.getString("connect", "cross");
                 if (cm.equals("cross")) return false;

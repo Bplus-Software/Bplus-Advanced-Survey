@@ -131,23 +131,6 @@ public class Round89Test {
         for (double[] p : l.pts) { assertTrue(p[0] > 552990 && p[0] < 553070); assertTrue(p[1] > 2733990 && p[1] < 2734060); }
     }
 
-    @Test public void tappingTheMapPicksTheArcSide() throws Exception {
-        setup();
-        a.cad.setMode(CadUi.ARC); a.cad.arcRadius = true;
-        Crs c = Crs.fromKey(s.crsKey());
-        double[] A = c.toLatLon(553000, 2734000), B = c.toLatLon(553040, 2734000);
-        a.cad.draft.add(new double[]{A[0], A[1]}); a.cad.draft.add(new double[]{B[0], B[1]});
-        a.cad.arcSidePick = 1; a.cad.arcPickR = 30.0; a.cad.arcPickLarge = false;
-        android.graphics.Point pm = new android.graphics.Point();
-        a.map.getProjection().toPixels(new GeoPoint(A[0], A[1]), pm);
-        long t = android.os.SystemClock.uptimeMillis();
-        a.cad.pick(MotionEvent.obtain(t, t, MotionEvent.ACTION_UP, pm.x, pm.y + 400, 0));
-        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        assertEquals("the arc was created", 1, s.lines.size());
-        assertEquals("the pick mode ends", 0, a.cad.arcSidePick);
-        assertEquals(30.0, CadUi.arcRadius(s.lines.get(0)), 0.01);
-    }
-
     @Test public void tappingAnotherShapeAddsItToTheSelection() throws Exception {
         setup();
         for (int i = 0; i < 3; i++) {
@@ -225,6 +208,60 @@ public class Round89Test {
         assertEquals("now it is on the right side", 1, CadUi.arcSide(l));
     }
 
+    /** A real finger tap on the map: down then up, then let osmdroid's gesture detector fire. */
+    private void tap(float x, float y) {
+        long t = android.os.SystemClock.uptimeMillis();
+        MotionEvent d = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0);
+        a.map.dispatchTouchEvent(d); d.recycle();
+        MotionEvent u = MotionEvent.obtain(t, t + 40, MotionEvent.ACTION_UP, x, y, 0);
+        a.map.dispatchTouchEvent(u); u.recycle();
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+    }
+    @Test public void tappingTheMapPicksTheArcSide() throws Exception {
+        setup();
+        Crs c = Crs.fromKey(s.crsKey());
+        a.cad.setMode(CadUi.ARC); a.cad.arcRadius = true;
+        double[] A = c.toLatLon(553000, 2734000), B = c.toLatLon(553001.999, 2734000);
+        a.cad.draft.add(new double[]{A[0], A[1]}); a.cad.draft.add(new double[]{B[0], B[1]});
+        a.cad.arcSidePick = 1; a.cad.arcPickR = 1.0; a.cad.arcPickLarge = false;
+        a.cad.refreshCard();
+        android.graphics.Point pa = new android.graphics.Point(), pb = new android.graphics.Point();
+        org.osmdroid.views.Projection pr = a.map.getProjection();
+        pr.toPixels(new GeoPoint(A[0], A[1]), pa); pr.toPixels(new GeoPoint(B[0], B[1]), pb);
+        float tx = (pa.x + pb.x) / 2f, ty = Math.min(pa.y, pb.y) - 140;
+        tap(tx, ty);
+        assertEquals("one arc is created", 1, s.lines.size());
+        assertEquals("the side pick ends", 0, a.cad.arcSidePick);
+        assertTrue("the draft is cleared, no third point", a.cad.draft.isEmpty());
+        Store.SLine l = s.lines.get(0);
+        assertEquals("the typed radius is kept", 1.0, CadUi.arcRadius(l), 0.02);
+        assertEquals("the arc sits on the side that was tapped", 1, CadUi.arcSide(l));
+        assertEquals("and still starts on the first point", 553000, l.pts.get(0)[0], 0.01);
+        assertEquals("and ends on the second", 553001.999, l.pts.get(2)[0], 0.01);
+        double[] mid = Crs.fromKey(s.crsKey()).toLatLon(553001, 2734000 - 3.0);
+        a.map.getController().setZoom(20.0); a.map.getController().setCenter(new GeoPoint(mid[0], mid[1]));
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        shot(a.getWindow().getDecorView(), "arc-tap-side-93", 1080, 2280);
+    }
+    @Test public void theSmallestRadiusKeepsItsSideAndSize() {
+        setup();
+        Crs c = Crs.fromKey(s.crsKey());
+        for (int side : new int[]{1, -1}) for (boolean large : new boolean[]{false, true}) {
+            s.lines.clear();
+            a.cad.setMode(CadUi.ARC); a.cad.arcRadius = true; a.cad.draft.clear();
+            double[] A = c.toLatLon(553000, 2734000), B = c.toLatLon(553001.999, 2734000);
+            a.cad.draft.add(new double[]{A[0], A[1]}); a.cad.draft.add(new double[]{B[0], B[1]});
+            a.cad.finishArcRadius(1.0, large, side);
+            ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+            assertEquals("one arc for side " + side + " large " + large, 1, s.lines.size());
+            Store.SLine l = s.lines.get(0);
+            assertEquals("radius kept", 1.0, CadUi.arcRadius(l), 0.01);
+            assertEquals("side kept", side, CadUi.arcSide(l));
+            assertEquals("size kept", large, CadUi.arcIsLarge(l));
+            assertEquals("the arc starts on the first picked point", 553000, l.pts.get(0)[0], 0.01);
+            assertEquals("and ends on the second", 553001.999, l.pts.get(2)[0], 0.01);
+        }
+    }
     @Test public void theRadiusOnTheCardCanBeEdited() throws Exception {
         setup();
         a.cad.setMode(CadUi.ARC); a.cad.arcRadius = true;

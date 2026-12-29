@@ -2247,25 +2247,26 @@ final class CadUi {
         if (l == null || l.pts.size() < 3) return false;
         double[] A = l.pts.get(0), M = l.pts.get(1), B = l.pts.get(2);
         double r = arcRadius(l); if (!(r > 0)) return false;
-        double[] minor = DrawGeo.arcMidFromChord(A[0], A[1], B[0], B[1], r, false);
-        double[] large = DrawGeo.arcMidFromChord(A[0], A[1], B[0], B[1], r, true);
-        if (minor == null) return false;
-        double dm = Math.hypot(M[0] - minor[0], M[1] - minor[1]);
-        double dl = large == null ? Double.MAX_VALUE : Math.hypot(M[0] - large[0], M[1] - large[1]);
-        return dl < dm;
+        // Near the smallest radius the two candidate mid points are a few centimetres apart, so comparing them flips on
+        // rounding (Basem, Dec 29). The bulge itself decides: a minor arc stays inside the radius, a major one passes it.
+        return bulge(A, M, B) > r;
+    }
+    /** Distance from the arc's mid anchor to the straight chord between its ends. */
+    private static double bulge(double[] A, double[] M, double[] B) {
+        double dx = B[0] - A[0], dy = B[1] - A[1], len = Math.hypot(dx, dy);
+        if (len < 1e-12) return 0;
+        return Math.abs(dx * (M[1] - A[1]) - dy * (M[0] - A[0])) / len;
     }
     /** +1 when the arc bulges to the right of start->end, -1 when it bulges to the left. */
     static int arcSide(Store.SLine l) {
         if (l == null || l.pts.size() < 3) return 1;
         double[] A = l.pts.get(0), M = l.pts.get(1), B = l.pts.get(2);
-        double r = arcRadius(l); if (!(r > 0)) return 1;
-        boolean large = arcIsLarge(l);
-        double[] right = DrawGeo.arcMidFromChord(A[0], A[1], B[0], B[1], r, large, 1);
-        double[] left = DrawGeo.arcMidFromChord(A[0], A[1], B[0], B[1], r, large, -1);
-        if (right == null || left == null) return 1;
-        double dr = Math.hypot(M[0] - right[0], M[1] - right[1]);
-        double dl = Math.hypot(M[0] - left[0], M[1] - left[1]);
-        return dl < dr ? -1 : 1;
+        // The side of the chord the arc's centre sits on, read from the anchors' own circle: that is what the «يمين» chip
+        // picks. Comparing re-solved candidate points flipped near the smallest radius (Basem, Dec 29).
+        double[] g = DrawGeo.circle3(A[0], A[1], M[0], M[1], B[0], B[1]);
+        if (g == null) return 1;
+        double cross = (B[0] - A[0]) * (g[1] - A[1]) - (B[1] - A[1]) * (g[0] - A[0]);
+        return cross > 0 ? 1 : -1;
     }
 
     /** Size and side chips, shared by the creation dialog and the editor (Basem, Dec 29: يختار الجهة). */
@@ -3147,7 +3148,7 @@ final class CadUi {
         return new float[]{l, t, r, b};
     }
 
-    boolean ownsMapTaps() { return joinPreview!=null || copyActive() || breakOp || cornerOp!=0; }
+    boolean ownsMapTaps() { return joinPreview!=null || copyActive() || breakOp || cornerOp!=0 || arcSidePick!=0; }
 
     /** Side of the chord A->B that a screen point falls on: +1 is the side the "right" chip gives. */
     private int sideOfTap(double ax, double ay, double bx, double by, float x, float y) {
