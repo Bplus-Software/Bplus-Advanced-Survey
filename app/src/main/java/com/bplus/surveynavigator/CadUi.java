@@ -2737,9 +2737,15 @@ final class CadUi {
     private LinearLayout iconCell(String ic, View custom, String caption, int color, boolean enabled, View.OnClickListener cb) { return iconCell(ic, custom, caption, color, enabled, cb, 22); }
     private LinearLayout iconCell(String ic, View custom, String caption, int color, boolean enabled, View.OnClickListener cb, int iconDp) {
         LinearLayout cell = ui.vbox(); cell.setGravity(Gravity.CENTER); cell.setPadding(ui.dp(2), ui.dp(4), ui.dp(2), ui.dp(4)); cell.setContentDescription(caption);
-        cell.addView(custom != null ? custom : a.icon(ic, iconDp, enabled ? color : ui.sub), new LinearLayout.LayoutParams(ui.dp(iconDp), ui.dp(iconDp)));   // one slot size for every cell (device feedback Dec 9)
+        View icon = custom != null ? custom : a.icon(ic, iconDp, enabled ? color : ui.sub);
+        cell.addView(icon, new LinearLayout.LayoutParams(ui.dp(iconDp), ui.dp(iconDp)));   // one slot size for every cell (device feedback Dec 9)
         TextView tv = capLabel(caption, color == 0xFFD64545 ? 0xFFD64545 : ui.text); cell.addView(tv, new LinearLayout.LayoutParams(-1, -2));
-        if (enabled) cell.setOnClickListener(cb); else cell.setAlpha(0.45f);
+        if (enabled) {
+            /* the icon, the caption and the cell all carry the action, and the cell never drops below a 48dp touch target,
+               so a tap anywhere on the button lands (Basem, Dec 29: the Color button only answered above itself) */
+            cell.setOnClickListener(cb); icon.setOnClickListener(cb); tv.setOnClickListener(cb);
+            cell.setMinimumHeight(ui.dp(48)); tv.setMinHeight(ui.dp(14));
+        } else cell.setAlpha(0.45f);
         return cell;
     }
     private void toggleExpand(int k) {
