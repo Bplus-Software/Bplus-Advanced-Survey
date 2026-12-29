@@ -4,6 +4,7 @@ package com.bplus.surveynavigator;
 import static org.junit.Assert.*;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.view.MotionEvent;
 import android.view.View;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -110,6 +111,45 @@ public class Round89Test {
         a.map.getController().setZoom(24.0);
         assertEquals("zoom 24 is reachable", 24.0, a.map.getZoomLevelDouble(), 1e-6);
         assertTrue("the cap is above 22", a.map.getMaxZoomLevel() >= 24.0);
+    }
+
+    @Test public void tappingTheMapPicksTheArcSide() throws Exception {
+        setup();
+        a.cad.setMode(CadUi.ARC); a.cad.arcRadius = true;
+        Crs c = Crs.fromKey(s.crsKey());
+        double[] A = c.toLatLon(553000, 2734000), B = c.toLatLon(553040, 2734000);
+        a.cad.draft.add(new double[]{A[0], A[1]}); a.cad.draft.add(new double[]{B[0], B[1]});
+        a.cad.arcSidePick = 1; a.cad.arcPickR = 30.0; a.cad.arcPickLarge = false;
+        android.graphics.Point pm = new android.graphics.Point();
+        a.map.getProjection().toPixels(new GeoPoint(A[0], A[1]), pm);
+        long t = android.os.SystemClock.uptimeMillis();
+        a.cad.pick(MotionEvent.obtain(t, t, MotionEvent.ACTION_UP, pm.x, pm.y + 400, 0));
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        assertEquals("the arc was created", 1, s.lines.size());
+        assertEquals("the pick mode ends", 0, a.cad.arcSidePick);
+        assertEquals(30.0, CadUi.arcRadius(s.lines.get(0)), 0.01);
+    }
+
+    @Test public void tappingAnotherShapeAddsItToTheSelection() throws Exception {
+        setup();
+        for (int i = 0; i < 3; i++) {
+            Store.SLine l = new Store.SLine(); l.crs = s.crsKey(); l.layer = "DRAW"; l.kind = "";
+            l.pts.add(new double[]{553000 + i * 30, 2734000}); l.pts.add(new double[]{553020 + i * 30, 2734000});
+            s.lines.add(l);
+        }
+        a.cad.setMode(CadUi.SELECT);
+        a.cad.selKind = 1; a.cad.selIdx = 0; a.cad.selSet.add(0); a.cad.selSet.add(1);
+        a.cad.refreshCard();
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        assertEquals(2, a.cad.selTotal());
+        Crs c = Crs.fromKey(s.crsKey());
+        double[] mid = c.toLatLon(553070, 2734000);
+        android.graphics.Point pm = new android.graphics.Point(); a.map.getProjection().toPixels(new GeoPoint(mid[0], mid[1]), pm);
+        long t = android.os.SystemClock.uptimeMillis();
+        a.cad.pick(MotionEvent.obtain(t, t, MotionEvent.ACTION_UP, pm.x, pm.y, 0));
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        assertEquals("the tap added the third line", 3, a.cad.selTotal());
+        assertTrue(a.cad.selSet.contains(2));
     }
 
     @Test public void aLineLengthCanBeSetAndExtended() throws Exception {
@@ -260,5 +300,10 @@ public class Round89Test {
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         View lenDlg = org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
         shotNatural(lenDlg, "arc89-6-length", 1080);
+        if (org.robolectric.shadows.ShadowDialog.getLatestDialog() != null) org.robolectric.shadows.ShadowDialog.getLatestDialog().dismiss();
+        a.cad.selKind = 1; a.cad.selIdx = 0; a.cad.selSet.add(0); a.cad.selSet.add(1); a.cad.selSet.add(2);
+        a.cad.refreshCard();
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        shot(a.getWindow().getDecorView(), "arc89-7-multi", 1080, 2280);
     }
 }

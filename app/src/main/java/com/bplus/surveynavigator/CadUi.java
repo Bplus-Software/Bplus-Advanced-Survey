@@ -273,6 +273,8 @@ final class CadUi {
 
     // ------------------------------------------------------------ state
     boolean cloudDraw, dimDiam, circleTyped, arcRadius; String dimA = "", dimB = ""; int dimDir = -1;
+    // "tap the map to choose the side" for the two-point arc: 0 off, 1 creating, 2 editing an existing arc
+    int arcSidePick; double arcPickR; boolean arcPickLarge; int arcPickLine = -1;
     void resetDims() { circleTyped = false; dimDiam = false; arcRadius = false; dimA = ""; dimB = ""; dimDir = -1; }
     void setMode(int m) {
         cancelCopy();
@@ -1749,7 +1751,7 @@ final class CadUi {
     /** Explicit multi-select joins only its own members. Single select retains nearby-chain discovery, with review. */
     void joinSelected() {
         List<Integer> selected=new ArrayList<>(new LinkedHashSet<>(effLines()));
-        if(selected.isEmpty() || !selPts.isEmpty() || !selTxts.isEmpty() || !selIns.isEmpty()) {
+        if(selected.isEmpty()) {   // points, texts and blocks in the selection are ignored, not a reason to refuse (Basem, Dec 29)
             joinMessage("Select open lines or arcs to join", "حدد خطوطًا مفتوحة أو أقواسًا للدمج"); return;
         }
         List<Store.SLine> parts=new ArrayList<>(); List<List<double[]>> paths=new ArrayList<>();
@@ -2110,7 +2112,8 @@ final class CadUi {
                     double r;
                     try { r = Double.parseDouble(rv.getText().toString().trim().replace(',', '.')); } catch (Exception e) { r = -1; }
                     if (!(r > 0)) { Toast.makeText(a, ui.t("Enter the radius as a number.", "أدخل نصف القطر كرقم."), Toast.LENGTH_SHORT).show(); draft.clear(); refreshCard(); map.invalidate(); return; }
-                    finishArcRadius(r, large[0], side[0]);
+                    if (side[0] == 0) { arcSidePick = 1; arcPickR = r; arcPickLarge = large[0]; refreshCard(); map.invalidate(); }   // the next map tap picks the side (Basem, Dec 29)
+                    else finishArcRadius(r, large[0], side[0]);
                 })
                 .setNegativeButton(ui.t("Cancel", "إلغاء"), (d, w) -> { draft.clear(); refreshCard(); map.invalidate(); }).show();
     }
@@ -2187,8 +2190,8 @@ final class CadUi {
         into.removeAllViews();
         into.addView(chipRow(ui.t("Size", "الحجم"), new String[]{ui.t("Small", "صغير"), ui.t("Large", "كبير")}, large[0] ? 1 : 0,
                 i -> { large[0] = i == 1; fillArcChooser(into, large, side); }), ui.lp(-1, -2, 0, 0, 0, 3));
-        into.addView(chipRow(ui.t("Side", "الجهة"), new String[]{ui.t("Right", "يمين"), ui.t("Left", "يسار")}, side[0] < 0 ? 1 : 0,
-                i -> { side[0] = i == 0 ? 1 : -1; fillArcChooser(into, large, side); }), ui.lp(-1, -2, 0, 0, 0, 0));
+        into.addView(chipRow(ui.t("Side", "الجهة"), new String[]{ui.t("Right", "يمين"), ui.t("Left", "يسار"), ui.t("On the map", "على الخريطة")}, side[0] == 0 ? 2 : side[0] < 0 ? 1 : 0,
+                i -> { side[0] = i == 0 ? 1 : i == 1 ? -1 : 0; fillArcChooser(into, large, side); }), ui.lp(-1, -2, 0, 0, 0, 0));
     }
 
     /** A label and its choice chips on one line, with a gap between them (arc size and side). */
@@ -2305,6 +2308,7 @@ final class CadUi {
                     double r;
                     try { r = Double.parseDouble(rv.getText().toString().trim().replace(',', '.')); } catch (Exception e) { r = -1; }
                     if (!(r > 0)) { Toast.makeText(a, ui.t("Enter the radius as a number.", "أدخل نصف القطر كرقم."), Toast.LENGTH_SHORT).show(); return; }
+                    if (side[0] == 0) { arcSidePick = 2; arcPickR = r; arcPickLarge = large[0]; arcPickLine = store.lines.indexOf(l); refreshCard(); map.invalidate(); return; }
                     if (!applyArcRadius(l, r, large[0], side[0]))
                         Toast.makeText(a, ui.t("The radius must be at least half the distance between the two ends.", "نصف القطر يجب أن يكون نصف المسافة بين الطرفين على الأقل."), Toast.LENGTH_LONG).show();
                 })
@@ -2756,6 +2760,10 @@ final class CadUi {
             cells.add(iconCell("copy", null, ui.t("Copy", "نسخ"), ui.primary, canCopy, v -> multiMoveDialog(true)));
             cells.add(iconCell("move", null, ui.t("Move", "تحريك"), ui.primary, true, v -> multiMoveDialog(false)));
         }
+        if (multi) {   // CAD actions that belong to a set of shapes (Basem, Dec 29)
+            cells.add(iconCell("join", null, ui.t("Join", "دمج"), ui.primary, effLines().size() >= 2, v -> joinSelected()));
+            cells.add(iconCell("explode", null, ui.t("Explode", "تفكيك"), ui.primary, selIdx >= 0 && selIdx < store.lines.size(), v -> explodeSelected()));
+        }
         cells.add(iconCell("sims", null, ui.t("Select similar", "تحديد المشابه"), ui.primary, true, v -> selectSimilar()));
         if (multi || singleText) {   // single shape: Layer and Delete live in the property rows - never duplicated (approved Dec 9)
             if (multi) cells.add(iconCell("layers", null, ui.t("Layer", "الطبقة"), ui.primary, true, v -> multiLayerDialog()));
@@ -3058,7 +3066,28 @@ final class CadUi {
 
     boolean ownsMapTaps() { return joinPreview!=null || copyActive() || breakOp || cornerOp!=0; }
 
+    /** Side of the chord A->B that a screen point falls on: +1 is the side the "right" chip gives. */
+    private int sideOfTap(double ax, double ay, double bx, double by, float x, float y) {
+        Projection pr = map.getProjection(); Point pa = new Point(), pb = new Point();
+        pr.toPixels(new GeoPoint(ax, ay), pa); pr.toPixels(new GeoPoint(bx, by), pb);
+        double cross = (pb.x - pa.x) * (double) ((int) y - pa.y) - (pb.y - pa.y) * (double) ((int) x - pa.x);
+        return cross < 0 ? 1 : -1;
+    }
     boolean pick(MotionEvent e) {
+        if (arcSidePick != 0) {   // the tap chooses which side the arc bulges to (Basem, Dec 29)
+            int side = 1;
+            if (arcSidePick == 1 && draft.size() >= 2) side = sideOfTap(draft.get(0)[0], draft.get(0)[1], draft.get(1)[0], draft.get(1)[1], e.getX(), e.getY());
+            else if (arcSidePick == 2 && arcPickLine >= 0 && arcPickLine < store.lines.size()) {
+                Store.SLine l = store.lines.get(arcPickLine);
+                if (l.pts.size() >= 3) { Crs c = Crs.fromKey(l.crs); double[] a = c.toLatLon(l.pts.get(0)[0], l.pts.get(0)[1]), b = c.toLatLon(l.pts.get(2)[0], l.pts.get(2)[1]);
+                    side = sideOfTap(a[0], a[1], b[0], b[1], e.getX(), e.getY()); }
+            }
+            int kind = arcSidePick; double r = arcPickR; boolean lg = arcPickLarge; int li = arcPickLine;
+            arcSidePick = 0; arcPickLine = -1;
+            if (kind == 1) finishArcRadius(r, lg, side);
+            else if (li >= 0 && li < store.lines.size()) applyArcRadius(store.lines.get(li), r, lg, side);
+            return true;
+        }
         if(joinPreview!=null || copyActive()) return true;
         if (mode == MEASURE && mKind == 3) { measureCurveAt(e.getX(), e.getY()); return true; }
         if (mode == SELECT && cornerOp != 0) { cornerTap(e.getX(), e.getY()); return true; }
@@ -3169,6 +3198,13 @@ final class CadUi {
         }
         boolean inSel = (bk == 1 && (selSet.contains(bi) || (selKind == 1 && bi == selIdx))) || (bk == 2 && (selTxts.contains(bi) || (selKind == 2 && bi == selIdx))) || (bk == 3 && selIns.contains(bi));
         if (inSel && card != null && card.getVisibility() != View.VISIBLE) { refreshCard(); map.invalidate(); return true; }   // re-tapping a selected element reopens the panel; the selection is unchanged (Basem, Dec 10)
+        if (!inSel && selTotal() > 0) {   // an existing multi selection grows: tap more elements to add them (Basem, Dec 29)
+            if (bk == 1) { if (!selSet.contains(bi)) selSet.add(bi); }
+            else if (bk == 2) { if (!selTxts.contains(bi)) selTxts.add(bi); }
+            else if (bk == 3) { if (!selIns.contains(bi)) selIns.add(bi); }
+            mode = SELECT; selKind = 1; selIdx = selSet.isEmpty() ? (bk == 1 ? bi : -1) : selSet.get(0);
+            cardExpand = 0; a.deselectPoint(); refreshBar(); refreshCard(); map.invalidate(); return true;
+        }
         mode = SELECT;   // a shape tap selects into plain Select (Box merged, approved Dec 10)
         selKind = bk; selIdx = bi; selSet.clear(); selPts.clear(); selTxts.clear(); selIns.clear(); cardExpand = 0; a.deselectPoint(); refreshBar(); refreshCard(); map.invalidate(); return true;   // tap owns the selection: no stale box members (device bug Dec 9)
     }
@@ -3932,6 +3968,16 @@ final class CadUi {
             textMarks.setStrokeWidth(ui.dp(3.4f)); textMarks.setColor(0xFF201518); c.drawPath(textCorners, textMarks);
             textMarks.setStrokeWidth(ui.dp(1.6f)); textMarks.setColor(0xFFFF9A45); c.drawPath(textCorners, textMarks);
         }
+        /** The path alone, no point markers: for curves whose real vertices are only three. */
+        void strokePath(Canvas c, Projection pr, List<double[]> p, int color, float w) {
+            if (p.isEmpty()) return; Path path = new Path();
+            for (int i = 0; i < p.size(); i++) { pr.toPixels(new GeoPoint(p.get(i)[0], p.get(i)[1]), t0); if (i == 0) path.moveTo(t0.x, t0.y); else path.lineTo(t0.x, t0.y); }
+            ln.setColor(color); ln.setStrokeWidth(w); c.drawPath(path, ln);
+        }
+        /** Square anchors on the given points only. */
+        void anchors(Canvas c, Projection pr, List<double[]> p, int color) {
+            for (double[] q : p) { pr.toPixels(new GeoPoint(q[0], q[1]), t0); dot.setStyle(Paint.Style.FILL); dot.setColor(Color.WHITE); c.drawRect(t0.x - 11, t0.y - 11, t0.x + 11, t0.y + 11, dot); dot.setColor(color); c.drawRect(t0.x - 7, t0.y - 7, t0.x + 7, t0.y + 7, dot); }
+        }
         void draw(Canvas c, Projection pr, List<double[]> p, boolean closed, int color, boolean sq, boolean lbl) {
             if (p.isEmpty()) return; Path path = new Path();
             for (int i = 0; i < p.size(); i++) { pr.toPixels(new GeoPoint(p.get(i)[0], p.get(i)[1]), t0); if (i == 0) path.moveTo(t0.x, t0.y); else path.lineTo(t0.x, t0.y); }
@@ -4275,8 +4321,8 @@ final class CadUi {
             if (joinPreview==null && !selSet.isEmpty()) {   // box-select members all highlighted (approved Dec 9)
                 for (int mi : selSet) {
                     if (mi < 0 || mi >= store.lines.size()) continue; Store.SLine ml = store.lines.get(mi);
-                    if (ml.isArc() && ml.pts.size() >= 3) draw(c, pr, tessellated(ml), false, ORANGE, false, true);
-                    else if (ml.isCloud()) draw(c, pr, cloudPath(ml), true, ORANGE, false, true);
+                    if (ml.isArc() && ml.pts.size() >= 3) { strokePath(c, pr, tessellated(ml), ORANGE, 6); anchors(c, pr, java.util.Arrays.asList(ll(ml, 0), ll(ml, 1), ll(ml, 2)), ORANGE); }   // the curve, with its three real points only (Basem, Dec 29)
+                    else if (ml.isCloud()) strokePath(c, pr, cloudPath(ml), ORANGE, 6);
                     else if (ml.isCircle() && !ml.pts.isEmpty()) { double[] q = ll(ml, 0); pr.toPixels(new GeoPoint(q[0], q[1]), t0); ln.setColor(ORANGE); ln.setStrokeWidth(6); c.drawCircle(t0.x, t0.y, pr.metersToPixels((float) ml.param), ln); }
                     else draw(c, pr, lls(ml), ml.closed, ORANGE, false, true);
                 }
