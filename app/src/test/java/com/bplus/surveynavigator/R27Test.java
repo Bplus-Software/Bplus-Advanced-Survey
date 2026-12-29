@@ -82,7 +82,7 @@ public class R27Test {
         assertEquals(View.GONE, a.selCard.getVisibility());
     }
 
-    @Test public void emptyTapHidesPointCardKeepsSelection() throws Exception {   // updated Dec 10: the point stays selected until the card's X (R28Test covers CAD shapes)
+    @Test public void emptyTapClearsTheSelectedPoint() throws Exception {   // updated Dec 29: an empty tap clears the point and closes its card (was: panel only since Dec 10)
         setup();
         point(s, "2251");
         double[] ll = Crs.fromKey(s.crsKey()).toLatLon(553100, 2734100);
@@ -94,8 +94,8 @@ public class R27Test {
         a.map.dispatchTouchEvent(ev(MotionEvent.ACTION_DOWN, t, 30, 300)); t += 16;
         a.map.dispatchTouchEvent(ev(MotionEvent.ACTION_UP, t, 30, 300));
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        assertEquals("the point stays selected", 0, a.selected);
-        assertEquals("only the panel is dismissed", View.GONE, a.selCard.getVisibility());
+        assertEquals("the point is cleared", -1, a.selected);
+        assertEquals("and its card closes", View.GONE, a.selCard.getVisibility());
         java.lang.reflect.Field of = MainActivity.class.getDeclaredField("mapOverlay"); of.setAccessible(true);   // the overlay fills pts in draw(); Robolectric never draws, so seed the projected list
         java.lang.reflect.Field pf = of.get(a).getClass().getDeclaredField("pts"); pf.setAccessible(true);
         ((java.util.List<GeoPoint>) pf.get(of.get(a))).add(new GeoPoint(ll[0], ll[1]));

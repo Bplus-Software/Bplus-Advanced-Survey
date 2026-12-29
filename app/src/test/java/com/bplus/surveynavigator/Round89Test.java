@@ -43,6 +43,17 @@ public class Round89Test {
         try (FileOutputStream o = new FileOutputStream(new File(dir, name + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
     }
 
+    /** The dialog as it really is on screen: its own height, not a fixed frame with empty space under it. */
+    private void shotNatural(View v, String name, int w) throws Exception {
+        File dir = new File(System.getProperty("shots", "/tmp/shots")); dir.mkdirs();
+        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.AT_MOST));
+        int h = v.getMeasuredHeight();
+        v.layout(0, 0, w, h);
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); v.draw(new Canvas(b));
+        try (FileOutputStream o = new FileOutputStream(new File(dir, name + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
+        System.out.println(name + " natural height " + h + " px");
+    }
+
     @Test public void arcMidFromChordSitsOnTheCircle() {
         double[] m = DrawGeo.arcMidFromChord(0, 0, 10, 0, 6.25, false);
         assertNotNull(m);
@@ -164,7 +175,7 @@ public class Round89Test {
         int h = cardView.getMeasuredHeight();
         System.out.println("shape card height: " + h + " px of 2280");
         assertTrue("the card is visible", h > 0);
-        assertTrue("the properties card stays around a third of the screen (" + h + " px)", h < 790);   // it measured about 890 px before this round
+        assertTrue("the properties card is back to its original height (" + h + " px)", h > 830);   // the shrink was reverted (Basem, Dec 29)
     }
 
     @Test public void pictures() throws Exception {
@@ -180,13 +191,13 @@ public class Round89Test {
         a.cad.arcRadiusPrompt();
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         View dlg = org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
-        shot(dlg, "arc89-2-radius", 1080, 900);
+        shotNatural(dlg, "arc89-2-radius", 1080);
         a.cad.finishArcRadius(30.0, false);
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         shot(a.getWindow().getDecorView(), "arc89-3-arc", 1080, 2280);
         a.cad.editArcRadius(s.lines.get(0));
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         View radDlg = org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
-        shot(radDlg, "arc89-4-editradius", 1080, 900);
+        shotNatural(radDlg, "arc89-4-editradius", 1080);
     }
 }

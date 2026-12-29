@@ -2008,7 +2008,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             if (best >= 0) { select(best); return true; }
             if (cad != null) {
                 boolean hp = cad.pick(e);
-                if (cad.selKind == 0 && cad.selTotal() == 0 && selected >= 0 && selCard != null) selCard.setVisibility(View.GONE);   // an empty tap dismisses the point panel only - the point stays selected until the card's X (Basem, Dec 10)
+                if (cad.selKind == 0 && cad.selTotal() == 0 && selected >= 0) { deselectPoint(); return true; }   // an empty tap clears a selected point and closes its card too (Basem, Dec 29: video)
                 return hp;
             }
             return false;
