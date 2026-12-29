@@ -1,0 +1,122 @@
+// B+ GeoCAD Studio - GPLv3-or-later. See LICENSE.
+package com.bplus.surveynavigator;
+
+import static org.junit.Assert.*;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.view.View;
+import java.io.File;
+import java.io.FileOutputStream;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.osmdroid.util.GeoPoint;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.shadows.ShadowLooper;
+
+/** Dec 29 round: arc by two points + a radius, and a deeper zoom cap. Renders the new tool entry,
+    the radius prompt and the arc it produces. */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 33, qualifiers = "w360dp-h760dp-xxhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+public class Round89Test {
+    private MainActivity a; private Store s;
+
+    private void setup() {
+        android.content.Context c = RuntimeEnvironment.getApplication();
+        File[] old = new File(c.getFilesDir(), "projects").listFiles(); if (old != null) for (File q : old) q.delete();
+        c.getSharedPreferences("sn", 0).edit().clear().putString("lang", "ar").putString("theme", "light").putString("map", "street").commit();
+        a = Robolectric.buildActivity(MainActivity.class).setup().get(); s = a.store;
+        s.lines.clear(); s.points.clear(); s.texts.clear(); s.inserts.clear(); s.blocks.clear();
+        View v = a.getWindow().getDecorView();
+        v.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2280, View.MeasureSpec.EXACTLY)); v.layout(0, 0, 1080, 2280);
+        double[] ll = Crs.fromKey(s.crsKey()).toLatLon(553030, 2734035); a.map.getController().setCenter(new GeoPoint(ll[0], ll[1])); a.map.getController().setZoom(18.0);
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+    }
+    private void shot(View v, String name, int w, int h) throws Exception {
+        File dir = new File(System.getProperty("shots", "/tmp/shots")); dir.mkdirs();
+        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)); v.layout(0, 0, w, h);
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); v.draw(new Canvas(b));
+        try (FileOutputStream o = new FileOutputStream(new File(dir, name + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
+    }
+
+    @Test public void arcMidFromChordSitsOnTheCircle() {
+        double[] m = DrawGeo.arcMidFromChord(0, 0, 10, 0, 6.25, false);
+        assertNotNull(m);
+        assertEquals(5.0, m[0], 1e-6);
+        assertEquals("the minor arc dips r - h = 2.5 below the chord", -2.5, m[1], 1e-6);
+        assertEquals("it is on the circle", 6.25, Math.hypot(m[0] - 5, m[1] - 3.75), 1e-6);
+        double[] big = DrawGeo.arcMidFromChord(0, 0, 10, 0, 6.25, true);
+        assertNotNull(big);
+        assertEquals(5.0, big[0], 1e-6);
+        assertEquals("the large arc's mid sits 10 above the chord", 10.0, big[1], 1e-6);
+        assertNull("a radius shorter than half the chord has no arc", DrawGeo.arcMidFromChord(0, 0, 10, 0, 4.0, false));
+        double[] semi = DrawGeo.arcMidFromChord(0, 0, 10, 0, 5.0, false);
+        assertNotNull(semi); assertEquals(5.0, semi[0], 1e-6); assertEquals(5.0, Math.abs(semi[1]), 1e-6);
+        double[] g = DrawGeo.arc3(0, 0, m[0], m[1], 10, 0);
+        assertNotNull(g); assertEquals(6.25, g[2], 1e-6);
+    }
+
+    @Test public void twoPointsAndARadiusBuildAnArc() throws Exception {
+        setup();
+        a.cad.setMode(CadUi.ARC);
+        a.cad.arcRadius = true;
+        Crs c = Crs.fromKey(s.crsKey());
+        double[] A = c.toLatLon(553000, 2734000), B = c.toLatLon(553040, 2734000);
+        a.cad.draft.add(new double[]{A[0], A[1]});
+        a.cad.draft.add(new double[]{B[0], B[1]});
+        a.cad.finishArcRadius(30.0, false);
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        assertEquals("one arc added", 1, s.lines.size());
+        Store.SLine l = s.lines.get(0);
+        assertEquals("stored as an arc", "A", l.kind);
+        assertEquals(3, l.pts.size());
+        double[] g = DrawGeo.arc3(l.pts.get(0)[0], l.pts.get(0)[1], l.pts.get(1)[0], l.pts.get(1)[1], l.pts.get(2)[0], l.pts.get(2)[1]);
+        assertNotNull("a real arc, not a straight line", g);
+        assertEquals("the radius that was typed", 30.0, g[2], 0.01);   // the ends travel through lat/lon, so a centimetre of slack
+        assertEquals("the new arc is selected", 1, a.cad.selKind);
+        assertTrue("the draft is cleared", a.cad.draft.isEmpty());
+        assertFalse("the radius mode ends with the arc", a.cad.arcRadius);
+    }
+
+    @Test public void aTooSmallRadiusSavesNothing() throws Exception {
+        setup();
+        a.cad.setMode(CadUi.ARC); a.cad.arcRadius = true;
+        Crs c = Crs.fromKey(s.crsKey());
+        double[] A = c.toLatLon(553000, 2734000), B = c.toLatLon(553040, 2734000);
+        a.cad.draft.add(new double[]{A[0], A[1]}); a.cad.draft.add(new double[]{B[0], B[1]});
+        a.cad.finishArcRadius(5.0, false);
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        assertEquals("nothing saved", 0, s.lines.size());
+        assertTrue(a.cad.draft.isEmpty());
+    }
+
+    @Test public void theMapZoomsDeeperThan22() throws Exception {
+        setup();
+        a.map.getController().setZoom(24.0);
+        assertEquals("zoom 24 is reachable", 24.0, a.map.getZoomLevelDouble(), 1e-6);
+        assertTrue("the cap is above 22", a.map.getMaxZoomLevel() >= 24.0);
+    }
+
+    @Test public void pictures() throws Exception {
+        setup();
+        a.cad.drawSheet();
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        shot(a.getWindow().getDecorView(), "arc89-1-tools", 1080, 2280);
+        a.cad.hideDrawRow();
+        a.cad.setMode(CadUi.ARC); a.cad.arcRadius = true;
+        Crs c = Crs.fromKey(s.crsKey());
+        double[] A = c.toLatLon(553000, 2734000), B = c.toLatLon(553040, 2734000);
+        a.cad.draft.add(new double[]{A[0], A[1]}); a.cad.draft.add(new double[]{B[0], B[1]});
+        a.cad.arcRadiusPrompt();
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        View dlg = org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
+        shot(dlg, "arc89-2-radius", 1080, 900);
+        a.cad.finishArcRadius(30.0, false);
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        shot(a.getWindow().getDecorView(), "arc89-3-arc", 1080, 2280);
+    }
+}

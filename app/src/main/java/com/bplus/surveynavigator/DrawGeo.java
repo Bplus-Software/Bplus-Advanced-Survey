@@ -51,6 +51,26 @@ public final class DrawGeo {
     }
     private static double norm(double a) { return ((a % 360) + 360) % 360; }
 
+    /** Mid point of the arc from A to B with radius r, so the arc can be stored as start/mid/end (Basem, Dec 29: قوس بنقطتين ونصف قطر).
+        large=false is the minor arc, true the major one. Null when r is shorter than half the chord or the points coincide. */
+    public static double[] arcMidFromChord(double ax, double ay, double bx, double by, double r, boolean large) {
+        double dx = bx - ax, dy = by - ay, chord = Math.hypot(dx, dy);
+        if (chord < 1e-9 || !(r > 0)) return null;
+        double half = chord / 2;
+        if (r < half - 1e-9) return null;
+        double h = Math.sqrt(Math.max(0, r * r - half * half));
+        double mx = (ax + bx) / 2, my = (ay + by) / 2;
+        double nx = -dy / chord, ny = dx / chord;           // unit normal to the chord
+        double cx = mx + h * nx, cy = my + h * ny;          // centre on the left of A->B
+        double ux = mx - cx, uy = my - cy, ul = Math.hypot(ux, uy);
+        if (ul < 1e-9) {                                     // exactly a semicircle: the centre is the chord midpoint
+            double s = large ? -1 : 1;
+            return new double[]{mx + s * r * nx, my + s * r * ny};
+        }
+        double s = large ? -1 : 1;                           // the far side of the centre gives the major arc
+        return new double[]{cx + s * r * ux / ul, cy + s * r * uy / ul};
+    }
+
     /** Arc segment between two points with a DXF bulge, tessellated into points (includes both ends). */
     public static List<double[]> bulgeSeg(double ax, double ay, double bx, double by, double bulge, int steps) {
         List<double[]> out = new ArrayList<>();

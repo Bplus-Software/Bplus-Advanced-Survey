@@ -1381,7 +1381,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             map.getOverlayManager().getTilesOverlay().setEnabled(false);
             mapBg = ui.dark ? 0xFF23272D : 0xFFFFFFFF;   // approved lighter dark, Dec 9
             map.setBackgroundColor(mapBg);
-            map.setMaxZoomLevel(22.0);   // no tile source to cap the zoom; 22 requested on device (Basem, Dec 10)
+            map.setMaxZoomLevel(24.0);   // no tile source to cap the zoom; raised 22 -> 24 (Basem, Dec 29: عايزين نزود الزوم)
         } else {
             map.getOverlayManager().getTilesOverlay().setEnabled(true);
             mapBg = Color.TRANSPARENT;
@@ -1393,7 +1393,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 labelOverlay = new TilesOverlay(p, this); labelOverlay.setLoadingBackgroundColor(Color.TRANSPARENT); labelOverlay.setLoadingLineColor(Color.TRANSPARENT);
                 map.getOverlays().add(0, labelOverlay);
             }
-            map.setMaxZoomLevel(22.0);   // deep zoom for CAD precision on EVERY style (raised 21 -> 22, Basem Dec 10): past the source max the chain upscales the deepest real tiles instead of capping or going gray
+            map.setMaxZoomLevel(24.0);   // deep zoom for CAD precision on EVERY style (raised 21 -> 22 Dec 10, 22 -> 24 Dec 29 on Basem's request): past the source max the chain upscales the deepest real tiles instead of capping or going gray
         }
         if (attrSegBtn != null) attrSegBtn.setVisibility(View.VISIBLE);   // one (i) only, in the map-options bar, always visible - the credit lives in About when No Map (approved Dec 9)
         map.invalidate();

@@ -20,7 +20,7 @@ import org.robolectric.shadows.ShadowLooper;
 
 /** 1.0.28 round (device screenshots Dec 10): point card stacked so buttons never squeeze the readouts,
     guide bar stacked the same way, Select similar keeps the tapped element marked,
-    an empty tap dismisses panels only - the selection stays until Clear/X. */
+    an empty tap clears the selection (Dec 29). */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 33, qualifiers = "w360dp-h760dp-xxhdpi")
 public class R28Test {
@@ -186,8 +186,8 @@ public class R28Test {
         assertTrue(a.cad.selTxts.contains(0)); assertTrue(a.cad.selTxts.contains(1));
     }
 
-    // ------------------------------------------------ empty tap dismisses the panel only; selection stays until Clear/X (device feedback Dec 10)
-    @Test public void emptyTapDismissesPanelKeepsSelection() {
+    // ------------------------------------------------ empty tap clears the selection (Basem, Dec 29; it dismissed the panel only since Dec 10)
+    @Test public void emptyTapClearsSelection() {
         setup();
         line(s, "DRAW", 553000, 2734000, 553020, 2734020); line(s, "DRAW", 553030, 2734000, 553040, 2734020);
         double[] ll = Crs.fromKey(s.crsKey()).toLatLon(553020, 2734010);
@@ -199,8 +199,8 @@ public class R28Test {
         long t = SystemClock.uptimeMillis();
         a.cad.pick(ev(MotionEvent.ACTION_UP, t, 30, 30));   // far from every element
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        assertEquals("the selection stays", 2, a.cad.selTotal());
-        assertEquals(1, a.cad.selKind);
+        assertEquals("an empty tap clears the selection", 0, a.cad.selTotal());
+        assertEquals(0, a.cad.selKind);
         assertEquals(View.GONE, a.cad.card.getVisibility());
         assertEquals(View.GONE, a.cad.cardX.getVisibility());
     }
@@ -213,7 +213,7 @@ public class R28Test {
         a.cad.refreshCard();
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         long t = SystemClock.uptimeMillis();
-        a.cad.pick(ev(MotionEvent.ACTION_UP, t, 30, 30));
+        a.cad.card.setVisibility(View.GONE); a.cad.cardX.setVisibility(View.GONE);   // the panel is closed (empty taps now clear the selection, Dec 29) - the selection stays
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         assertEquals(View.GONE, a.cad.card.getVisibility());
         double[] llm = Crs.fromKey(s.crsKey()).toLatLon(553010, 2734010);

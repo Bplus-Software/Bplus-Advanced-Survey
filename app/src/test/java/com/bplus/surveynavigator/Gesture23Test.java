@@ -185,7 +185,7 @@ public class Gesture23Test {
         assertEquals("Select stays on after a window", CadUi.SELECT, a.cad.mode);
     }
 
-    @Test public void emptyTapHidesPanelKeepsSelection() {
+    @Test public void emptyTapClearsSelection() {
         setup("street");
         Store.SLine ln = new Store.SLine(); ln.crs = s.crsKey(); ln.layer = "DRAW"; ln.pts.add(new double[]{553000, 2734000}); ln.pts.add(new double[]{553020, 2734020}); s.lines.add(ln);
         double[] llm = Crs.fromKey(s.crsKey()).toLatLon(553010, 2734010);
@@ -195,9 +195,10 @@ public class Gesture23Test {
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         assertEquals(1, a.cad.selKind);
         assertEquals(View.VISIBLE, a.cad.card.getVisibility());
-        a.cad.pick(ev(MotionEvent.ACTION_UP, t + 50, 540, 1200));   // an empty tap: the panel hides, the selection stays (Basem, Dec 10)
+        a.cad.pick(ev(MotionEvent.ACTION_UP, t + 50, 540, 1200));   // an empty tap clears the selection (Basem, Dec 29)
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
-        assertEquals("the selection survives an empty tap", 1, a.cad.selKind);
+        assertEquals("an empty tap clears the selection", 0, a.cad.selKind);
+        assertEquals(0, a.cad.selTotal());
         assertEquals(View.GONE, a.cad.card.getVisibility());
         assertEquals(CadUi.SELECT, a.cad.mode);
     }

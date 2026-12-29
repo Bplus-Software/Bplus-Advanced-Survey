@@ -272,8 +272,8 @@ final class CadUi {
     void updateUndo() { if (undoB == null) return; undoB.setAlpha(store.canUndo() ? 1f : 0.6f); redoB.setAlpha(store.canRedo() ? 1f : 0.6f); }
 
     // ------------------------------------------------------------ state
-    boolean cloudDraw, dimDiam, circleTyped; String dimA = "", dimB = ""; int dimDir = -1;
-    void resetDims() { circleTyped = false; dimDiam = false; dimA = ""; dimB = ""; dimDir = -1; }
+    boolean cloudDraw, dimDiam, circleTyped, arcRadius; String dimA = "", dimB = ""; int dimDir = -1;
+    void resetDims() { circleTyped = false; dimDiam = false; arcRadius = false; dimA = ""; dimB = ""; dimDir = -1; }
     void setMode(int m) {
         cancelCopy();
         hideDrawRow(); joinPreview=null; cloudDraw = false; resetDims(); cornerReset(); curveInfo = null;
@@ -784,6 +784,7 @@ final class CadUi {
                     : mode == RECT ? ui.t(draft.isEmpty() ? "Rectangle: first corner" : "Rectangle: opposite corner", draft.isEmpty() ? "المستطيل: الركن الأول" : "المستطيل: الركن المقابل")
                     : mode == LEADER ? ui.t(draft.isEmpty() ? "Leader: the point to show (arrow)" : draft.size() == 1 ? "Leader: the bend" : "Leader: where the text goes", draft.isEmpty() ? "خط الإشارة: النقطة المشار إليها (السهم)" : draft.size() == 1 ? "خط الإشارة: نقطة الكسر" : "خط الإشارة: مكان النص")
                     : (mode == CIRCLE ? ui.t(draft.isEmpty() ? "Center of the circle" : circleTyped ? "Enter circle size" : "A point on the circle", draft.isEmpty() ? "مركز الدائرة" : circleTyped ? "أدخل مقاس الدائرة" : "نقطة على المحيط")
+                                      : arcRadius ? ui.t(draft.isEmpty() ? "Arc: start point" : "Arc: end point", draft.isEmpty() ? "القوس: نقطة البداية" : "القوس: نقطة النهاية")
                                       : ui.t(draft.size() < 2 ? "Arc: start, then middle" : "Arc: end point", draft.size() < 2 ? "القوس: البداية ثم الوسط" : "القوس: نقطة النهاية")), 12, snapTo != null ? 0xFF2F9E44 : ui.sub, false);
             r0.addView(hint, new LinearLayout.LayoutParams(0, -2, 1f));
             r0.addView(sq("magnet", snapOn, v -> { snapOn = !snapOn; store.prefs.edit().putBoolean("snap", snapOn).apply(); moved(); refreshCard(); }), new LinearLayout.LayoutParams(ui.dp(40), ui.dp(34)));
@@ -921,6 +922,7 @@ final class CadUi {
     /** Rectangle with its second corner, leader with its third point: finish (the leader asks for its text first). */
     private boolean autoComplete() {
         if (mode == CIRCLE && draft.size() == 2) { finishCircle(); return true; }
+        if (mode == ARC && arcRadius && draft.size() == 2) { arcRadiusPrompt(); return true; }
         if (mode == ARC && draft.size() == 3) { finishArc(); return true; }
         if (mode == RECT && draft.size() == 2) { finishRect(); return true; }
         if (mode == LEADER && draft.size() >= 3) { leaderText(null); return true; }
@@ -1160,7 +1162,7 @@ final class CadUi {
         if (mode != SELECT) setMode(SELECT);
         else hideDrawRow();
         String[][] r1 = {{"pin", ui.t("Point", "نقطة")}, {"line", ui.t("Line", "خط")}, {"poly", ui.t("Area", "مساحة")}, {"text", ui.t("Text", "نص")}, {"circle", ui.t("Circle", "دائرة")}};   // Point moved here from the bar, first cell (approved Dec 9)
-        List<String[]> r2 = new ArrayList<>(java.util.Arrays.asList(new String[][]{{"arc", ui.t("Arc", "منحنى")}, {"cloud", ui.t("Cloud", "سحابة")}, {"rect", ui.t("Rectangle", "مستطيل")}, {"leader", ui.t("Leader", "خط إشارة")}}));
+        List<String[]> r2 = new ArrayList<>(java.util.Arrays.asList(new String[][]{{"arc", ui.t("Arc", "منحنى")}, {"arcr", ui.t("Arc 2P+R", "قوس بنقطتين ونصف قطر")}, {"cloud", ui.t("Cloud", "سحابة")}, {"rect", ui.t("Rectangle", "مستطيل")}, {"leader", ui.t("Leader", "خط إشارة")}}));
         if (!store.blocks.isEmpty()) r2.add(new String[]{"block", ui.t("Block", "بلوك")});   // place an imported block (approved Dec 9)
         List<String[]> all = new ArrayList<>(java.util.Arrays.asList(r1)); all.addAll(r2);
         LinearLayout grid = toolGrid(all.toArray(new String[0][]), this::drawOp);
@@ -1174,6 +1176,7 @@ final class CadUi {
         else if (op.equals("text")) addText();
         else if (op.equals("circle")) setMode(CIRCLE);
         else if (op.equals("arc")) setMode(ARC);
+        else if (op.equals("arcr")) { setMode(ARC); arcRadius = true; refreshCard(); map.invalidate(); }
         else if (op.equals("rect")) setMode(RECT);
         else if (op.equals("leader")) setMode(LEADER);
         else if (op.equals("block")) placeBlockDialog();
@@ -2089,6 +2092,45 @@ final class CadUi {
         Toast.makeText(a, ui.t("Saved in the project", "تم الحفظ في المشروع"), Toast.LENGTH_SHORT).show(); changed();
     }
 
+    /** Arc by two endpoints and a radius (Basem, Dec 29): the radius is typed, then the arc is stored as start/mid/end like every other arc. */
+    void arcRadiusPrompt() {
+        if (draft.size() < 2) return;
+        Crs c = Crs.fromKey(store.crsKey());
+        double[] A = c.fromLatLon(draft.get(0)[0], draft.get(0)[1]), B = c.fromLatLon(draft.get(1)[0], draft.get(1)[1]);
+        double chord = Math.hypot(B[0] - A[0], B[1] - A[1]);
+        LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
+        box.addView(t(ui.t("Distance between the two points: ", "المسافة بين النقطتين: ") + ui.iso(a.fmtDist(chord)), 13, ui.sub, false));
+        EditText rv = a.edit(ui.t("Radius", "نصف القطر"), true); box.addView(rv);
+        android.widget.CheckBox big = new android.widget.CheckBox(a); big.setText(ui.t("Large arc (more than half a circle)", "القوس الكبير (أكثر من نصف دائرة)")); big.setTextSize(13); box.addView(big);
+        ui.dlg(a).setTitle(ui.t("Arc radius", "نصف قطر القوس")).setView(box)
+                .setPositiveButton(ui.t("Create", "إنشاء"), (d, w) -> {
+                    double r;
+                    try { r = Double.parseDouble(rv.getText().toString().trim().replace(',', '.')); } catch (Exception e) { r = -1; }
+                    if (!(r > 0)) { Toast.makeText(a, ui.t("Enter the radius as a number.", "أدخل نصف القطر كرقم."), Toast.LENGTH_SHORT).show(); draft.clear(); refreshCard(); map.invalidate(); return; }
+                    finishArcRadius(r, big.isChecked());
+                })
+                .setNegativeButton(ui.t("Cancel", "إلغاء"), (d, w) -> { draft.clear(); refreshCard(); map.invalidate(); }).show();
+    }
+
+    void finishArcRadius(double radius, boolean large) {
+        if (draft.size() < 2) return;
+        Crs c = Crs.fromKey(store.crsKey());
+        double[] A = c.fromLatLon(draft.get(0)[0], draft.get(0)[1]), B = c.fromLatLon(draft.get(1)[0], draft.get(1)[1]);
+        double[] M = DrawGeo.arcMidFromChord(A[0], A[1], B[0], B[1], radius, large);
+        if (M == null) {
+            draft.clear(); arcRadius = false;
+            Toast.makeText(a, ui.t("The radius must be at least half the distance between the two points.", "نصف القطر يجب أن يكون نصف المسافة بين النقطتين على الأقل."), Toast.LENGTH_LONG).show();
+            changed(); return;
+        }
+        Store.SLine l = new Store.SLine(); l.crs = store.crsKey(); l.layer = DRAW; l.kind = "A";
+        l.pts.add(A); l.pts.add(M); l.pts.add(B);
+        if (DrawGeo.arc3(A[0], A[1], M[0], M[1], B[0], B[1]) == null) { draft.clear(); Toast.makeText(a, ui.t("This arc cannot be built. Pick the two points again.", "لا يمكن بناء هذا القوس. اختر النقطتين من جديد."), Toast.LENGTH_SHORT).show(); changed(); return; }
+        store.pushUndo();
+        store.lines.add(l); store.edited(); draft.clear(); measured = false; arcRadius = false; mode = SELECT; refreshBar();
+        selKind = 1; selIdx = store.lines.size() - 1; cross.setVisibility(View.GONE); a.deselectPoint();
+        Toast.makeText(a, ui.t("Saved in the project", "تم الحفظ في المشروع"), Toast.LENGTH_SHORT).show(); changed();
+    }
+
     void finishArc() {
         Store.SLine l = new Store.SLine(); l.crs = store.crsKey(); l.layer = DRAW; l.kind = "A";
         Crs c = Crs.fromKey(l.crs);
@@ -2948,10 +2990,8 @@ final class CadUi {
             double d = Math.hypot(bdx, bdy); if (d < best) { best = d; bk = 3; bi = i; }
         }
         if (bk == 0) {
-            if (selKind != 0 || selTotal() > 0) {   // an empty tap dismisses the panel only - Clear or the X clears the selection (Basem, Dec 10)
-                if (card != null) setCardVisibility(View.GONE);
-                if (cardX != null) cardX.setVisibility(View.GONE);
-                map.invalidate(); return true;
+            if (selKind != 0 || selTotal() > 0) {   // a tap on empty space clears the selection (Basem, Dec 29: بيفضل متحدد)
+                clearSel(); return true;
             }
             return false;
         }
