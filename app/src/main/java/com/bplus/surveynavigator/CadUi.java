@@ -62,6 +62,9 @@ final class CadUi {
         snapOn = store.prefs.getBoolean("snap", true);
         loupeOn = store.prefs.getBoolean("loupe", true);
         snapTolPx = ui.dp(store.prefs.getInt("snapTol", 24));
+        // a change of how points are picked shows at once: «tap on points» removes the X (Basem, Dec 29)
+        if (cross != null) { cross.setVisibility(crossShown() ? View.VISIBLE : View.GONE); cross.invalidate(); }
+        if (map != null) map.invalidate();
     }
 
     static int layerColor(String layer) {
@@ -318,17 +321,41 @@ final class CadUi {
 
     private void changed() { a.afterEdit(); updateUndo(); refreshCard(); map.invalidate(); }
 
-    /** Y of the crosshair and of the point being drawn: the middle of the free map area above an open card, so the card never covers it (Basem, Dec 29). */
+    /** Does the crosshair exist right now? Choosing «tap on points» in Settings means he picks with his finger,
+        so the X must be gone completely (Basem, Dec 29: he chose manual picking and the X stayed on screen). */
+    View crossView() { return cross; }   // for tests: whether the X is on screen at all
+    double[] snapTargetView() { return snapTo; }   // for tests: what the X is pointing at
+    String snapLabelView() { return snapLabel; }
+    boolean crossShown() {
+        return drawing() && mode != VERTEX && !"tap".equals(store.prefs.getString("connect", "cross"));
+    }
+    /** Y of the crosshair and of the point being drawn: the middle of the free map area above an open card, so the card never covers it (Basem, Dec 29).
+        Sits below the middle of that free area (Basem, Dec 29: «انزل علامة X تحت»), so the shape being drawn stays in view above it. */
     float crossY() {
         if (cardWrap == null || cardWrap.getVisibility() != View.VISIBLE || cardWrap.getTop() <= 0) return map.getHeight() / 2f;
         float top = a.mapHeaderBottom(), bottom = cardWrap.getTop();
-        float mid = (top + bottom) / 2f;
+        float mid = top + (bottom - top) * 0.60f;
         return mid > top + ui.dp(60) ? mid : map.getHeight() / 2f;
     }
+    /** The crosshair exactly where it is drawn, in map pixel space: ONE source of truth for drawing, snapping and
+        placing a point (Basem, Dec 29: the pick centre sat away from the X, so he had to aim off a target to take it).
+        The cross view's real position on screen is used, so a header, a rail or a card that changes the layout can
+        never move the pick away from the X again. */
+    float[] crossPx() {
+        float x = map.getWidth() / 2f, y = crossY();
+        if (cross != null && cross.getWidth() > 0 && map.getWidth() > 0) {
+            int[] m = new int[2], c = new int[2];
+            map.getLocationOnScreen(m); cross.getLocationOnScreen(c);
+            x = c[0] - m[0] + cross.getWidth() / 2f;
+            y = c[1] - m[1] + crossY();
+        }
+        return new float[]{x, y};
+    }
     double[] center() {
-        float cy = crossY();
-        if (Math.abs(cy - map.getHeight() / 2f) < 1f) { GeoPoint c = (GeoPoint) map.getMapCenter(); return new double[]{c.getLatitude(), c.getLongitude()}; }
-        IGeoPoint g = map.getProjection().fromPixels(map.getWidth() / 2, (int) cy);
+        if (!crossShown()) { GeoPoint c0 = (GeoPoint) map.getMapCenter(); return new double[]{c0.getLatitude(), c0.getLongitude()}; }   // no X on screen: nothing to aim
+        float[] cp = crossPx();
+        if (Math.abs(cp[1] - map.getHeight() / 2f) < 1f && Math.abs(cp[0] - map.getWidth() / 2f) < 1f) { GeoPoint c = (GeoPoint) map.getMapCenter(); return new double[]{c.getLatitude(), c.getLongitude()}; }
+        IGeoPoint g = map.getProjection().fromPixels((int) cp[0], (int) cp[1]);
         return new double[]{g.getLatitude(), g.getLongitude()};
     }
     private double[] target() { return snapTo != null ? snapTo : center(); }
@@ -362,10 +389,10 @@ final class CadUi {
     }
 
     void moved() {
-        if (!drawing() || map.getWidth() == 0) { if (snapTo != null) { snapTo = null; snapZ = Double.NaN; } if (cross != null) cross.setVisibility(drawing() && mode != VERTEX ? View.VISIBLE : View.GONE); return; }
+        if (!drawing() || map.getWidth() == 0) { if (snapTo != null) { snapTo = null; snapZ = Double.NaN; } if (cross != null) cross.setVisibility(crossShown() ? View.VISIBLE : View.GONE); return; }
         snapTo = null; snapLabel = null; snapZ = Double.NaN; snapKind = 0;
         if (snapOn && mode != VERTEX) {
-            Projection pr = map.getProjection(); float cx = map.getWidth() / 2f, cy = crossY(); double best = snapTolPx; Point t = new Point();
+            Projection pr = map.getProjection(); float[] cp = crossPx(); float cx = cp[0], cy = cp[1]; double best = snapTolPx; Point t = new Point();
             if (a.projectPointsVisible() && sn("snapPt", true)) for (int i = 0; i < store.points.size(); i++) {
                 Store.SPoint p = store.points.get(i); if (store.hidden.contains(layerOf(p))) continue;
                 double[] q = p.latLon(); pr.toPixels(new GeoPoint(q[0], q[1]), t); double d = Math.hypot(t.x - cx, t.y - cy);
@@ -454,7 +481,7 @@ final class CadUi {
                 }
             }
         }
-        cross.setVisibility(mode == VERTEX ? View.GONE : View.VISIBLE); cross.invalidate();
+        cross.setVisibility(crossShown() ? View.VISIBLE : View.GONE); cross.invalidate();
         if (card != null && card.getVisibility() == View.VISIBLE) refreshCard();
         map.invalidate();
     }
@@ -803,8 +830,6 @@ final class CadUi {
             r0.addView(hint, new LinearLayout.LayoutParams(0, -2, 1f));
             r0.addView(sq("magnet", snapOn, v -> { snapOn = !snapOn; store.prefs.edit().putBoolean("snap", snapOn).apply(); moved(); refreshCard(); }), new LinearLayout.LayoutParams(ui.dp(40), ui.dp(34)));
             addDrawHeader(r0);
-            card.addView(chipRow(ui.t("Shape", "الشكل"), new String[]{ui.t("Straight", "مستقيم"), ui.t("Curved", "منحنى")}, curveDraw ? 1 : 0,
-                    i -> { curveDraw = i == 1; refreshCard(); map.invalidate(); }), ui.lp(-1, -2, 0, 4, 0, 6));
         }
         if (mode == CIRCLE || mode == ARC || mode == RECT || mode == LEADER) {
             LinearLayout r0 = ui.hbox(); TextView hint = t(snapTo != null ? ui.t("Snap: ", "التقاط: ") + snapLabel
@@ -881,8 +906,15 @@ final class CadUi {
             }
             card.addView(new View(a), new LinearLayout.LayoutParams(1, ui.dp(8)));
         }
-        if (snapTo != null && !measured) card.addView(t(ui.t("Snap: ", "التقاط: ") + snapLabel, 12, 0xFF2F9E44, true), ui.lp(-2, -2, 0, 0, 0, 6));
-        else if (draft.isEmpty()) card.addView(t(ui.t("Move the map, then tap Add point", "حرّك الخريطة ثم اضغط إضافة نقطة"), 12, ui.sub, false), ui.lp(-2, -2, 0, 0, 0, 6));
+        if (mode != LINE) {   // the line card already says what the X is on in its header row, so it is not repeated here (Basem, Dec 29)
+            // always one line of the same height: a row that came and went made the card breathe, and the X with it (Basem, Dec 29)
+            boolean hasSnap = snapTo != null && !measured;
+            TextView sn = t(hasSnap ? ui.t("Snap: ", "التقاط: ") + snapLabel
+                    : draft.isEmpty() ? ui.t("Move the map, then tap Add point", "حرّك الخريطة ثم اضغط إضافة نقطة") : " ",
+                    12, hasSnap ? 0xFF2F9E44 : ui.sub, hasSnap);
+            sn.setMinHeight(ui.dp(16));
+            card.addView(sn, ui.lp(-2, -2, 0, 0, 0, 6));
+        }
         if (mode == MEASURE && measured) {
             Button s1 = btn(ui.t("Save as line", "حفظ كخط"), true, v -> finishDraft(false)); Button s2 = btn(pts.size() >= 3 ? ui.t("Save as area", "حفظ كمساحة") : ui.t("New", "جديد"), false, v -> { if (pts.size() >= 3) finishDraft(true); else { draft.clear(); measured = false; refreshCard(); map.invalidate(); } });
             actionRow(card, 48, 0, s1, s2);
@@ -893,7 +925,17 @@ final class CadUi {
         boolean areaCreate = mode == AREA && !cloudDraw;
         int compact = areaCreate ? 48 : 50, gap = areaCreate ? 6 : 8;
         r.addView(sq("undo", false, v -> { if (!draft.isEmpty()) { draft.remove(draft.size() - 1); moved(); refreshCard(); map.invalidate(); } }), new LinearLayout.LayoutParams(ui.dp(compact), ui.dp(48)));
-        FrameLayout mg2 = sq("magnet", snapOn, v -> { snapOn = !snapOn; store.prefs.edit().putBoolean("snap", snapOn).apply(); moved(); refreshCard(); }); mg2.setOnLongClickListener(v -> { snapSheet(); return true; }); LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(ui.dp(compact), ui.dp(48)); ml.setMarginStart(ui.dp(gap)); r.addView(mg2, ml);
+        if (mode != LINE) {   // LINE carries its magnet in the header row, so it shows once, not twice (Basem, Dec 29)
+            FrameLayout mg2 = sq("magnet", snapOn, v -> { snapOn = !snapOn; store.prefs.edit().putBoolean("snap", snapOn).apply(); moved(); refreshCard(); }); mg2.setOnLongClickListener(v -> { snapSheet(); return true; }); LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(ui.dp(compact), ui.dp(48)); ml.setMarginStart(ui.dp(gap)); r.addView(mg2, ml);
+        }
+        if (mode == LINE) {   // Straight and Curved as two icons beside the check, not a whole row of their own (Basem, Dec 29)
+            LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ui.dp(compact), ui.dp(48)); sl.setMarginStart(ui.dp(gap));
+            r.addView(sq("line", !curveDraw, v -> { curveDraw = false; refreshCard(); map.invalidate(); }), sl);
+            r.getChildAt(r.getChildCount() - 1).setContentDescription(ui.t("Straight", "مستقيم"));
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ui.dp(compact), ui.dp(48)); cl.setMarginStart(ui.dp(gap));
+            r.addView(sq("arc", curveDraw, v -> { curveDraw = true; refreshCard(); map.invalidate(); }), cl);
+            r.getChildAt(r.getChildCount() - 1).setContentDescription(ui.t("Curved", "منحنى"));
+        }
         if (areaCreate) {
             Button create = circleAction("check", ui.t("Create", "إنشاء"), v -> done());
             create.setTextSize(13);
@@ -910,6 +952,7 @@ final class CadUi {
         card.addView(r);
         Button add = btn(ui.t("Add point", "إضافة نقطة"), true, v -> addVertex()); add.setMinimumHeight(ui.dp(48));   // its own full-width row: it clipped inside the four-way row (Basem, Dec 12)
         card.addView(add, ui.lp(-1, -2, 0, 8, 0, 0));
+        card.post(this::moved);   // the card just changed the free area under the X: re-read what it points at, so the pick never drifts from the X (Basem, Dec 29)
     }
 
     /** Leave the shared corner Close button its own touch target. */
@@ -940,6 +983,7 @@ final class CadUi {
 
     void addVertex() {
         if (arcSidePick != 0) { applyArcSidePick(map.getWidth() / 2f, crossY()); return; }   // Add point picks the side, never a third point
+        if (snapOn) moved();   // the point goes where the X is over NOW: a snap left over from before a zoom or a card change must not decide it (Basem, Dec 29)
         if (mode == LEADER && draft.size() >= 3) { leaderText(null); return; }
         double[] t = target().clone();
         if (!draft.isEmpty()) { double[] l = draft.get(draft.size() - 1); if (Geo.length(Arrays.asList(l, t), false) < 0.01) return; }
@@ -1086,6 +1130,7 @@ final class CadUi {
     }
 
     void addPointAtTarget() {
+        if (snapOn) moved();   // the point goes where the X is over NOW, never to a snap target left over from an earlier layout (Basem, Dec 29)
         double[] en = toCrs(target()); store.pushUndo();
         Store.SPoint p = new Store.SPoint(); p.crs = store.crsKey(); p.e = en[0]; p.n = en[1]; p.layer = "";
         int n = store.points.size() + 1; Set<String> names = new HashSet<>(); for (Store.SPoint q : store.points) names.add(q.name);
