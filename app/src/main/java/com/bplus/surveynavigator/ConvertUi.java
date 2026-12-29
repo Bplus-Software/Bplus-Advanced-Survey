@@ -225,6 +225,7 @@ final class ConvertUi {
     private void savePoint() {
         EditText nm = a.edit(t("Point name", "اسم النقطة"), false); nm.setText("CV" + (store.points.size() + 1));
         LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0); box.addView(nm);
+        box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
         ui.dlg(a).setTitle(t("Save as new point", "حفظ كنقطة جديدة")).setView(box)
                 .setPositiveButton(t("Save", "حفظ"), (dd, w) -> {
                     String name = nm.getText().toString().trim(); if (name.isEmpty()) name = "CV" + (store.points.size() + 1);

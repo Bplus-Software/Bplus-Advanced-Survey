@@ -156,6 +156,7 @@ final class TraverseUi {
 
     private void azDialog(int which, Runnable redraw) {
         LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
+        box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
         EditText d = a.edit(t("Degrees", "درجة"), true), mm = a.edit(t("Minutes", "دقائق"), true), ss = a.edit(t("Seconds", "ثواني"), true);
         double cur = which == 0 ? startAz : endAz;
         long tot = Math.round(cur * 3600); d.setText(String.valueOf(tot / 3600)); mm.setText(String.valueOf((tot % 3600) / 60)); ss.setText(String.valueOf(tot % 60));
@@ -175,6 +176,7 @@ final class TraverseUi {
         Traverse.Obs o = obs.get(k);
         boolean isStart = type == 1 && k == 0, isEnd = type == 1 && k == obs.size() - 1 && obs.size() > 1;
         LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
+        box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
         EditText nm = a.edit(t("Station", "المحطة"), false); nm.setText(o.name);
         EditText d = a.edit(t("Degrees", "درجة"), true), mm = a.edit(t("Minutes", "دقائق"), true), ss = a.edit(t("Seconds", "ثواني"), true), di = a.edit(t("Distance (m)", "الطول (م)"), true);
         long tot = Math.round(o.angleSec); d.setText(String.valueOf(tot / 3600)); mm.setText(String.valueOf((tot % 3600) / 60)); ss.setText(String.valueOf(tot % 60));

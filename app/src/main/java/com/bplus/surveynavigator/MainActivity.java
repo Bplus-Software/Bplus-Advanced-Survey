@@ -2085,6 +2085,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     private void projectMenu(Store.Proj p) {
         Dialog[] h = new Dialog[1]; LinearLayout b = ui.vbox();
+        b.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
         String[][] items = {{"check", ui.t("Open project", "فتح المشروع"), "o"}, {"edit", ui.t("Rename", "إعادة تسمية"), "r"}, {"copy", ui.t("Duplicate", "نسخ المشروع"), "d"}, {"save", ui.t("Export points", "تصدير النقاط"), "e"}, {"trash", ui.t("Delete project", "حذف المشروع"), "x"}};
         for (String[] it : items) {
             boolean red = it[2].equals("x"); int col = red ? 0xFFD94141 : ui.primary;
@@ -2100,6 +2101,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (a.equals("o")) { if (!p.id.equals(store.currentId())) leaveGuard(() -> { if (store.switchTo(p.id)) afterProjectChange(); }); }
         else if (a.equals("r")) {
             EditText n = edit(ui.t("Project name", "اسم المشروع"), false); n.setText(p.name); LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0); box.addView(n);
+        box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
             ui.dlg(this).setTitle(ui.t("Rename", "إعادة تسمية")).setView(box).setPositiveButton(ui.t("OK", "حسنًا"), (d, w) -> { store.rename(p.id, n.getText().toString()); updateChips(); }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
         } else if (a.equals("d")) { Runnable dup = () -> { if (store.duplicate(p.id, p.name + (ui.ar ? " (نسخة)" : " (copy)")) != null) Toast.makeText(this, ui.t("Duplicated", "تم النسخ"), Toast.LENGTH_SHORT).show(); }; if (p.id.equals(store.currentId())) leaveGuard(dup); else dup.run(); }
         else if (a.equals("e")) { if (!p.id.equals(store.currentId())) leaveGuard(() -> { if (store.switchTo(p.id)) { afterProjectChange(); exportFlow(); } }); else exportFlow(); }
@@ -2299,6 +2301,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         final java.util.List<Store.SPoint> sel = msPoints();
         if (sel.isEmpty()) return;
         LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
+        box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
         box.addView(ui.label(ui.t("Applies to ", "سيُطبق على ") + sel.size() + ui.t(" points", " نقطة"), 12, ui.sub, false));
         final EditText code = edit(ui.t("New code (empty clears it)", "الكود الجديد (اتركه فارغًا لمسح الكود)"), false); box.addView(code);
         ui.dlg(this).setTitle(ui.t("Edit code", "تعديل الكود")).setView(box)
@@ -2449,6 +2452,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private void addManual() {
         Crs crs = Crs.fromKey(store.crsKey());
         LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
+        box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
         EditText name = edit(ui.t("Name", "الاسم"), false), code = edit(ui.t("Code (optional)", "الكود (اختياري)"), false), e = edit(crs.geographic ? "Longitude" : "Easting (E)", true), n = edit(crs.geographic ? "Latitude" : "Northing (N)", true), z = edit(ui.t("Elevation (optional)", "المنسوب (اختياري)"), true);
         box.addView(ui.label(ui.t("System: ", "النظام: ") + crs.label, 12, ui.sub, false));
         box.addView(name); box.addView(code); box.addView(e); box.addView(n); box.addView(z);
@@ -2495,6 +2499,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     private void nameDialog(final ExportCfg c, final Runnable after) {
         LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
+        box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
         final EditText v = edit(ui.t("File name", "اسم الملف"), false); v.setText(c.name); box.addView(v);
         ui.dlg(this).setTitle(ui.t("File name", "اسم الملف")).setView(box).setPositiveButton(ui.t("OK", "حسنًا"), (d, w) -> {
             String nm = v.getText().toString().trim(); if (!nm.isEmpty()) c.name = safeName(nm); after.run();
@@ -3534,6 +3539,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         upd[0] = () -> { int n = 0; for (boolean x : on) if (x) n++; next.setEnabled(n > 0); next.setAlpha(n > 0 ? 1f : 0.4f); };
         next.setOnClickListener(v -> { h[0].dismiss(); Set<String> sel = new HashSet<>(); for (int i = 0; i < keys.length; i++) if (on[i]) sel.add(keys[i]); done.accept(sel.size() == keys.length ? null : sel); });
         LinearLayout wrap = ui.vbox(); wrap.addView(body); wrap.addView(next, ui.lp(-1, -2, 0, 6, 0, 0));
+        wrap.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
         TextView cancel = textButton(ui.t("Cancel", "إلغاء"), v -> h[0].dismiss()); wrap.addView(cancel);
         h[0] = sheet(dwg ? ui.t("Drawing layers", "طبقات الرسم") : ui.t("Layers to import", "الطبقات المراد استيرادها"), name, wrap, null, null);
         upd[0].run();
@@ -4120,6 +4126,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         c2.addView(settingRow("info", ui.t("About", "حول"), null, v -> aboutDialog()));
         LinearLayout c3 = ui.cardBox(); col.addView(c3);
         LinearLayout advBox = ui.vbox(); advBox.setVisibility(settingsAdvanced ? View.VISIBLE : View.GONE);
+        advBox.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
         TextView adv = ui.label(ui.t("Advanced", "متقدم"), 14, ui.primaryInk, true); adv.setPadding(0, ui.dp(8), 0, ui.dp(8));
         adv.setOnClickListener(v -> { settingsAdvanced = !settingsAdvanced; advBox.setVisibility(settingsAdvanced ? View.VISIBLE : View.GONE); });
         c3.addView(adv); c3.addView(advBox);
@@ -4226,6 +4233,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         }
         TextView dua = ui.label(ui.t("Please pray for my late father (Helmi Saadoun) for mercy and forgiveness.", "الرجاء الدعاء لوالدي (حلمي سعدون) بالرحمة والمغفرة."), 16, ui.text, true); dua.setGravity(android.view.Gravity.CENTER);
         LinearLayout duaCard = ui.vbox(); duaCard.setBackground(ui.round(ui.chip, 14)); duaCard.setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(14)); duaCard.addView(dua, new LinearLayout.LayoutParams(-1, -2));
+        duaCard.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
         c.addView(duaCard, ui.lp(-1, -2, 0, 14, 0, 10));
         c.addView(ui.label(ui.t("Maps: © OpenStreetMap contributors; imagery © Esri, Maxar, Earthstar Geographics.", "الخرائط: © مساهمو OpenStreetMap؛ الصور © Esri, Maxar, Earthstar Geographics."), 11, ui.sub, false));
         c.addView(ui.label(ui.t("Open source: GNU GPL v3 or later. Source: github.com/Bplus-Software/Bplus-GeoCAD-Studio", "برنامج مفتوح المصدر: رخصة GNU GPL الإصدار 3 أو أحدث. الشيفرة: github.com/Bplus-Software/Bplus-GeoCAD-Studio"), 11, ui.sub, false));
