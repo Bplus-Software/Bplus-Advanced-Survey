@@ -52,6 +52,7 @@ final class CadUi {
     String curveInfo;                  // last curve measurement shown on the card
     private DraftOverlay overlay;
     private LoupeView loupe;
+    private boolean snapOnly;   // a snap re-read on its own must not rebuild the card (it would rebuild, post, re-read, rebuild: a main-thread loop)
     private static final int ORANGE = 0xFFE8590C;
     private static final int[] PAL = {0xFF0B7285, 0xFF7048E8, 0xFF2F9E44, 0xFFC2255C, 0xFF1971C2, 0xFFF08C00, 0xFF5F3DC4};
 
@@ -482,7 +483,7 @@ final class CadUi {
             }
         }
         cross.setVisibility(crossShown() ? View.VISIBLE : View.GONE); cross.invalidate();
-        if (card != null && card.getVisibility() == View.VISIBLE) refreshCard();
+        if (!snapOnly && card != null && card.getVisibility() == View.VISIBLE) refreshCard();
         map.invalidate();
     }
 
@@ -884,15 +885,13 @@ final class CadUi {
         if (mode == AREA) {
             double ar = pts.size() >= 3 ? Geo.area(pts) : 0, per = pts.size() >= 2 ? Geo.length(pts, true) : 0;
             LinearLayout h = ui.hbox(); h.addView(t(cloudDraw ? ui.t("Cloud outline", "مخطط السحابة") : ui.t("Area", "المساحة"), 13, ui.sub, true), new LinearLayout.LayoutParams(0, -2, 1f));
-            LinearLayout un = ui.hbox(); un.setBackground(ui.round(ui.chip, 11)); un.setPadding(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2));
             String[] us = {ui.t("m²", "م²"), ui.t("ha", "هكتار"), ui.t("km²", "كم²")};
-            for (int i = 0; i < 3; i++) { final int k = i; TextView u = t(us[i], 12, i == areaUnit ? ui.onPrimary : ui.sub, true); u.setGravity(Gravity.CENTER); if (!cloudDraw) u.setTextAlignment(View.TEXT_ALIGNMENT_CENTER); u.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4)); if (i == areaUnit) u.setBackground(ui.round(ui.primary, 9)); u.setOnClickListener(v -> { areaUnit = k; refreshCard(); }); un.addView(u, new LinearLayout.LayoutParams(0, -2, 1)); }
+            areaUnit = 0;   // one unit row removed: the area is shown in m2 (Basem, Dec 30)
             if (!cloudDraw) {
                 h.setPaddingRelative(0, 0, ui.dp(30), 0);
                 h.setMinimumHeight(ui.dp(26));
             }
             card.addView(h, ui.lp(-1, -2, 0, cloudDraw ? 22 : 0, 0, 4));
-            card.addView(un, ui.lp(-1, -2, 0, 0, 0, 4));
             TextView big = t(Geo.fmt(Geo.toUnit(ar, areaUnit)) + " " + us[areaUnit], 28, ui.primaryInk, true); big.setTextDirection(View.TEXT_DIRECTION_LTR); card.addView(big);
             LinearLayout r = ui.hbox(); r.addView(t(ui.t("Perimeter ", "المحيط ") + a.fmtDist(per) + "   ·   " + pts.size() + "\u00a0" + (pts.size() == 1 ? ui.t("vertex", "رأس") : ui.t("vertices", "رؤوس")), 13, ui.text, false)); card.addView(r, ui.lp(-1, -2, 0, 2, 0, 8));
         } else {
@@ -923,7 +922,7 @@ final class CadUi {
         }
         LinearLayout r = ui.hbox();
         boolean areaCreate = mode == AREA && !cloudDraw;
-        int compact = areaCreate ? 48 : 50, gap = areaCreate ? 6 : 8;
+        int compact = areaCreate ? 48 : (mode == LINE ? 46 : 50), gap = areaCreate ? 6 : (mode == LINE ? 5 : 8);   // five buttons in the line row must fit one line
         r.addView(sq("undo", false, v -> { if (!draft.isEmpty()) { draft.remove(draft.size() - 1); moved(); refreshCard(); map.invalidate(); } }), new LinearLayout.LayoutParams(ui.dp(compact), ui.dp(48)));
         if (mode != LINE) {   // LINE carries its magnet in the header row, so it shows once, not twice (Basem, Dec 29)
             FrameLayout mg2 = sq("magnet", snapOn, v -> { snapOn = !snapOn; store.prefs.edit().putBoolean("snap", snapOn).apply(); moved(); refreshCard(); }); mg2.setOnLongClickListener(v -> { snapSheet(); return true; }); LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(ui.dp(compact), ui.dp(48)); ml.setMarginStart(ui.dp(gap)); r.addView(mg2, ml);
@@ -936,6 +935,11 @@ final class CadUi {
             r.addView(sq("arc", curveDraw, v -> { curveDraw = true; refreshCard(); map.invalidate(); }), cl);
             r.getChildAt(r.getChildCount() - 1).setContentDescription(ui.t("Curved", "منحنى"));
         }
+        {   // the point button is a + icon in the same row, right before Create / the check (Basem, Dec 30)
+            LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(ui.dp(mode == LINE ? 46 : compact), ui.dp(48)); pl.setMarginStart(ui.dp(gap));
+            r.addView(sq("plus", false, v -> addVertex()), pl);
+            r.getChildAt(r.getChildCount() - 1).setContentDescription(ui.t("Add point", "إضافة نقطة"));
+        }
         if (areaCreate) {
             Button create = circleAction("check", ui.t("Create", "إنشاء"), v -> done());
             create.setTextSize(13);
@@ -943,16 +947,25 @@ final class CadUi {
             centerActionCaption(create, 14, 3);
             create.setMinimumHeight(ui.dp(48));
             create.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
-            LinearLayout.LayoutParams action = new LinearLayout.LayoutParams(0, -2, 1f);
+            // the tick must sit WITH the word, not at the button's left edge: the border goes on a wrapper and the
+            // icon+label group is centred inside it (Basem, Dec 30: the tick was detached from «Create»)
+            FrameLayout wrap = new FrameLayout(a);
+            android.graphics.drawable.Drawable border = create.getBackground();
+            create.setBackground(null);
+            wrap.setBackground(border);
+            wrap.addView(create, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+            wrap.setOnClickListener(v -> create.performClick());
+            wrap.setMinimumHeight(ui.dp(48));
+            LinearLayout.LayoutParams action = new LinearLayout.LayoutParams(0, -1, 1f);
             action.setMarginStart(ui.dp(gap));
-            r.addView(create, action);
+            r.addView(wrap, action);
         } else {
-            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ui.dp(compact), ui.dp(48)); dl.setMarginStart(ui.dp(8)); r.addView(sq("check", false, v -> done()), dl);
+            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ui.dp(compact), ui.dp(48)); dl.setMarginStart(ui.dp(gap)); r.addView(sq("check", false, v -> done()), dl);
         }
         card.addView(r);
-        Button add = btn(ui.t("Add point", "إضافة نقطة"), true, v -> addVertex()); add.setMinimumHeight(ui.dp(48));   // its own full-width row: it clipped inside the four-way row (Basem, Dec 12)
-        card.addView(add, ui.lp(-1, -2, 0, 8, 0, 0));
-        card.post(this::moved);   // the card just changed the free area under the X: re-read what it points at, so the pick never drifts from the X (Basem, Dec 29)
+        // the card just changed the free area under the X: re-read what it points at, so the pick never drifts from the X (Basem, Dec 29).
+        // snapOnly: this re-read must not call refreshCard again, or the card would rebuild, post, re-read, rebuild for ever (Basem, Dec 30)
+        card.post(() -> { snapOnly = true; try { moved(); } finally { snapOnly = false; } });
     }
 
     /** Leave the shared corner Close button its own touch target. */

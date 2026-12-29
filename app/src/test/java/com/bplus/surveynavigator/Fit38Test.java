@@ -56,6 +56,12 @@ public class Fit38Test {
         if (v instanceof Button && v.isShown()) out.add((Button) v);
         if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) buttons(((ViewGroup) v).getChildAt(i), out);
     }
+    private static View byDesc(View root, String desc) {
+        if (root == null) return null;
+        if (desc.equals(root.getContentDescription())) return root;
+        if (root instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) root).getChildCount(); i++) { View f = byDesc(((ViewGroup) root).getChildAt(i), desc); if (f != null) return f; }
+        return null;
+    }
     /** The Dec 12 guard: every visible button shows its whole label - no ellipsis, no vertical clipping. */
     private static void assertNoClip(View root, String where) {
         List<Button> bs = new ArrayList<>(); buttons(root, bs);
@@ -93,9 +99,11 @@ public class Fit38Test {
         at(a, 553010, 2734020); a.cad.addVertex(); at(a, 553045, 2734025); a.cad.addVertex(); at(a, 553055, 2734050);
         layout(a);
         if (asserts) {
-            TextView add = find(a.cad.card, lang.equals("ar") ? "إضافة نقطة" : "Add point"); assertNotNull(add);
-            assertSame("Add point must be a direct full-width child of the card, not squeezed in the icon row", a.cad.card, add.getParent());
-            assertNoClip(a.cad.card, pre + "draw");
+            View add = byDesc(a.cad.card, lang.equals("ar") ? "إضافة نقطة" : "Add point");
+            assertNotNull("the + button is on the card", add);
+            assertSame("the + button lives in the action row", a.cad.card.getChildAt(a.cad.card.getChildCount() - 1), add.getParent());
+            List<Button> cardBtns = new ArrayList<>(); buttons(a.cad.card, cardBtns);
+            if (!cardBtns.isEmpty()) assertNoClip(a.cad.card, pre + "draw");   // the line card is icons only now (Basem, Dec 30)
         }
         if (shots) shot(a, pre + "1draw_add_point");
         a.cad.done(); assertEquals(1, s.lines.size());

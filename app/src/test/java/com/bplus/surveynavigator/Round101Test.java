@@ -128,6 +128,47 @@ public class Round101Test {
         assertEquals("back to the crosshair setting brings it back", View.VISIBLE, a.cad.crossView().getVisibility());
     }
 
+    /** The card must not rebuild itself in a loop: a refresh that posts a re-read which refreshes again would
+        spin the main thread for as long as the card is open (found Dec 30 in the 1.0.101 review). */
+    @Test public void theCardDoesNotRebuildItselfInALoop() throws Exception {
+        map(19,E,N); a.cad.setMode(CadUi.LINE); a.cad.addVertex(); map(19,E-15,N-15); a.cad.addVertex(); layout();
+        org.robolectric.shadows.ShadowLooper sl=org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper());
+        View first=a.cad.card.getChildAt(0);
+        int rebuilds=0;
+        for (int i=0;i<60;i++) {
+            try { sl.runOneTask(); } catch (Throwable t) { break; }
+            View now=a.cad.card.getChildAt(0);
+            if (now!=first) { rebuilds++; first=now; }
+        }
+        System.out.println("card rebuilds over 60 queued tasks = "+rebuilds);
+        assertTrue("the card rebuilt itself "+rebuilds+" times", rebuilds<=2);
+    }
+
+    /** A map control the card covers hides itself: nothing floats over a card (Basem, earlier request, re-checked Dec 29). */
+    @Test public void mapControlsUnderTheCardHide() throws Exception {
+        map(19,E,N); a.cad.setMode(CadUi.LINE); a.cad.addVertex(); map(19,E-15,N-15); a.cad.addVertex(); layout();
+        android.view.ViewTreeObserver o=a.getWindow().getDecorView().getViewTreeObserver();
+        o.dispatchOnPreDraw(); layout();
+        View rail=a.mapRail();
+        assertNotNull("the map rail exists", rail);
+        assertTrue("the rail has buttons", ((ViewGroup)rail).getChildCount()>0);
+        android.graphics.Rect card=new android.graphics.Rect(0,0,a.cad.cardWrap.getWidth(),a.cad.cardWrap.getHeight());
+        int[] c0=new int[2], r0=new int[2];
+        a.cad.cardWrap.getLocationOnScreen(c0); card.offset(c0[0],c0[1]);
+        int covered=0, leaking=0;
+        for (int i=0;i<((ViewGroup)rail).getChildCount();i++) {
+            View v=((ViewGroup)rail).getChildAt(i);
+            if (v.getVisibility()==View.GONE) continue;
+            v.getLocationOnScreen(r0);
+            android.graphics.Rect vr=new android.graphics.Rect(r0[0],r0[1],r0[0]+v.getWidth(),r0[1]+v.getHeight());
+            boolean hit=android.graphics.Rect.intersects(card,vr);
+            System.out.println("rail child "+i+" rect="+vr+" covered="+hit+" visibility="+v.getVisibility());
+            if (hit) { covered++; if (v.getVisibility()!=View.INVISIBLE) leaking++; }
+        }
+        assertTrue("at least one rail button sits over the card in this layout", covered>0);
+        assertEquals("no map button may float over the card", 0, leaking);
+    }
+
     /** One magnet, and Straight/Curved as two icons in the action row instead of a Shape row of their own. */
     @Test public void theLineCardHasOneMagnetAndTheShapeIconsInTheActionRow() throws Exception {
         map(19,E,N); a.cad.setMode(CadUi.LINE); a.cad.addVertex(); map(19,E-15,N-15); a.cad.addVertex(); layout();
