@@ -1038,6 +1038,7 @@ final class CadUi {
     /** Leader text: asked after the three points. With an existing leader it edits that text. */
     void leaderText(Store.SLine existing) {
         LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0); EditText v = a.edit(ui.t("Text", "النص"), false); if (existing != null) v.setText(existing.text); box.addView(v);
+        box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
         ui.dlg(a).setTitle(existing == null ? ui.t("Leader text", "نص خط الإشارة") : ui.t("Edit text", "تعديل النص")).setView(box).setPositiveButton(ui.t("OK", "حسنًا"), (d, w) -> {
             String s = v.getText().toString().trim().replaceAll("[\\r\\n]", " "); if (s.isEmpty()) return;
             if (existing != null) { store.pushUndo(); existing.text = s; store.edited(); changed(); } else finishLeader(s);
@@ -2099,6 +2100,7 @@ final class CadUi {
         double[] A = c.fromLatLon(draft.get(0)[0], draft.get(0)[1]), B = c.fromLatLon(draft.get(1)[0], draft.get(1)[1]);
         double chord = Math.hypot(B[0] - A[0], B[1] - A[1]);
         LinearLayout box = ui.vbox(); box.setPadding(ui.dp(16), ui.dp(2), ui.dp(16), 0);
+        box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
         box.addView(t(ui.t("Between the two points: ", "بين النقطتين: ") + ui.iso(a.fmtDist(chord)), 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 2));
         EditText rv = a.edit(ui.t("Radius", "نصف القطر"), true); box.addView(rv, ui.lp(-1, -2, 0, 0, 0, 0));
         android.widget.CheckBox big = new android.widget.CheckBox(a); big.setText(ui.t("Large arc", "القوس الكبير")); big.setTextSize(12); big.setMinHeight(0); big.setMinimumHeight(0); big.setPadding(0, 0, 0, 0); box.addView(big);
@@ -2182,6 +2184,7 @@ final class CadUi {
         if (l == null || !l.isArc() || l.pts.size() < 3) return;
         double cur = arcRadius(l), chord = Math.hypot(l.pts.get(2)[0] - l.pts.get(0)[0], l.pts.get(2)[1] - l.pts.get(0)[1]);
         LinearLayout box = ui.vbox(); box.setPadding(ui.dp(16), ui.dp(2), ui.dp(16), 0);
+        box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
         box.addView(t(ui.t("Between the two ends: ", "بين الطرفين: ") + ui.iso(a.fmtDist(chord)), 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 2));
         EditText rv = a.edit(ui.t("Radius", "نصف القطر"), true); rv.setText(Geo.fmt(cur)); box.addView(rv, ui.lp(-1, -2, 0, 0, 0, 0));
         android.widget.CheckBox big = new android.widget.CheckBox(a); big.setText(ui.t("Large arc", "القوس الكبير"));
@@ -2714,6 +2717,7 @@ final class CadUi {
     /** Copy or move the whole selection by a typed distance (one undo step). */
     private void multiMoveDialog(final boolean copy) {
         LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
+        box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
         EditText de = a.edit(ui.t("East (m, negative = west)", "شرق (م، سالب = غرب)"), true), dn = a.edit(ui.t("North (m, negative = south)", "شمال (م، سالب = جنوب)"), true); de.setText("0"); dn.setText("0");
         box.addView(de); box.addView(dn);
         android.app.AlertDialog.Builder mb = ui.dlg(a).setTitle(copy ? ui.t("Copy selection", "نسخ التحديد") : ui.t("Move selection", "تحريك التحديد")).setView(box).setPositiveButton(ui.t("OK", "حسنًا"), (d, w) -> {
@@ -2877,6 +2881,7 @@ final class CadUi {
 
     private void multiLayerDialog() {
         LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
+        box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
         EditText le = a.edit(ui.t("Layer name", "اسم الطبقة"), false); box.addView(le);
         ui.dlg(a).setTitle(ui.t("Change layer", "تغيير الطبقة")).setView(box).setPositiveButton(ui.t("Apply", "تطبيق"), (d, w) -> {
             store.pushUndo();
@@ -3419,6 +3424,7 @@ final class CadUi {
     private void offsetDialog(Store.SLine l) {
         final boolean closed = l.isCircle() || l.closed;
         LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
+        box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
         EditText de = a.edit(ui.t("Distance (m)", "المسافة (م)"), true); de.setText("1"); field(box,fieldLabel(ui.t("Distance (m)", "المسافة (م)")),de);
         box.addView(ui.label(ui.t("Side", "الجهة"), 12, ui.sub, false), ui.lp(-2, -2, 0, 10, 0, 4));
         final boolean[] first = {true}, keep = {true};
@@ -3481,6 +3487,7 @@ final class CadUi {
             case "ltext": leaderText(l); break;
             case "move": {
                 LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
+        box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
                 EditText de = a.edit(ui.t("East (m, negative = west)", "شرق (م، سالب = غرب)"), true), dn = a.edit(ui.t("North (m, negative = south)", "شمال (م، سالب = جنوب)"), true); de.setText("0"); dn.setText("0");
                 field(box,fieldLabel(ui.t("East (m, negative = west)", "شرق (م، سالب = غرب)")),de);
                 field(box,fieldLabel(ui.t("North (m, negative = south)", "شمال (م، سالب = جنوب)")),dn);
@@ -3504,6 +3511,7 @@ final class CadUi {
             case "rad": {
                 if (l.isArc()) { editArcRadius(l); break; }
                 LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
+        box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
                 final boolean[] dia = {false};
                 EditText v = a.edit(ui.t("Value (m)", "القيمة بالمتر"), true); v.setText(Geo.fmt(l.param));
                 LinearLayout cr = ui.hbox(); final Runnable[] chips = new Runnable[1];
@@ -3522,6 +3530,7 @@ final class CadUi {
             case "dims": {
                 if (!isRectShape(l)) break;
                 LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
+        box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
                 double[] p0 = l.pts.get(0), p1 = l.pts.get(1), p3 = l.pts.get(3);
                 EditText ew = a.edit(ui.t("Width (m)", "العرض (م)"), true), eh = a.edit(ui.t("Length (m)", "الطول (م)"), true);
                 ew.setText(Geo.fmt(Math.hypot(p1[0] - p0[0], p1[1] - p0[1]))); eh.setText(Geo.fmt(Math.hypot(p3[0] - p0[0], p3[1] - p0[1])));
@@ -3573,6 +3582,7 @@ final class CadUi {
     }
     private void textDialog(Store.SText x) {
         LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0); EditText v = a.edit(ui.t("Text", "النص"), false); v.setText(x.text); box.addView(v);
+        box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
         ui.dlg(a).setTitle(store.texts.contains(x) ? ui.t("Edit text", "تعديل النص") : ui.t("Add text at map center", "إضافة نص في وسط الخريطة")).setView(box).setPositiveButton(ui.t("OK", "حسنًا"), (d, w) -> {
             String s = v.getText().toString().trim().replaceAll("[\\r\\n]", " "); if (s.isEmpty()) return;
             store.pushUndo(); x.text = s; if (!store.texts.contains(x)) { store.texts.add(x); selKind = 2; selIdx = store.texts.size() - 1; mode = SELECT; refreshBar(); }
@@ -3630,6 +3640,7 @@ final class CadUi {
         for (Store.SLine l : store.lines) L.computeIfAbsent(l.layer == null || l.layer.isEmpty() ? "-" : l.layer, k -> new int[3])[1]++;
         for (Store.SText x : store.texts) L.computeIfAbsent(x.layer == null || x.layer.isEmpty() ? "TEXT" : x.layer, k -> new int[3])[2]++;
         LinearLayout b = ui.vbox(); Dialog[] h = new Dialog[1];
+        b.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
         if (L.isEmpty()) b.addView(ui.label(ui.t("No layers yet. Import a DXF or draw something.", "لا توجد طبقات بعد. استورد ملف DXF أو ارسم شيئًا."), 14, ui.sub, false));
         LinearLayout top = ui.hbox();   // approved layerfix25 (Dec 10): New layer / Show all / Hide all as three icon cells
         top.addView(iconCell("plus", null, ui.t("New layer", "طبقة جديدة"), ui.primary, true, v -> {
@@ -3699,6 +3710,7 @@ final class CadUi {
         strip2.addView(iconCell("fit", null, ui.t("Zoom", "تقريب"), ui.primary, true, v -> { h[0].dismiss(); zoomLayer(key, name); }, 26), new LinearLayout.LayoutParams(0, -2, 1f));
         strip2.addView(iconCell("edit", null, ui.t("Rename", "إعادة تسمية"), ui.primary, true, v -> {
             LinearLayout bx = ui.vbox(); bx.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
+        bx.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
             EditText ne = a.edit("", false); ne.setText(name); field(bx,fieldLabel(ui.t("New name", "الاسم الجديد")),ne);
             ui.dlg(a).setTitle(ui.t("Rename layer", "إعادة تسمية الطبقة")).setView(bx).setPositiveButton(ui.t("Rename", "إعادة تسمية"), (d2, w2) -> {
                 if (!renameLayer(key, ne.getText().toString())) Toast.makeText(a, ui.t("Name is empty or already used", "الاسم فارغ أو مستخدم"), Toast.LENGTH_SHORT).show();
