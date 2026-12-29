@@ -2145,6 +2145,58 @@ final class CadUi {
         Toast.makeText(a, ui.t("Saved in the project", "تم الحفظ في المشروع"), Toast.LENGTH_SHORT).show(); changed();
     }
 
+    /** Current radius of a three-point arc, or 0 when the points are degenerate. */
+    static double arcRadius(Store.SLine l) {
+        if (l == null || l.pts.size() < 3) return 0;
+        double[] A = l.pts.get(0), M = l.pts.get(1), B = l.pts.get(2);
+        double[] c = DrawGeo.circle3(A[0], A[1], M[0], M[1], B[0], B[1]);
+        return c == null ? 0 : c[2];
+    }
+    /** True when the arc bends the long way round (more than half a circle). */
+    static boolean arcIsLarge(Store.SLine l) {
+        if (l == null || l.pts.size() < 3) return false;
+        double[] A = l.pts.get(0), M = l.pts.get(1), B = l.pts.get(2);
+        double r = arcRadius(l); if (!(r > 0)) return false;
+        double[] minor = DrawGeo.arcMidFromChord(A[0], A[1], B[0], B[1], r, false);
+        double[] large = DrawGeo.arcMidFromChord(A[0], A[1], B[0], B[1], r, true);
+        if (minor == null) return false;
+        double dm = Math.hypot(M[0] - minor[0], M[1] - minor[1]);
+        double dl = large == null ? Double.MAX_VALUE : Math.hypot(M[0] - large[0], M[1] - large[1]);
+        return dl < dm;
+    }
+    /** Applies a new radius to an existing arc, keeping its ends and its side. Same rule as the creation dialog:
+        the radius cannot be shorter than half the distance between the two ends. Returns false when it is refused. */
+    boolean applyArcRadius(Store.SLine l, double r, boolean large) {
+        if (l == null || l.pts.size() < 3 || !(r > 0) || Double.isInfinite(r)) return false;
+        double[] A = l.pts.get(0), B = l.pts.get(2);
+        double[] M = DrawGeo.arcMidFromChord(A[0], A[1], B[0], B[1], r, large);
+        if (M == null) return false;
+        if (DrawGeo.arc3(A[0], A[1], M[0], M[1], B[0], B[1]) == null) return false;
+        store.pushUndo();
+        l.pts.set(1, M);
+        store.edited(); changed();
+        return true;
+    }
+    /** Tap the radius on a curve's card (or Edit -> Edit radius) to change it (Basem, Dec 29). */
+    void editArcRadius(Store.SLine l) {
+        if (l == null || !l.isArc() || l.pts.size() < 3) return;
+        double cur = arcRadius(l), chord = Math.hypot(l.pts.get(2)[0] - l.pts.get(0)[0], l.pts.get(2)[1] - l.pts.get(0)[1]);
+        LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
+        box.addView(t(ui.t("Distance between the two ends: ", "المسافة بين الطرفين: ") + ui.iso(a.fmtDist(chord)), 13, ui.sub, false));
+        EditText rv = a.edit(ui.t("Radius", "نصف القطر"), true); rv.setText(Geo.fmt(cur)); box.addView(rv);
+        android.widget.CheckBox big = new android.widget.CheckBox(a); big.setText(ui.t("Large arc (more than half a circle)", "القوس الكبير (أكثر من نصف دائرة)"));
+        big.setTextSize(13); big.setChecked(arcIsLarge(l)); box.addView(big);
+        ui.dlg(a).setTitle(ui.t("Arc radius", "نصف قطر القوس")).setView(box)
+                .setPositiveButton(ui.t("Apply", "تطبيق"), (d, w) -> {
+                    double r;
+                    try { r = Double.parseDouble(rv.getText().toString().trim().replace(',', '.')); } catch (Exception e) { r = -1; }
+                    if (!(r > 0)) { Toast.makeText(a, ui.t("Enter the radius as a number.", "أدخل نصف القطر كرقم."), Toast.LENGTH_SHORT).show(); return; }
+                    if (!applyArcRadius(l, r, big.isChecked()))
+                        Toast.makeText(a, ui.t("The radius must be at least half the distance between the two ends.", "نصف القطر يجب أن يكون نصف المسافة بين الطرفين على الأقل."), Toast.LENGTH_LONG).show();
+                })
+                .setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
+    }
+
     /** Revision cloud around a tapped closed shape. size 0/1/2 = small/medium/large arcs; outward or inward; optional ACI color and layer; the original is kept unless asked. */
     void cloudFrom(Store.SLine src, int size, boolean outward, int aci, String layer, boolean keepOriginal) {
         store.pushUndo();
@@ -3141,7 +3193,9 @@ final class CadUi {
         } else if (l.isArc() && l.pts.size() >= 3) {   // native arc: true arc length and radius, not the 3-point chord path
             double[] A = l.pts.get(0), M = l.pts.get(1), B = l.pts.get(2); double[] cg = DrawGeo.circle3(A[0], A[1], M[0], M[1], B[0], B[1]);
             r.addView(col2(ui.t("Length", "الطول"), a.fmtDist(DrawGeo.arcLength(A[0], A[1], M[0], M[1], B[0], B[1])), ui.text, 12), new LinearLayout.LayoutParams(0, -2, 1f));
-            r.addView(col2(ui.t("Radius", "نصف القطر"), cg == null ? "-" : a.fmtDist(cg[2]), ui.text, 12), new LinearLayout.LayoutParams(0, -2, 1f));
+            LinearLayout radCol = col2(ui.t("Radius", "نصف القطر"), cg == null ? "-" : a.fmtDist(cg[2]), ui.primary, 12);   // tappable: edit the radius here (Basem, Dec 29)
+            radCol.setOnClickListener(v -> editArcRadius(l));
+            r.addView(radCol, new LinearLayout.LayoutParams(0, -2, 1f));
         } else {
             r.addView(col2(l.closed ? ui.t("Perimeter", "المحيط") : ui.t("Length", "الطول"), a.fmtDist(Geo.length(p, l.closed)), ui.text, 12), new LinearLayout.LayoutParams(0, -2, .85f));
             if (l.closed) r.addView(col2(ui.t("Area", "المساحة"), Geo.fmt(Geo.area(p)) + ui.t(" m²", " م²"), ui.primary, 12), new LinearLayout.LayoutParams(0, -2, 1.15f));
@@ -3409,7 +3463,7 @@ final class CadUi {
             if (x[0].equals("vert") && !l.isPlain()) continue;
             if (x[0].equals("offset") && (l.isCloud() || l.isLeader())) continue;
             if (x[0].equals("ltext") && !l.isLeader()) continue;
-            if (x[0].equals("rad") && !l.isCircle()) continue;
+            if (x[0].equals("rad") && !l.isCircle() && !l.isArc()) continue;
             if (x[0].equals("dims") && !isRectShape(l)) continue;
             if (x[0].equals("copt") && !l.isCloud()) continue;
             LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(12), 0, ui.dp(12)); boolean red = x[0].equals("del"); int col = red ? 0xFFD64545 : ui.primary;
@@ -3448,6 +3502,7 @@ final class CadUi {
                     } catch (Exception ex) { Toast.makeText(a, ui.t("Invalid values", "قيم غير صحيحة"), Toast.LENGTH_SHORT).show(); }
                 }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show(); break; }
             case "rad": {
+                if (l.isArc()) { editArcRadius(l); break; }
                 LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
                 final boolean[] dia = {false};
                 EditText v = a.edit(ui.t("Value (m)", "القيمة بالمتر"), true); v.setText(Geo.fmt(l.param));

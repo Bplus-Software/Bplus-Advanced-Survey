@@ -101,6 +101,51 @@ public class Round89Test {
         assertTrue("the cap is above 22", a.map.getMaxZoomLevel() >= 24.0);
     }
 
+    @Test public void theRadiusOnTheCardCanBeEdited() throws Exception {
+        setup();
+        a.cad.setMode(CadUi.ARC); a.cad.arcRadius = true;
+        Crs c = Crs.fromKey(s.crsKey());
+        double[] A = c.toLatLon(553000, 2734000), B = c.toLatLon(553040, 2734000);
+        a.cad.draft.add(new double[]{A[0], A[1]}); a.cad.draft.add(new double[]{B[0], B[1]});
+        a.cad.finishArcRadius(30.0, false);
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        Store.SLine l = s.lines.get(0);
+        double[] e0 = l.pts.get(0).clone(), e2 = l.pts.get(2).clone();
+        assertEquals(30.0, CadUi.arcRadius(l), 0.01);
+        assertFalse(CadUi.arcIsLarge(l));
+
+        assertTrue("a bigger radius is accepted", a.cad.applyArcRadius(l, 50.0, false));
+        assertEquals("the card's radius changes", 50.0, CadUi.arcRadius(l), 0.01);
+        assertEquals("the start stays put", e0[0], l.pts.get(0)[0], 1e-9);
+        assertEquals("the end stays put", e2[1], l.pts.get(2)[1], 1e-9);
+        assertTrue("it is still a real arc", DrawGeo.arc3(l.pts.get(0)[0], l.pts.get(0)[1], l.pts.get(1)[0], l.pts.get(1)[1], l.pts.get(2)[0], l.pts.get(2)[1]) != null);
+
+        assertFalse("a radius under half the chord is refused", a.cad.applyArcRadius(l, 5.0, false));
+        assertEquals("the refused value changes nothing", 50.0, CadUi.arcRadius(l), 0.01);
+    }
+
+    @Test public void theRadiusFieldOnTheCardIsTappable() throws Exception {
+        setup();
+        a.cad.setMode(CadUi.ARC); a.cad.arcRadius = true;
+        Crs c = Crs.fromKey(s.crsKey());
+        double[] A = c.toLatLon(553000, 2734000), B = c.toLatLon(553040, 2734000);
+        a.cad.draft.add(new double[]{A[0], A[1]}); a.cad.draft.add(new double[]{B[0], B[1]});
+        a.cad.finishArcRadius(30.0, false);
+        a.cad.refreshCard();
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        View radField = findLabeled(a.cad.card, "نصف القطر");
+        assertNotNull("the card shows a radius field", radField);
+        View holder = (View) radField.getParent();
+        assertTrue("the radius field reacts to a tap", holder.performClick());
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        assertNotNull("tapping the radius opens the radius editor", org.robolectric.shadows.ShadowDialog.getLatestDialog());
+    }
+    private View findLabeled(View v, String text) {
+        if (v instanceof android.widget.TextView && text.contentEquals(((android.widget.TextView) v).getText())) return v;
+        if (v instanceof android.view.ViewGroup) { android.view.ViewGroup g = (android.view.ViewGroup) v; for (int i = 0; i < g.getChildCount(); i++) { View r = findLabeled(g.getChildAt(i), text); if (r != null) return r; } }
+        return null;
+    }
+
     @Test public void pictures() throws Exception {
         setup();
         a.cad.drawSheet();
@@ -118,5 +163,9 @@ public class Round89Test {
         a.cad.finishArcRadius(30.0, false);
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         shot(a.getWindow().getDecorView(), "arc89-3-arc", 1080, 2280);
+        a.cad.editArcRadius(s.lines.get(0));
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        View radDlg = org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
+        shot(radDlg, "arc89-4-editradius", 1080, 900);
     }
 }
