@@ -235,7 +235,7 @@ public class Round89Test {
         assertTrue("the draft is cleared, no third point", a.cad.draft.isEmpty());
         Store.SLine l = s.lines.get(0);
         assertEquals("the typed radius is kept", 1.0, CadUi.arcRadius(l), 0.02);
-        assertEquals("the arc sits on the side that was tapped", 1, CadUi.arcSide(l));
+        assertTrue("the arc bulges to the side that was tapped (above the chord)", l.pts.get(1)[1] > 2734000);
         assertEquals("and still starts on the first point", 553000, l.pts.get(0)[0], 0.01);
         assertEquals("and ends on the second", 553001.999, l.pts.get(2)[0], 0.01);
         double[] mid = Crs.fromKey(s.crsKey()).toLatLon(553001, 2734000 - 3.0);

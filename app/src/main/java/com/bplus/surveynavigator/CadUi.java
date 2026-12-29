@@ -3155,7 +3155,9 @@ final class CadUi {
         Projection pr = map.getProjection(); Point pa = new Point(), pb = new Point();
         pr.toPixels(new GeoPoint(ax, ay), pa); pr.toPixels(new GeoPoint(bx, by), pb);
         double cross = (pb.x - pa.x) * (double) ((int) y - pa.y) - (pb.y - pa.y) * (double) ((int) x - pa.x);
-        return cross < 0 ? 1 : -1;
+        // The tap picks where the arc should bulge: the side codes put the arc on the side the chip of the same name
+        // gives, so a tap above the chord must ask for the other code (Basem, Dec 29: the arc came out on the far side).
+        return cross < 0 ? -1 : 1;
     }
     boolean pick(MotionEvent e) {
         if (arcSidePick != 0) {   // the tap chooses which side the arc bulges to (Basem, Dec 29)
