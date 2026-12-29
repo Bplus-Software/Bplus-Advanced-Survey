@@ -217,6 +217,76 @@ public class Round89Test {
         a.map.dispatchTouchEvent(u); u.recycle();
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
     }
+    @Test public void addPointPicksTheSideInsteadOfAddingAThirdPoint() {
+        setup();
+        a.cad.setMode(CadUi.ARC); a.cad.arcRadius = true;
+        Crs c = Crs.fromKey(s.crsKey());
+        double[] A = c.toLatLon(553000, 2734000), B = c.toLatLon(553001.999, 2734000);
+        a.cad.draft.add(new double[]{A[0], A[1]}); a.cad.draft.add(new double[]{B[0], B[1]});
+        a.cad.arcSidePick = 1; a.cad.arcPickR = 1.0; a.cad.arcPickLarge = false;
+        a.cad.addVertex();   // the Add point button
+        assertEquals("the arc is built, no third point", 1, s.lines.size());
+        assertTrue(a.cad.draft.isEmpty());
+        assertEquals(0, a.cad.arcSidePick);
+        Store.SLine l = s.lines.get(0);
+        assertEquals("radius kept", 1.0, CadUi.arcRadius(l), 0.02);
+        assertEquals("starts on the first picked point", 553000, l.pts.get(0)[0], 0.01);
+        assertEquals("ends on the second", 553001.999, l.pts.get(2)[0], 0.01);
+    }
+    @Test public void theMapAndTheHighlightDrawTheSameArcAtTheSmallestRadius() {
+        double ax = 0, ay = 0, bx = 1.999, by = 0;
+        double[] m = DrawGeo.arcMidFromChord(ax, ay, bx, by, 1.0, false, 1);
+        assertNotNull(m);
+        double[] g = DrawGeo.arc3(ax, ay, m[0], m[1], bx, by);
+        double span = ((g[4] - g[3]) % 360 + 360) % 360;
+        assertEquals("his arc is the small one, 176 degrees", 176.34, span, 0.6);
+        double[] sa = DrawGeo.screenArc(ax, -ay, m[0], -m[1], bx, -by);
+        assertEquals("the map draws the same radius", g[2], sa[2], 1e-6);
+        assertEquals("the map draws the same sweep, not the complement", span, Math.abs(sa[4]), 0.6);
+        java.util.List<double[]> path = DrawGeo.arcTessellate(ax, ay, m[0], m[1], bx, by);
+        double[] last = path.get(path.size() - 1);
+        assertEquals("the drawn path ends on the second picked point", bx, last[0], 1e-6);
+        assertEquals(by, last[1], 1e-6);
+        double[] lm = DrawGeo.arcMidFromChord(ax, ay, bx, by, 1.0, true, 1);
+        double[] lg = DrawGeo.arc3(ax, ay, lm[0], lm[1], bx, by);
+        double lspan = ((lg[4] - lg[3]) % 360 + 360) % 360;
+        assertEquals("the large arc keeps its 184 degrees", 183.66, lspan, 0.6);
+        double[] lsa = DrawGeo.screenArc(ax, -ay, lm[0], -lm[1], bx, -by);
+        assertEquals("and the map agrees", lspan, Math.abs(lsa[4]), 0.6);
+    }
+    @Test public void theDrawCardStopsBelowTheCrosshair() throws Exception {
+        setup();
+        a.cad.setMode(CadUi.LINE);
+        Crs c = Crs.fromKey(s.crsKey());
+        double[] A = c.toLatLon(553000, 2734000);
+        a.cad.draft.add(new double[]{A[0], A[1]});
+        a.cad.refreshCard();
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        View v = a.getWindow().getDecorView();
+        v.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2280, View.MeasureSpec.EXACTLY));
+        v.layout(0, 0, 1080, 2280);
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        int cardTop = a.cad.cardWrap.getTop();
+        float crossY = a.cad.crossY();
+        assertTrue("the crosshair sits above the open card (crosshair " + crossY + ", card " + cardTop + ")", crossY < cardTop);
+        assertTrue("and the card is still usable", a.cad.cardWrap.getHeight() > a.ui.dp(120));
+        shot(v, "draw-card-above-crosshair", 1080, 2280);
+    }
+    @Test public void aPendingSidePickNeverFreezesTheToolbar() {
+        setup();
+        a.cad.setMode(CadUi.ARC); a.cad.arcRadius = true;
+        Crs c = Crs.fromKey(s.crsKey());
+        double[] A = c.toLatLon(553000, 2734000), B = c.toLatLon(553001.999, 2734000);
+        a.cad.draft.add(new double[]{A[0], A[1]}); a.cad.draft.add(new double[]{B[0], B[1]});
+        a.cad.arcSidePick = 1; a.cad.arcPickR = 1.0; a.cad.arcPickLarge = false;
+        assertFalse("a pending side pick does not own the whole map", a.cad.ownsMapTaps());
+        a.cad.drawSheet();
+        assertNotNull("the Draw sheet still opens while a side pick is pending", a.cad.drawRow);
+        a.cad.arcSidePick = 1;
+        a.onBackPressed();
+        assertEquals("back cancels the pending side pick", 0, a.cad.arcSidePick);
+        assertFalse("and nothing was drawn", s.lines.size() > 0);
+    }
     @Test public void tappingTheMapPicksTheArcSide() throws Exception {
         setup();
         Crs c = Crs.fromKey(s.crsKey());

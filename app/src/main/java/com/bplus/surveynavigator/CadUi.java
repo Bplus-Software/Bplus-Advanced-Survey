@@ -85,7 +85,7 @@ final class CadUi {
         });
         cross = new View(a) {
             @Override protected void onDraw(Canvas c) {
-                Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); float cx = getWidth() / 2f, cy = getHeight() / 2f, r = ui.dp(15);
+                Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); float cx = getWidth() / 2f, cy = crossY(), r = ui.dp(15);
                 p.setStyle(Paint.Style.STROKE); p.setColor(Color.WHITE); p.setStrokeWidth(ui.dp(5));
                 c.drawLine(cx - r * 1.7f, cy, cx - r * 0.5f, cy, p); c.drawLine(cx + r * 0.5f, cy, cx + r * 1.7f, cy, p);
                 c.drawLine(cx, cy - r * 1.7f, cx, cy - r * 0.5f, p); c.drawLine(cx, cy + r * 0.5f, cx, cy + r * 1.7f, p);
@@ -318,7 +318,19 @@ final class CadUi {
 
     private void changed() { a.afterEdit(); updateUndo(); refreshCard(); map.invalidate(); }
 
-    double[] center() { GeoPoint c = (GeoPoint) map.getMapCenter(); return new double[]{c.getLatitude(), c.getLongitude()}; }
+    /** Y of the crosshair and of the point being drawn: the middle of the free map area above an open card, so the card never covers it (Basem, Dec 29). */
+    float crossY() {
+        if (cardWrap == null || cardWrap.getVisibility() != View.VISIBLE || cardWrap.getTop() <= 0) return map.getHeight() / 2f;
+        float top = a.mapHeaderBottom(), bottom = cardWrap.getTop();
+        float mid = (top + bottom) / 2f;
+        return mid > top + ui.dp(60) ? mid : map.getHeight() / 2f;
+    }
+    double[] center() {
+        float cy = crossY();
+        if (Math.abs(cy - map.getHeight() / 2f) < 1f) { GeoPoint c = (GeoPoint) map.getMapCenter(); return new double[]{c.getLatitude(), c.getLongitude()}; }
+        IGeoPoint g = map.getProjection().fromPixels(map.getWidth() / 2, (int) cy);
+        return new double[]{g.getLatitude(), g.getLongitude()};
+    }
     private double[] target() { return snapTo != null ? snapTo : center(); }
 
     // Lat/lon of a shape's vertices is recomputed on every map move (snap search) and every frame (selection): the CRS inverse
@@ -353,7 +365,7 @@ final class CadUi {
         if (!drawing() || map.getWidth() == 0) { if (snapTo != null) { snapTo = null; snapZ = Double.NaN; } if (cross != null) cross.setVisibility(drawing() && mode != VERTEX ? View.VISIBLE : View.GONE); return; }
         snapTo = null; snapLabel = null; snapZ = Double.NaN; snapKind = 0;
         if (snapOn && mode != VERTEX) {
-            Projection pr = map.getProjection(); float cx = map.getWidth() / 2f, cy = map.getHeight() / 2f; double best = snapTolPx; Point t = new Point();
+            Projection pr = map.getProjection(); float cx = map.getWidth() / 2f, cy = crossY(); double best = snapTolPx; Point t = new Point();
             if (a.projectPointsVisible() && sn("snapPt", true)) for (int i = 0; i < store.points.size(); i++) {
                 Store.SPoint p = store.points.get(i); if (store.hidden.contains(layerOf(p))) continue;
                 double[] q = p.latLon(); pr.toPixels(new GeoPoint(q[0], q[1]), t); double d = Math.hypot(t.x - cx, t.y - cy);
@@ -468,7 +480,7 @@ final class CadUi {
             { setMinimumWidth(ui.dp(26)); setMinimumHeight(ui.dp(26)); }
             @Override protected void onDraw(Canvas c) {
                 Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(ui.dp(2.2f)); p.setColor(color);
-                drawSnapMarker(c, p, getWidth() / 2f, getHeight() / 2f, ui.dp(11), kind);
+                drawSnapMarker(c, p, getWidth() / 2f, crossY(), ui.dp(11), kind);
             }
         };
     }
@@ -637,6 +649,7 @@ final class CadUi {
 
     /** The panel X (Basem Dec 10): back to plain Select - a pending break is cancelled, a drawing/measure mode exits, a selection clears. */
     boolean cancelPendingEdit() {
+        if(cancelArcSidePick()) return true;
         if(cancelJoin() || cancelCopy()) return true;
         if(cornerOp==0 && !breakOp) return false;
         cornerReset(); breakOp=false; breakReset(); refreshCard(); map.invalidate(); return true;
@@ -922,6 +935,7 @@ final class CadUi {
     }
 
     void addVertex() {
+        if (arcSidePick != 0) { applyArcSidePick(map.getWidth() / 2f, crossY()); return; }   // Add point picks the side, never a third point
         if (mode == LEADER && draft.size() >= 3) { leaderText(null); return; }
         double[] t = target().clone();
         if (!draft.isEmpty()) { double[] l = draft.get(draft.size() - 1); if (Geo.length(Arrays.asList(l, t), false) < 0.01) return; }
@@ -3148,7 +3162,12 @@ final class CadUi {
         return new float[]{l, t, r, b};
     }
 
-    boolean ownsMapTaps() { return joinPreview!=null || copyActive() || breakOp || cornerOp!=0 || arcSidePick!=0; }
+    boolean ownsMapTaps() { return joinPreview!=null || copyActive() || breakOp || cornerOp!=0; }
+    /** A pending «على الخريطة» side pick must never hold the toolbar: it is cancelled by back, close and any tool change (Basem, Dec 29). */
+    boolean cancelArcSidePick() {
+        if (arcSidePick == 0) return false;
+        arcSidePick = 0; arcPickLine = -1; refreshCard(); map.invalidate(); return true;
+    }
 
     /** Side of the chord A->B that a screen point falls on: +1 is the side the "right" chip gives. */
     private int sideOfTap(double ax, double ay, double bx, double by, float x, float y) {
@@ -3159,21 +3178,25 @@ final class CadUi {
         // gives, so a tap above the chord must ask for the other code (Basem, Dec 29: the arc came out on the far side).
         return cross < 0 ? -1 : 1;
     }
-    boolean pick(MotionEvent e) {
-        if (arcSidePick != 0) {   // the tap chooses which side the arc bulges to (Basem, Dec 29)
-            int side = 1;
-            if (arcSidePick == 1 && draft.size() >= 2) side = sideOfTap(draft.get(0)[0], draft.get(0)[1], draft.get(1)[0], draft.get(1)[1], e.getX(), e.getY());
-            else if (arcSidePick == 2 && arcPickLine >= 0 && arcPickLine < store.lines.size()) {
-                Store.SLine l = store.lines.get(arcPickLine);
-                if (l.pts.size() >= 3) { Crs c = Crs.fromKey(l.crs); double[] a = c.toLatLon(l.pts.get(0)[0], l.pts.get(0)[1]), b = c.toLatLon(l.pts.get(2)[0], l.pts.get(2)[1]);
-                    side = sideOfTap(a[0], a[1], b[0], b[1], e.getX(), e.getY()); }
-            }
-            int kind = arcSidePick; double r = arcPickR; boolean lg = arcPickLarge; int li = arcPickLine;
-            arcSidePick = 0; arcPickLine = -1;
-            if (kind == 1) finishArcRadius(r, lg, side);
-            else if (li >= 0 && li < store.lines.size()) applyArcRadius(store.lines.get(li), r, lg, side);
-            return true;
+    /** Resolves a pending «على الخريطة» side pick at a screen point: the tap on the map and the Add point button both land here,
+        so pressing Add point can never add a third point and build the arc through it (Basem, Dec 29: the wrong arc on his phone). */
+    boolean applyArcSidePick(float x, float y) {
+        if (arcSidePick == 0) return false;
+        int side = 1;
+        if (arcSidePick == 1 && draft.size() >= 2) side = sideOfTap(draft.get(0)[0], draft.get(0)[1], draft.get(1)[0], draft.get(1)[1], x, y);
+        else if (arcSidePick == 2 && arcPickLine >= 0 && arcPickLine < store.lines.size()) {
+            Store.SLine l = store.lines.get(arcPickLine);
+            if (l.pts.size() >= 3) { Crs c = Crs.fromKey(l.crs); double[] a = c.toLatLon(l.pts.get(0)[0], l.pts.get(0)[1]), b = c.toLatLon(l.pts.get(2)[0], l.pts.get(2)[1]);
+                side = sideOfTap(a[0], a[1], b[0], b[1], x, y); }
         }
+        int kind = arcSidePick; double r = arcPickR; boolean lg = arcPickLarge; int li = arcPickLine;
+        arcSidePick = 0; arcPickLine = -1;
+        if (kind == 1) finishArcRadius(r, lg, side);
+        else if (li >= 0 && li < store.lines.size()) applyArcRadius(store.lines.get(li), r, lg, side);
+        return true;
+    }
+    boolean pick(MotionEvent e) {
+        if (arcSidePick != 0) { applyArcSidePick(e.getX(), e.getY()); return true; }   // the tap chooses the side (Basem, Dec 29)
         if(joinPreview!=null || copyActive()) return true;
         if (mode == MEASURE && mKind == 3) { measureCurveAt(e.getX(), e.getY()); return true; }
         if (mode == SELECT && cornerOp != 0) { cornerTap(e.getX(), e.getY()); return true; }

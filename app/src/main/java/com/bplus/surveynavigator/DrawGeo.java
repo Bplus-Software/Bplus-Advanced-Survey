@@ -44,10 +44,24 @@ public final class DrawGeo {
         double a1 = Math.toDegrees(Math.atan2(ay - c[1], ax - c[0]));
         double am = Math.toDegrees(Math.atan2(my - c[1], mx - c[0]));
         double a2 = Math.toDegrees(Math.atan2(by - c[1], bx - c[0]));
-        // CCW from a1 to a2 passes am?
-        double span = ((a2 - a1) % 360 + 360) % 360, mid = ((am - a1) % 360 + 360) % 360;
-        if (mid <= span) return new double[]{c[0], c[1], c[2], norm(a1), norm(a2)};
-        return new double[]{c[0], c[1], c[2], norm(a2), norm(a1)};   // the arc runs the other way: swap the angles
+        double sweep = sweepThrough(a1, am, a2, c[2], ax, ay, mx, my, bx, by);
+        double mag = Math.abs(sweep);
+        // One positive span from start to end, whichever way the arc runs: every caller reads (end - start) mod 360.
+        if (sweep > 0) return new double[]{c[0], c[1], c[2], norm(a1), norm(a1 + mag)};
+        return new double[]{c[0], c[1], c[2], norm(a2), norm(a2 + mag)};
+    }
+    /** Signed sweep in degrees from A to B along the arc that passes M. Read from the chord and the radius, never from
+        comparing two near-opposite angles: at a radius close to half the chord that comparison flipped and the map drew
+        the complementary arc, a near-full circle that missed both picked points (Basem, Dec 29, 1.999 m chord, r = 1). */
+    private static double sweepThrough(double a0, double am, double a2, double r, double ax, double ay, double mx, double my, double bx, double by) {
+        double chord = Math.hypot(bx - ax, by - ay);
+        double ar = Math.abs(r);
+        double minor = ar > 0 ? 2 * Math.toDegrees(Math.asin(Math.min(1, chord / 2 / ar))) : 180;
+        double midX = (ax + bx) / 2, midY = (ay + by) / 2;
+        boolean major = Math.hypot(mx - midX, my - midY) > ar;   // the mid anchor outside the radius: the long way round
+        double mag = major ? 360 - minor : minor;
+        double rel = ((am - a0) % 360 + 360) % 360;
+        return rel <= mag ? mag : -mag;
     }
     private static double norm(double a) { return ((a % 360) + 360) % 360; }
 
@@ -160,8 +174,8 @@ public final class DrawGeo {
         double a0 = Math.toDegrees(Math.atan2(ay - cc[1], ax - cc[0]));
         double am = Math.toDegrees(Math.atan2(my - cc[1], mx - cc[0]));
         double a2 = Math.toDegrees(Math.atan2(by - cc[1], bx - cc[0]));
-        double sweep = ((a2 - a0) % 360 + 360) % 360, mid = ((am - a0) % 360 + 360) % 360;
-        if (mid > sweep) sweep -= 360;
+        // Same rule as arc3, so the map and the selection highlight can never draw two different arcs (Basem, Dec 29).
+        double sweep = sweepThrough(a0, am, a2, cc[2], ax, ay, mx, my, bx, by);
         return new double[]{cc[0], cc[1], cc[2], a0, sweep};
     }
 
