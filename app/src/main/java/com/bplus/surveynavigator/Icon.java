@@ -102,6 +102,7 @@ public final class Icon extends View {
         P.put("print", "M6 9V3H18V9 M6 18H4 a2 2 0 0 1 -2 -2 V11 a2 2 0 0 1 2 -2 H20 a2 2 0 0 1 2 2 V16 a2 2 0 0 1 -2 2 H18 M6 14 H18 V21 H6 Z");
         P.put("circle", c(12, 12, 8) + c(12, 12, 1.2));
         P.put("arc", "M4 18 A9 9 0 0 1 20 18 " + c(4, 18, 1.4) + c(12, 13.12, 1.4) + c(20, 18, 1.4));   // middle dot ON the arc top: chord (4,18)-(20,18), r 9, centre (12, 18+sqrt(17)) -> top y = 13.12 (standing instruction Dec 9)
+        P.put("arcr", "M5 18 A7 7 0 0 1 19 18 " + c(5, 18, 1.4) + c(19, 18, 1.4) + "M12 18 L12 11 " + c(12, 18, 1.1));   // two end points + the radius line: the arc that is drawn from them (Basem, Dec 29)
         P.put("cloud", "M7 18 a4 4 0 1 1 0.6 -7.96 A5.5 5.5 0 0 1 18 8.5 a4.2 4.2 0 0 1 -1 9.5 Z");
         P.put("pd_dot", c(12, 12, 1.7));
         P.put("pd_xc", c(12, 12, 7) + "M7.05 7.05 L16.95 16.95 M16.95 7.05 L7.05 16.95");

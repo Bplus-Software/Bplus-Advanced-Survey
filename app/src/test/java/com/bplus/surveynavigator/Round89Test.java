@@ -112,6 +112,53 @@ public class Round89Test {
         assertTrue("the cap is above 22", a.map.getMaxZoomLevel() >= 24.0);
     }
 
+    @Test public void aLineLengthCanBeSetAndExtended() throws Exception {
+        setup();
+        Crs c = Crs.fromKey(s.crsKey());
+        Store.SLine l = new Store.SLine(); l.crs = s.crsKey(); l.layer = "DRAW"; l.kind = "";
+        double[] A = c.toLatLon(553000, 2734000), B = c.toLatLon(553020, 2734000);
+        l.pts.add(c.fromLatLon(A[0], A[1])); l.pts.add(c.fromLatLon(B[0], B[1]));
+        s.lines.add(l);
+        assertEquals(20.0, len(l), 0.01);
+
+        assertTrue("the total length can be set", a.cad.applyLength(l, 0, 2, 50.0));
+        assertEquals(50.0, len(l), 0.05);
+        double y0 = l.pts.get(0)[1], y1 = l.pts.get(1)[1];
+        assertEquals("the line keeps its direction", y0, y1, 1e-6);
+
+        assertTrue("the end can be extended", a.cad.applyLength(l, 1, 1, 1.0));
+        assertEquals(51.0, len(l), 0.05);
+        assertTrue("the start can be extended", a.cad.applyLength(l, 1, 0, 1.0));
+        assertEquals(52.0, len(l), 0.05);
+        assertTrue("both ends at once", a.cad.applyLength(l, 1, 2, 2.0));
+        assertEquals(56.0, len(l), 0.05);
+        assertFalse("a zero or negative total is refused", a.cad.applyLength(l, 0, 2, 0));
+        assertEquals("and nothing changed", 56.0, len(l), 0.05);
+    }
+
+    @Test public void theSideChoicePutsTheArcOnTheOtherSide() throws Exception {
+        setup();
+        Crs c = Crs.fromKey(s.crsKey());
+        double[] A = c.toLatLon(553000, 2734000), B = c.toLatLon(553040, 2734000);
+        double[] right = DrawGeo.arcMidFromChord(A[0], A[1], B[0], B[1], 30.0, false, 1);
+        double[] left = DrawGeo.arcMidFromChord(A[0], A[1], B[0], B[1], 30.0, false, -1);
+        assertNotNull(right); assertNotNull(left);
+        double cross1 = (B[0] - A[0]) * (right[1] - A[1]) - (B[1] - A[1]) * (right[0] - A[0]);
+        double cross2 = (B[0] - A[0]) * (left[1] - A[1]) - (B[1] - A[1]) * (left[0] - A[0]);
+        assertTrue("the two sides are opposite sides of the chord", cross1 * cross2 < 0);
+        assertEquals("both are 30 m from the chord's centre line", Math.abs(cross1), Math.abs(cross2), 0.5);
+
+        a.cad.setMode(CadUi.ARC); a.cad.arcRadius = true;
+        a.cad.draft.add(new double[]{A[0], A[1]}); a.cad.draft.add(new double[]{B[0], B[1]});
+        a.cad.finishArcRadius(30.0, false, -1);
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        Store.SLine l = s.lines.get(0);
+        assertEquals("the saved arc is on the left side", -1, CadUi.arcSide(l));
+        assertEquals(30.0, CadUi.arcRadius(l), 0.01);
+        assertTrue("and the editor can flip it back", a.cad.applyArcRadius(l, 30.0, false, 1));
+        assertEquals("now it is on the right side", 1, CadUi.arcSide(l));
+    }
+
     @Test public void theRadiusOnTheCardCanBeEdited() throws Exception {
         setup();
         a.cad.setMode(CadUi.ARC); a.cad.arcRadius = true;
@@ -151,6 +198,12 @@ public class Round89Test {
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         assertNotNull("tapping the radius opens the radius editor", org.robolectric.shadows.ShadowDialog.getLatestDialog());
     }
+    /** The line's length in the project's own units, straight from its stored points. */
+    private double len(Store.SLine l) {
+        double s = 0;
+        for (int i = 1; i < l.pts.size(); i++) s += Math.hypot(l.pts.get(i)[0] - l.pts.get(i - 1)[0], l.pts.get(i)[1] - l.pts.get(i - 1)[1]);
+        return s;
+    }
     private View findLabeled(View v, String text) {
         if (v instanceof android.widget.TextView && text.contentEquals(((android.widget.TextView) v).getText())) return v;
         if (v instanceof android.view.ViewGroup) { android.view.ViewGroup g = (android.view.ViewGroup) v; for (int i = 0; i < g.getChildCount(); i++) { View r = findLabeled(g.getChildAt(i), text); if (r != null) return r; } }
@@ -183,6 +236,7 @@ public class Round89Test {
         a.cad.drawSheet();
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         shot(a.getWindow().getDecorView(), "arc89-1-tools", 1080, 2280);
+        if (a.cad.drawRow != null) shotNatural(a.cad.drawRow, "arc89-5-tools-grid", 1000);   // the tool grid itself, with every icon
         a.cad.hideDrawRow();
         a.cad.setMode(CadUi.ARC); a.cad.arcRadius = true;
         Crs c = Crs.fromKey(s.crsKey());
@@ -199,5 +253,12 @@ public class Round89Test {
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         View radDlg = org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
         shotNatural(radDlg, "arc89-4-editradius", 1080);
+        Store.SLine ln = new Store.SLine(); ln.crs = s.crsKey(); ln.layer = "DRAW"; ln.kind = "";
+        double[] A2 = c.toLatLon(553000, 2734000), B2 = c.toLatLon(553020, 2734000);
+        ln.pts.add(c.fromLatLon(A2[0], A2[1])); ln.pts.add(c.fromLatLon(B2[0], B2[1])); s.lines.add(ln);
+        a.cad.lengthDialog(ln);
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
+        View lenDlg = org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
+        shotNatural(lenDlg, "arc89-6-length", 1080);
     }
 }

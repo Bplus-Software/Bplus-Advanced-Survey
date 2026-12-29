@@ -2103,22 +2103,24 @@ final class CadUi {
         box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
         box.addView(t(ui.t("Between the two points: ", "بين النقطتين: ") + ui.iso(a.fmtDist(chord)), 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 2));
         EditText rv = a.edit(ui.t("Radius", "نصف القطر"), true); box.addView(rv, ui.lp(-1, -2, 0, 0, 0, 0));
-        android.widget.CheckBox big = new android.widget.CheckBox(a); big.setText(ui.t("Large arc", "القوس الكبير")); big.setTextSize(12); big.setMinHeight(0); big.setMinimumHeight(0); big.setPadding(0, 0, 0, 0); box.addView(big);
+        final boolean[] large = {false}; final int[] side = {1};
+        LinearLayout chooser = ui.vbox(); box.addView(chooser); fillArcChooser(chooser, large, side);
         ui.dlg(a).setTitle(ui.t("Arc radius", "نصف قطر القوس")).setView(box)
                 .setPositiveButton(ui.t("Create", "إنشاء"), (d, w) -> {
                     double r;
                     try { r = Double.parseDouble(rv.getText().toString().trim().replace(',', '.')); } catch (Exception e) { r = -1; }
                     if (!(r > 0)) { Toast.makeText(a, ui.t("Enter the radius as a number.", "أدخل نصف القطر كرقم."), Toast.LENGTH_SHORT).show(); draft.clear(); refreshCard(); map.invalidate(); return; }
-                    finishArcRadius(r, big.isChecked());
+                    finishArcRadius(r, large[0], side[0]);
                 })
                 .setNegativeButton(ui.t("Cancel", "إلغاء"), (d, w) -> { draft.clear(); refreshCard(); map.invalidate(); }).show();
     }
 
-    void finishArcRadius(double radius, boolean large) {
+    void finishArcRadius(double radius, boolean large) { finishArcRadius(radius, large, 1); }
+    void finishArcRadius(double radius, boolean large, int side) {
         if (draft.size() < 2) return;
         Crs c = Crs.fromKey(store.crsKey());
         double[] A = c.fromLatLon(draft.get(0)[0], draft.get(0)[1]), B = c.fromLatLon(draft.get(1)[0], draft.get(1)[1]);
-        double[] M = DrawGeo.arcMidFromChord(A[0], A[1], B[0], B[1], radius, large);
+        double[] M = DrawGeo.arcMidFromChord(A[0], A[1], B[0], B[1], radius, large, side);
         if (M == null) {
             draft.clear(); arcRadius = false;
             Toast.makeText(a, ui.t("The radius must be at least half the distance between the two points.", "نصف القطر يجب أن يكون نصف المسافة بين النقطتين على الأقل."), Toast.LENGTH_LONG).show();
@@ -2166,12 +2168,52 @@ final class CadUi {
         double dl = large == null ? Double.MAX_VALUE : Math.hypot(M[0] - large[0], M[1] - large[1]);
         return dl < dm;
     }
+    /** +1 when the arc bulges to the right of start->end, -1 when it bulges to the left. */
+    static int arcSide(Store.SLine l) {
+        if (l == null || l.pts.size() < 3) return 1;
+        double[] A = l.pts.get(0), M = l.pts.get(1), B = l.pts.get(2);
+        double r = arcRadius(l); if (!(r > 0)) return 1;
+        boolean large = arcIsLarge(l);
+        double[] right = DrawGeo.arcMidFromChord(A[0], A[1], B[0], B[1], r, large, 1);
+        double[] left = DrawGeo.arcMidFromChord(A[0], A[1], B[0], B[1], r, large, -1);
+        if (right == null || left == null) return 1;
+        double dr = Math.hypot(M[0] - right[0], M[1] - right[1]);
+        double dl = Math.hypot(M[0] - left[0], M[1] - left[1]);
+        return dl < dr ? -1 : 1;
+    }
+
+    /** Size and side chips, shared by the creation dialog and the editor (Basem, Dec 29: يختار الجهة). */
+    private void fillArcChooser(final LinearLayout into, final boolean[] large, final int[] side) {
+        into.removeAllViews();
+        into.addView(chipRow(ui.t("Size", "الحجم"), new String[]{ui.t("Small", "صغير"), ui.t("Large", "كبير")}, large[0] ? 1 : 0,
+                i -> { large[0] = i == 1; fillArcChooser(into, large, side); }), ui.lp(-1, -2, 0, 0, 0, 3));
+        into.addView(chipRow(ui.t("Side", "الجهة"), new String[]{ui.t("Right", "يمين"), ui.t("Left", "يسار")}, side[0] < 0 ? 1 : 0,
+                i -> { side[0] = i == 0 ? 1 : -1; fillArcChooser(into, large, side); }), ui.lp(-1, -2, 0, 0, 0, 0));
+    }
+
+    /** A label and its choice chips on one line, with a gap between them (arc size and side). */
+    private LinearLayout chipRow(String label, String[] options, int on, java.util.function.IntConsumer pick) {
+        LinearLayout row = ui.hbox();
+        TextView lab = t(label, 12, ui.sub, false);
+        lab.setMinWidth(ui.dp(46));
+        row.addView(lab);
+        for (int i = 0; i < options.length; i++) {
+            final int k = i;
+            TextView ch = chip(options[i], i == on, v -> pick.accept(k));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.setMargins(ui.dp(6), 0, 0, 0);
+            row.addView(ch, lp);
+        }
+        return row;
+    }
+
     /** Applies a new radius to an existing arc, keeping its ends and its side. Same rule as the creation dialog:
         the radius cannot be shorter than half the distance between the two ends. Returns false when it is refused. */
-    boolean applyArcRadius(Store.SLine l, double r, boolean large) {
+    boolean applyArcRadius(Store.SLine l, double r, boolean large) { return applyArcRadius(l, r, large, 1); }
+    boolean applyArcRadius(Store.SLine l, double r, boolean large, int side) {
         if (l == null || l.pts.size() < 3 || !(r > 0) || Double.isInfinite(r)) return false;
         double[] A = l.pts.get(0), B = l.pts.get(2);
-        double[] M = DrawGeo.arcMidFromChord(A[0], A[1], B[0], B[1], r, large);
+        double[] M = DrawGeo.arcMidFromChord(A[0], A[1], B[0], B[1], r, large, side);
         if (M == null) return false;
         if (DrawGeo.arc3(A[0], A[1], M[0], M[1], B[0], B[1]) == null) return false;
         store.pushUndo();
@@ -2179,6 +2221,75 @@ final class CadUi {
         store.edited(); changed();
         return true;
     }
+    /** Length editing on a line (Basem, Dec 29): set the total length, or extend it by a distance at the start,
+        the end, or both ends. The line's direction and its other points never move sideways. */
+    void lengthDialog(Store.SLine l) {
+        if (l == null || !l.isPlain() || l.closed || l.pts.size() < 2) return;
+        final int[] mode = {0};
+        final int[] end = {2};
+        LinearLayout box = ui.vbox(); box.setPadding(ui.dp(16), ui.dp(2), ui.dp(16), 0);
+        box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        double cur = Geo.length(lls(l), false);
+        box.addView(t(ui.t("Current length: ", "الطول الحالي: ") + ui.iso(a.fmtDist(cur)), 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 2));
+        final EditText val = a.edit(ui.t("Metres", "بالمتر"), true); val.setText(Geo.fmt(cur));
+        final LinearLayout chooser = ui.vbox();
+        final Runnable[] fill = new Runnable[1];
+        fill[0] = () -> {
+            chooser.removeAllViews();
+            chooser.addView(chipRow(ui.t("What", "العملية"), new String[]{ui.t("Set total", "الطول الإجمالي"), ui.t("Add distance", "إضافة مسافة")}, mode[0],
+                    i -> { mode[0] = i; fill[0].run(); }), ui.lp(-1, -2, 0, 0, 0, 3));
+            if (mode[0] == 1) chooser.addView(chipRow(ui.t("Where", "الجهة"), new String[]{ui.t("Start", "البداية"), ui.t("End", "النهاية"), ui.t("Both", "الطرفين")}, end[0],
+                    i -> { end[0] = i; fill[0].run(); }), ui.lp(-1, -2, 0, 0, 0, 0));
+        };
+        fill[0].run();
+        box.addView(val); box.addView(chooser);
+        ui.dlg(a).setTitle(ui.t("Line length", "طول الخط")).setView(box)
+                .setPositiveButton(ui.t("Apply", "تطبيق"), (d, w) -> {
+                    double v;
+                    try { v = Double.parseDouble(val.getText().toString().trim().replace(',', '.')); } catch (Exception e) { v = Double.NaN; }
+                    if (Double.isNaN(v) || (mode[0] == 0 && !(v > 0)) || (mode[0] == 1 && v == 0)) {
+                        Toast.makeText(a, ui.t("Enter a length in metres.", "أدخل طولًا بالمتر."), Toast.LENGTH_SHORT).show(); return;
+                    }
+                    if (!applyLength(l, mode[0], end[0], v))
+                        Toast.makeText(a, ui.t("This line cannot take that length.", "هذا الخط لا يقبل هذا الطول."), Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
+    }
+
+    /** Applies a length change to a line: mode 0 sets the total length, mode 1 adds a distance at end 0/1/2. */
+    boolean applyLength(Store.SLine l, int mode, int end, double v) {
+        if (l == null || !l.isPlain() || l.closed || l.pts.size() < 2 || Double.isNaN(v) || Double.isInfinite(v)) return false;
+        Crs c = Crs.fromKey(l.crs);
+        List<double[]> ll = lls(l);
+        List<double[]> en = new ArrayList<>();
+        for (double[] q : ll) en.add(c.fromLatLon(q[0], q[1]));
+        if (mode == 0) {
+            double cur = Geo.length(ll, false);
+            if (!(cur > 1e-9) || !(v > 0)) return false;
+            double k = v / cur, x0 = en.get(0)[0], y0 = en.get(0)[1];
+            for (int i = 1; i < en.size(); i++) { en.get(i)[0] = x0 + (en.get(i)[0] - x0) * k; en.get(i)[1] = y0 + (en.get(i)[1] - y0) * k; }
+        } else {
+            if (v == 0) return false;
+            if (end == 0 || end == 2) {
+                double[] a = en.get(0), b = en.get(1);
+                double dx = a[0] - b[0], dy = a[1] - b[1], len = Math.hypot(dx, dy);
+                if (len < 1e-9) return false;
+                a[0] += dx / len * v; a[1] += dy / len * v;
+            }
+            if (end == 1 || end == 2) {
+                int n = en.size();
+                double[] a = en.get(n - 1), b = en.get(n - 2);
+                double dx = a[0] - b[0], dy = a[1] - b[1], len = Math.hypot(dx, dy);
+                if (len < 1e-9) return false;
+                a[0] += dx / len * v; a[1] += dy / len * v;
+            }
+        }
+        List<double[]> out = new ArrayList<>();
+        for (double[] q : en) out.add(c.toLatLon(q[0], q[1]));
+        store.pushUndo(); writeBack(l, out); store.edited(); changed(); refreshCard(); map.invalidate();
+        return true;
+    }
+
     /** Tap the radius on a curve's card (or Edit -> Edit radius) to change it (Basem, Dec 29). */
     void editArcRadius(Store.SLine l) {
         if (l == null || !l.isArc() || l.pts.size() < 3) return;
@@ -2187,14 +2298,14 @@ final class CadUi {
         box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
         box.addView(t(ui.t("Between the two ends: ", "بين الطرفين: ") + ui.iso(a.fmtDist(chord)), 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 2));
         EditText rv = a.edit(ui.t("Radius", "نصف القطر"), true); rv.setText(Geo.fmt(cur)); box.addView(rv, ui.lp(-1, -2, 0, 0, 0, 0));
-        android.widget.CheckBox big = new android.widget.CheckBox(a); big.setText(ui.t("Large arc", "القوس الكبير"));
-        big.setTextSize(12); big.setMinHeight(0); big.setMinimumHeight(0); big.setPadding(0, 0, 0, 0); big.setChecked(arcIsLarge(l)); box.addView(big);
+        final boolean[] large = {arcIsLarge(l)}; final int[] side = {arcSide(l)};
+        LinearLayout chooser = ui.vbox(); box.addView(chooser); fillArcChooser(chooser, large, side);
         ui.dlg(a).setTitle(ui.t("Arc radius", "نصف قطر القوس")).setView(box)
                 .setPositiveButton(ui.t("Apply", "تطبيق"), (d, w) -> {
                     double r;
                     try { r = Double.parseDouble(rv.getText().toString().trim().replace(',', '.')); } catch (Exception e) { r = -1; }
                     if (!(r > 0)) { Toast.makeText(a, ui.t("Enter the radius as a number.", "أدخل نصف القطر كرقم."), Toast.LENGTH_SHORT).show(); return; }
-                    if (!applyArcRadius(l, r, big.isChecked()))
+                    if (!applyArcRadius(l, r, large[0], side[0]))
                         Toast.makeText(a, ui.t("The radius must be at least half the distance between the two ends.", "نصف القطر يجب أن يكون نصف المسافة بين الطرفين على الأقل."), Toast.LENGTH_LONG).show();
                 })
                 .setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
@@ -3464,12 +3575,13 @@ final class CadUi {
         Store.SLine l = store.lines.get(selIdx);
         LinearLayout b = ui.vbox(); Dialog[] h = new Dialog[1];
         String[][] it = {{"move", "pin", ui.t("Move by distance", "تحريك بمسافة")}, {"copy", "copy", ui.t("Copy", "نسخ")}, {"offset", "offset", ui.t("Offset", "إزاحة")}, {"ltext", "edit", ui.t("Edit text", "تعديل النص")}, {"rot", "rot", ui.t("Rotate", "تدوير")}, {"scale", "scale", ui.t("Scale", "تكبير / تصغير")},
-                {"rad", "scale", ui.t("Edit radius", "تعديل نصف القطر")}, {"dims", "scale", ui.t("Edit dimensions", "تعديل الأبعاد")}, {"vert", "vert", ui.t("Edit vertices", "تعديل الرؤوس")}, {"copt", "cloud", ui.t("Cloud options", "خيارات السحابة")}, {"layer", "cad", ui.t("Change layer", "تغيير الطبقة")}, {"del", "trash", ui.t("Delete", "حذف")}};
+                {"len", "ruler", ui.t("Edit length", "تعديل الطول")}, {"rad", "scale", ui.t("Edit radius", "تعديل نصف القطر")}, {"dims", "scale", ui.t("Edit dimensions", "تعديل الأبعاد")}, {"vert", "vert", ui.t("Edit vertices", "تعديل الرؤوس")}, {"copt", "cloud", ui.t("Cloud options", "خيارات السحابة")}, {"layer", "cad", ui.t("Change layer", "تغيير الطبقة")}, {"del", "trash", ui.t("Delete", "حذف")}};
         for (String[] x : it) {
             if (x[0].equals("vert") && !l.isPlain()) continue;
             if (x[0].equals("offset") && (l.isCloud() || l.isLeader())) continue;
             if (x[0].equals("ltext") && !l.isLeader()) continue;
             if (x[0].equals("rad") && !l.isCircle() && !l.isArc()) continue;
+            if (x[0].equals("len") && !(l.isPlain() && !l.closed && l.pts.size() >= 2)) continue;
             if (x[0].equals("dims") && !isRectShape(l)) continue;
             if (x[0].equals("copt") && !l.isCloud()) continue;
             LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(12), 0, ui.dp(12)); boolean red = x[0].equals("del"); int col = red ? 0xFFD64545 : ui.primary;
@@ -3508,6 +3620,7 @@ final class CadUi {
                         store.pushUndo(); writeBack(l, rot ? Geo.rotate(lls(l), x) : Geo.scale(lls(l), x)); if (!rot && l.isCircle()) l.param *= x; store.edited(); changed();
                     } catch (Exception ex) { Toast.makeText(a, ui.t("Invalid values", "قيم غير صحيحة"), Toast.LENGTH_SHORT).show(); }
                 }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show(); break; }
+            case "len": { lengthDialog(l); break; }
             case "rad": {
                 if (l.isArc()) { editArcRadius(l); break; }
                 LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);

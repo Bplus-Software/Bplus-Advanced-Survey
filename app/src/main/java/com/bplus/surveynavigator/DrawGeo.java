@@ -54,6 +54,21 @@ public final class DrawGeo {
     /** Mid point of the arc from A to B with radius r, so the arc can be stored as start/mid/end (Basem, Dec 29: قوس بنقطتين ونصف قطر).
         large=false is the minor arc, true the major one. Null when r is shorter than half the chord or the points coincide. */
     public static double[] arcMidFromChord(double ax, double ay, double bx, double by, double r, boolean large) {
+        return arcMidFromChord(ax, ay, bx, by, r, large, 1);
+    }
+
+    /** The same, but side -1 puts the bulge on the other side of A->B (Basem, Dec 29: القوس على الجهة التانية). */
+    public static double[] arcMidFromChord(double ax, double ay, double bx, double by, double r, boolean large, int side) {
+        double[] m = arcMidFromChord1(ax, ay, bx, by, r, large);
+        if (m == null || side >= 0) return m;
+        double dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+        if (l2 < 1e-12) return m;
+        double t = ((m[0] - ax) * dx + (m[1] - ay) * dy) / l2;
+        double px = ax + t * dx, py = ay + t * dy;
+        return new double[]{2 * px - m[0], 2 * py - m[1]};
+    }
+
+    private static double[] arcMidFromChord1(double ax, double ay, double bx, double by, double r, boolean large) {
         double dx = bx - ax, dy = by - ay, chord = Math.hypot(dx, dy);
         if (chord < 1e-9 || !(r > 0)) return null;
         double half = chord / 2;
