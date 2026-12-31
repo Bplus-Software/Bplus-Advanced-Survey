@@ -3051,18 +3051,14 @@ final class CadUi {
     }
     /** The single-shape property row (approved Dec 9): color, linetype, weight, layer, zoom, delete - tidy icons with tiny captions. */
     private void shapePropRow(final Store.SLine l) {
-        LinearLayout row = ui.hbox();   // 3 + 3 (approved Dec 10): six properties over two rows, captions never squeezed
-        row.addView(iconCell(null, colorDot(Aci.lineColor(l, ui.dark), null), ui.t("Color", "اللون"), ui.primary, true, v -> toggleExpand(1)), new LinearLayout.LayoutParams(0, -2, 1f));
-        row.addView(iconCell("dash", null, ui.t("Linetype", "نوع الخط"), ui.primary, true, v -> toggleExpand(2)), new LinearLayout.LayoutParams(0, -2, 1f));
-        row.addView(iconCell("wt", null, ui.t("Lineweight", "السماكة"), ui.primary, true, v -> toggleExpand(3)), new LinearLayout.LayoutParams(0, -2, 1f));
+        // One row: Properties, Zoom, Delete. Colour, linetype and lineweight live inside Properties, and the layer
+        // is changed by tapping the layer value in the header (Basem, Dec 31).
+        LinearLayout row = ui.hbox();
+        row.addView(iconCell("properties", null, ui.t("Properties", "خصائص"), ui.primary, true, v -> toggleExpand(5)), new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(iconCell("fit", null, ui.t("Zoom", "تقريب"), ui.primary, true, v -> zoomShape(l)), new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(iconCell("trash", null, ui.t("Delete", "حذف"), 0xFFD64545, true, v -> shapeDelete(l)), new LinearLayout.LayoutParams(0, -2, 1f));
         uniformCaptions(row);
-        card.addView(row, ui.lp(-1, -2, 0, 4, 0, 0));
-        LinearLayout row2 = ui.hbox();
-        row2.addView(iconCell("fit", null, ui.t("Zoom", "تقريب"), ui.primary, true, v -> zoomShape(l)), new LinearLayout.LayoutParams(0, -2, 1f));
-        row2.addView(iconCell("layers", null, ui.t("Layer", "الطبقة"), ui.primary, true, v -> toggleExpand(4)), new LinearLayout.LayoutParams(0, -2, 1f));   // back by Basem's ask (Dec 28): change the layer in one tap, without reaching for the field
-        row2.addView(iconCell("trash", null, ui.t("Delete", "حذف"), 0xFFD64545, true, v -> shapeDelete(l)), new LinearLayout.LayoutParams(0, -2, 1f));
-        uniformCaptions(row2);
-        card.addView(row2, ui.lp(-1, -2, 0, 2, 0, 4));
+        card.addView(row, ui.lp(-1, -2, 0, 4, 0, 4));
     }
     /** The expanded inline section under the property row (approved Dec 9). */
     private void shapeExpandSection(Store.SLine l) {
@@ -3070,7 +3066,16 @@ final class CadUi {
         else if (cardExpand == 2) card.addView(ltypeChipRow(l), ui.lp(-1, -2, 0, 4, 0, 0));
         else if (cardExpand == 3) card.addView(weightChipRow(l), ui.lp(-1, -2, 0, 4, 0, 0));
         else if (cardExpand == 4) card.addView(layerChipRow(l), ui.lp(-1, -2, 0, 4, 0, 0));
+        else if (cardExpand == 5) {   // خصائص: colour, linetype and lineweight together (Basem, Dec 31)
+            card.addView(propsCaption(ui.t("Color", "اللون")));
+            card.addView(colorSwatchRow(l, null), ui.lp(-1, -2, 0, 2, 0, 6));
+            card.addView(propsCaption(ui.t("Linetype", "نوع الخط")));
+            card.addView(ltypeChipRow(l), ui.lp(-1, -2, 0, 2, 0, 6));
+            card.addView(propsCaption(ui.t("Lineweight", "السماكة")));
+            card.addView(weightChipRow(l), ui.lp(-1, -2, 0, 0, 0, 4));
+        }
     }
+    private TextView propsCaption(String s) { TextView t = t(s, 12, ui.sub, false); t.setPaddingRelative(0, ui.dp(6), 0, ui.dp(2)); return t; }
     /** Text card icon row (approved mockup selpanel25, Dec 10): color (inline), edit, move, copy - Move beside Copy; Delete lives in the action row. */
     private void textPropRow(final Store.SText x) {
         LinearLayout row = ui.hbox();
