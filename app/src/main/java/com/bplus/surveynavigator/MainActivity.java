@@ -4223,6 +4223,14 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             final LinearLayout headRow = ui.hbox(); headRow.setGravity(Gravity.CENTER_VERTICAL);
             headRow.setPadding(0, ui.dp(8), 0, ui.dp(8)); headRow.setMinimumHeight(ui.dp(48));
             head.setText(title); head.setTextSize(15); head.setTextColor(ui.text); head.setTypeface(head.getTypeface(), android.graphics.Typeface.BOLD);
+            // every section carries the icon of what it holds, sized and spaced like the row icons (Basem, Dec 31)
+            String sic = sectionIcon(title);
+            if (sic != null) {
+                View sIcon = icon(sic, 22, ui.primaryInk);
+                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22));
+                ilp.setMarginEnd(ui.dp(14));
+                headRow.addView(sIcon, ilp);
+            }
             headRow.addView(head, new LinearLayout.LayoutParams(0, -2, 1f));
             final View chev = icon(ui.ar ? "prev" : "next", 18, ui.sub);
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22));
@@ -4242,6 +4250,21 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             headRow.setOnClickListener(v -> toggle.run());
             head.setOnClickListener(v -> toggle.run());
             chev.setOnClickListener(v -> toggle.run());
+        }
+    }
+
+    /** The icon each Settings section shows, by its own name in either language (Basem, Dec 31: «بقيت العناصر مالهاش ايقونات ليه»). */
+    private String sectionIcon(String title) {
+        switch (title) {
+            case "App": case "التطبيق": return "set";
+            case "Map and surveying": case "الخريطة والمساحة": return "map";
+            case "Editing": case "التحرير": return "edit";
+            case "Number display": case "عرض الأرقام": return "ruler";
+            case "Point marker": case "علامة النقطة": return "pin";
+            case "Map labels": case "تسميات النقاط": case "تسميات النقاط على الخريطة": return "element-labels";
+            case "Elevation and geoid": case "المنسوب والجيود": return "globe";
+            case "Advanced": case "متقدم": return "tools";
+            default: return null;
         }
     }
 
