@@ -185,7 +185,10 @@ final class CadUi {
             super.onDraw(c);
             if (Float.isNaN(anchorX) || card == null || card.getVisibility() != View.VISIBLE) return;   // no stray pointer when no card is open
             float half = ui.dp(11), base = getHeight() - getPaddingBottom(), tip = getHeight() - ui.dp(1);
-            float cx = Math.max(half, Math.min(getWidth() - half, anchorX));
+            // keep the triangle under the card's straight bottom edge: clamped only to the half width it poked out
+            // past the rounded corner (Basem, Dec 31: «المثلث بعيد عن الكارت»)
+            float edge = half + ui.dp(22);
+            float cx = Math.max(edge, Math.min(getWidth() - edge, anchorX));
             pointer.reset(); pointer.moveTo(cx - half, base); pointer.lineTo(cx + half, base); pointer.lineTo(cx, tip); pointer.close(); c.drawPath(pointer, paint);
         }
     }
@@ -792,8 +795,11 @@ final class CadUi {
     private void refreshCardBody() {
         if (card == null) return;
         card.removeAllViews();
-        if (spotLat != null) { spotCard(); return; }
+        // one panel at a time, and that includes the Location card: with it open, opening a sheet or a tool row
+        // used to leave the card up, and the card's own refresh then dismissed the sheet that had just opened -
+        // Layers lit up and nothing appeared (Basem, Dec 31 recording)
         if (hasFloatRow() || a.layerSheetOpen()) { setCardVisibility(View.GONE); return; }
+        if (spotLat != null) { spotCard(); return; }
         boolean selMode = mode == SELECT;   // Select (box window merged in) shows selection panels, never a drawing panel
         if(selMode && joinPreview!=null) { joinCard(); return; }
         if (selMode && breakOp) {   // break-at-point (approved breakfix25, Dec 10): step 2 drops a draggable marker - nothing is cut until Cut here
@@ -1849,6 +1855,8 @@ final class CadUi {
 
     private boolean noSel() {
         if (selTotal()==0 && selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) return false;
+        // one shape chosen with a box/tap set is a selection too (Basem, Dec 31: Explode refused a selected polyline)
+        if (selSet.size() == 1 && selSet.get(0) >= 0 && selSet.get(0) < store.lines.size()) { selIdx = selSet.get(0); selKind = 1; return false; }
         Toast.makeText(a, ui.t("Select one shape on the map first", "حدد شكلًا واحدًا على الخريطة أولًا"), Toast.LENGTH_SHORT).show(); return true;
     }
 
@@ -1877,6 +1885,13 @@ final class CadUi {
     private void joinMessage(String en,String ar) { Toast.makeText(a,ui.t(en,ar),Toast.LENGTH_LONG).show(); }
     /** Endpoint tolerance the join welds with: Settings > Join tolerance, 0.25 m unless he changed it. */
     double joinLimit() { return store.prefs.getFloat("joinTol", (float)Weld.LIMIT); }
+    /** An open line whose two ends meet within the join tolerance: it is shown as an area as if the small gap were
+        closed, without joining it first (Basem, Dec 31: «الخط اللي مقفل على نفسه بفجوة صغيرة المفروض يجيب الاري»). */
+    boolean closesItself(Store.SLine l) {
+        if (l == null || l.closed || l.isCircle() || l.isArc() || l.isCloud() || l.isLeader() || l.pts.size() < 3) return false;
+        double[] a0 = l.pts.get(0), b0 = l.pts.get(l.pts.size() - 1);
+        return Weld.gap(Crs.fromKey(l.crs), a0, b0) <= joinLimit();
+    }
     private String joinLimitText() {
         double v=joinLimit();
         return ui.ar ? (Math.abs(v-Math.rint(v))<1e-9 ? String.format(Locale.US,"%.0f",v) : String.format(Locale.US,"%.2f",v)) + " م"
@@ -1912,6 +1927,17 @@ final class CadUi {
                     if(parts.size()>Weld.MAX_PARTS) break;
                 }
             }
+        }
+        if(selSet.isEmpty() && paths.size() == 1 && closesItself(parts.get(0))) {
+            // one polyline that closes on itself: joining it closes the gap and makes it an area (Basem, Dec 31)
+            Store.SLine only = parts.get(0);
+            store.pushUndo();
+            only.closed = true;
+            store.edited();
+            clearSel(); selKind = 1; selIdx = store.lines.indexOf(only);
+            Toast.makeText(a, ui.t("Closed into an area", "اتقفل وبقى مساحة"), Toast.LENGTH_SHORT).show();
+            changed();
+            return;
         }
         if(selSet.isEmpty()) {
             Weld.Plan one=Weld.plan(paths,crs,joinLimit(),false);
@@ -3682,8 +3708,9 @@ final class CadUi {
             radCol.setOnClickListener(v -> editArcRadius(l));
             r.addView(radCol, new LinearLayout.LayoutParams(0, -2, 1f));
         } else {
-            r.addView(col2(l.closed ? ui.t("Perimeter", "المحيط") : ui.t("Length", "الطول"), a.fmtDist(Geo.length(p, l.closed)), ui.text, 12), new LinearLayout.LayoutParams(0, -2, .85f));
-            if (l.closed) r.addView(col2(ui.t("Area", "المساحة"), Geo.fmt(Geo.area(p)) + ui.t(" m²", " م²"), ui.primary, 12), new LinearLayout.LayoutParams(0, -2, 1.15f));
+            boolean asArea = l.closed || closesItself(l);   // a small gap at the end still reads as its area (Basem, Dec 31)
+            r.addView(col2(asArea ? ui.t("Perimeter", "المحيط") : ui.t("Length", "الطول"), a.fmtDist(Geo.length(p, asArea)), ui.text, 12), new LinearLayout.LayoutParams(0, -2, .85f));
+            if (asArea) r.addView(col2(ui.t("Area", "المساحة"), Geo.fmt(Geo.area(p)) + ui.t(" m²", " م²"), ui.primary, 12), new LinearLayout.LayoutParams(0, -2, 1.15f));
             else r.addView(col2(ui.t("Vertices", "الرؤوس"), String.valueOf(p.size()), ui.text, 12), new LinearLayout.LayoutParams(0, -2, 1.15f));
         }
         LinearLayout layerField = col2(ui.t("Layer", "الطبقة"), ui.iso(layer), ui.text, 12);

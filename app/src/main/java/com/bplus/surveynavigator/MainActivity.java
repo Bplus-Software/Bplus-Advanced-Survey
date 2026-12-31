@@ -1340,6 +1340,16 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (p.code != null && !p.code.isEmpty()) selSub.addView(ui.fitLine(ui.t("Code: ", "الكود: ") + p.code, 12, ui.sub));
         double[] d = distTo(p);
         if (d != null) selSub.addView(ui.fitLine(ui.t("Distance ", "المسافة ") + fmtDist(d[0]) + " · " + ui.t("bearing ", "اتجاه ") + String.format(Locale.US, "%.0f°", d[1]), 12, ui.sub));
+        // a small Maps button on the selected point's card: opens that point in Google Maps (Basem, Dec 31)
+        final Store.SPoint sp = p;
+        LinearLayout mapsRow = ui.hbox();
+        Button maps = ui.button(ui.t("Google Maps", "خرائط Google"), false);
+        maps.setTextSize(12);
+        maps.setMinimumHeight(ui.dp(36));
+        maps.setContentDescription(ui.t("Open in Google Maps", "افتح في خرائط Google"));
+        maps.setOnClickListener(v -> { double[] ll = sp.latLon(); SpotCard.openMap(this, ll[0], ll[1], ui.t("No app can open Google Maps", "لا يوجد تطبيق يفتح خرائط Google")); });
+        mapsRow.addView(maps, new LinearLayout.LayoutParams(-2, -2));
+        selSub.addView(mapsRow, ui.lp(-1, -2, 0, 6, 0, 0));
         selCard.setVisibility(View.VISIBLE);
     }
 

@@ -21,6 +21,28 @@ final class SpotCard {
         Toast.makeText(ctx, toast, Toast.LENGTH_SHORT).show();
     }
 
+    /** The plain Google Maps link for a position: what «Share location» sends and what the point card opens. */
+    static String mapLink(double lat, double lon) {
+        return "https://maps.google.com/?q=" + String.format(Locale.US, "%.6f", lat) + "," + String.format(Locale.US, "%.6f", lon);
+    }
+
+    /** Open the position itself in Google Maps (the point card's small Maps button, Basem Dec 31). */
+    static void openMap(Context ctx, double lat, double lon, String missing) {
+        try { ctx.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(mapLink(lat, lon)))); }
+        catch (ActivityNotFoundException ex) { Toast.makeText(ctx, missing, Toast.LENGTH_LONG).show(); }
+    }
+
+    /** The system share sheet with the Google link, so WhatsApp and the rest are offered (Basem, Dec 31). */
+    static void share(Context ctx, double lat, double lon, String title) {
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_TEXT, mapLink(lat, lon));
+        Intent chooser = Intent.createChooser(send, title);
+        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { ctx.startActivity(chooser); }
+        catch (ActivityNotFoundException ex) { Toast.makeText(ctx, title, Toast.LENGTH_LONG).show(); }
+    }
+
     static void directions(Context ctx, double lat, double lon, String missing) {
         String url = "https://www.google.com/maps/dir/?api=1&destination="
                 + String.format(Locale.US, "%.6f", lat) + "," + String.format(Locale.US, "%.6f", lon);
@@ -77,7 +99,18 @@ final class SpotCard {
         card.addView(line(a, String.format(Locale.US, "%.7f° N,%.7f° E", lat, lon), ui.t("Coordinates copied", "تم نسخ الإحداثيات")));
         Button dir = ui.button(ui.t("Directions in Google Maps", "الاتجاهات في خرائط Google"), true);
         dir.setOnClickListener(v -> directions(a, lat, lon, ui.t("No app can open Google Maps", "لا يوجد تطبيق يفتح خرائط Google")));
-        card.addView(dir, ui.lp(-1, -2, 0, 10, 0, 0));
+        // the share button sits beside the directions button, in the same row (Basem, Dec 31)
+        Button shareBtn = ui.button(ui.t("Share location", "شارك الموقع"), false);
+        shareBtn.setContentDescription(ui.t("Share location", "شارك الموقع"));
+        shareBtn.setOnClickListener(v -> share(a, lat, lon, ui.t("Share location", "شارك الموقع")));
+        LinearLayout actions = ui.hbox();
+        dir.setMinWidth(0); shareBtn.setMinWidth(0);
+        dir.setTextSize(13); shareBtn.setTextSize(13);
+        LinearLayout.LayoutParams dpl = new LinearLayout.LayoutParams(0, -2, 1f);
+        LinearLayout.LayoutParams spl = new LinearLayout.LayoutParams(0, -2, 1f); spl.setMarginStart(ui.dp(8));
+        dir.setMinimumHeight(ui.dp(48)); shareBtn.setMinimumHeight(ui.dp(48));
+        actions.addView(dir, dpl); actions.addView(shareBtn, spl);
+        card.addView(actions, ui.lp(-1, -2, 0, 10, 0, 0));
     }
 
     /** UTM zone of a WGS84 position: 6 degree belts from 180W, with the standard Norway and Svalbard exceptions. */
