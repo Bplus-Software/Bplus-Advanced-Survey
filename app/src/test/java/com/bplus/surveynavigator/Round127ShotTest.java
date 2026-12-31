@@ -53,6 +53,14 @@ public class Round127ShotTest {
         }
         fail(label + " not found");
     }
+    private void scrollToEnd() {
+        List<View> all=new ArrayList<>(); collect(a.getWindow().getDecorView(), all);
+        for (View v : all) if (v instanceof android.widget.ScrollView && v.isShown()) {
+            android.widget.ScrollView sv=(android.widget.ScrollView)v;
+            View c=sv.getChildAt(0); sv.scrollTo(0, Math.max(0, c.getHeight()-sv.getHeight())); layout(); return;
+        }
+    }
+
     private void shot(String name) throws Exception {
         layout();
         View v=a.getWindow().getDecorView();
@@ -67,6 +75,7 @@ public class Round127ShotTest {
         click("Settings");
         shot("round127-settings");
         click("Advanced");
+        scrollToEnd();
         shot("round127-advanced-open");
     }
 
@@ -77,6 +86,7 @@ public class Round127ShotTest {
         click("الإعدادات");
         shot("round127-settings-ar");
         click("متقدم");
+        scrollToEnd();
         shot("round127-advanced-open-ar");
     }
 

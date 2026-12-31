@@ -4146,7 +4146,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         { final String[] lhv = {"auto", "early", "late", "never"};   // default = today's density guard (Basem, Dec 10: الافتراضي يبقي المسافه الحاليه)
           final String[] lhn = {ui.t("Auto - current", "تلقائي - الحالي"), ui.t("Hide earlier", "إخفاء أبكر"), ui.t("Hide later", "إخفاء متأخر"), ui.t("Always show", "إظهار دائمًا")};
           String lh = store.prefs.getString("labelHide", "auto"); int lhi = java.util.Arrays.asList(lhv).indexOf(lh); if (lhi < 0) lhi = 0; final int lhf = lhi;
-          cmap.addView(settingRow("eyeoff", ui.t("Hide names when crowded", "إخفاء الأسماء عند الزحمة"), lhn[lhf], v -> optionSheet(ui.t("Hide names when crowded", "إخفاء الأسماء عند الزحمة"), lhv, lhn, lhv[lhf], x -> { store.prefs.edit().putString("labelHide", x).apply(); applySettingsChange(); }))); }
+          cl.addView(settingRow("eyeoff", ui.t("Hide names when crowded", "إخفاء الأسماء عند الزحمة"), lhn[lhf], v -> optionSheet(ui.t("Hide names when crowded", "إخفاء الأسماء عند الزحمة"), lhv, lhn, lhv[lhf], x -> { store.prefs.edit().putString("labelHide", x).apply(); applySettingsChange(); }))); }
         cl.addView(ui.divider());
         cl.addView(ui.label(ui.t("Labels appear when zoomed in. Anything a point does not have (elevation or code) is left out, never 0.", "تظهر التسميات عند التقريب الكافي، وما لا تملكه النقطة من منسوب أو كود يُترك تلقائيًا ولا يُكتب صفر أبدًا"), 12, ui.sub, false), ui.lp(-1, -2, 0, 6, 0, 4));
         // Elevation and geoid card (approved mockup, Dec 8)
