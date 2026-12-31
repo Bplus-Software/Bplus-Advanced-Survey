@@ -3340,6 +3340,28 @@ final class CadUi {
         w.setDimAmount(0.32f);
     }
 
+    /** Tap a layer value on a card: choose that object's layer from the drawing's layers, or type a new one (Basem, Dec 31). */
+    void pickLayer(final String current, final java.util.function.Consumer<String> apply) {
+        java.util.TreeSet<String> set = new java.util.TreeSet<>();
+        for (Store.SLayer d : store.layers) if (d.name != null && !d.name.isEmpty()) set.add(d.name);
+        for (Store.SLine q : store.lines) if (q.layer != null && !q.layer.isEmpty()) set.add(q.layer);
+        for (Store.SPoint q : store.points) if (q.layer != null && !q.layer.isEmpty()) set.add(q.layer);
+        final String[] names = set.toArray(new String[0]);
+        if (names.length == 0) { newLayerName(current, apply); return; }
+        ui.dlg(a).setTitle(ui.t("Change layer", "تغيير الطبقة"))
+            .setItems(names, (d, w) -> { store.pushUndo(); apply.accept(names[w]); store.edited(); cardExpand = 0; changed(); refreshCard(); map.invalidate(); })
+            .setNeutralButton(ui.t("New layer", "طبقة جديدة"), (d, w) -> newLayerName(current, apply))
+            .setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
+    }
+    private void newLayerName(final String current, final java.util.function.Consumer<String> apply) {
+        LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
+        box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        EditText le = a.edit(ui.t("Layer name", "اسم الطبقة"), false); le.setText(current == null ? "" : current); box.addView(le);
+        ui.dlg(a).setTitle(ui.t("Change layer", "تغيير الطبقة")).setView(box).setPositiveButton(ui.t("Apply", "تطبيق"), (d, w) -> {
+            store.pushUndo(); apply.accept(le.getText().toString()); store.edited(); cardExpand = 0; changed(); refreshCard(); map.invalidate();
+        }).setNegativeButton(ui.t("Cancel", "إلغاء"), null).show();
+    }
+
     private void multiLayerDialog() {
         LinearLayout box = ui.vbox(); box.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), 0);
         box.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
@@ -3727,21 +3749,21 @@ final class CadUi {
         LinearLayout r = ui.hbox(); r.setGravity(Gravity.TOP);
         if (l.isCircle()) {   // native circle: 2*pi*r and pi*r^2 from the radius, not from its single anchor
             r.addView(col2(ui.t("Perimeter", "المحيط"), a.fmtDist(2 * Math.PI * l.param).replace(' ', '\u00a0'), ui.text, 12), new LinearLayout.LayoutParams(0, -2, .85f));
-            r.addView(col2(ui.t("Area", "المساحة"), Geo.fmt(Math.PI * l.param * l.param) + ui.t(" m²", " م²"), ui.primary, 12), new LinearLayout.LayoutParams(0, -2, 1.15f));
+            r.addView(col2(ui.t("Area", "المساحة"), Geo.fmt(Math.PI * l.param * l.param) + ui.t(" m²", " م²"), ui.text, 12), new LinearLayout.LayoutParams(0, -2, 1.15f));   // same white as its neighbours (Basem, Dec 31)
         } else if (l.isArc() && l.pts.size() >= 3) {   // native arc: true arc length and radius, not the 3-point chord path
             double[] A = l.pts.get(0), M = l.pts.get(1), B = l.pts.get(2); double[] cg = DrawGeo.circle3(A[0], A[1], M[0], M[1], B[0], B[1]);
             r.addView(col2(ui.t("Length", "الطول"), a.fmtDist(DrawGeo.arcLength(A[0], A[1], M[0], M[1], B[0], B[1])), ui.text, 12), new LinearLayout.LayoutParams(0, -2, 1f));
-            LinearLayout radCol = col2(ui.t("Radius", "نصف القطر"), cg == null ? "-" : a.fmtDist(cg[2]), ui.primary, 12);   // tappable: edit the radius here (Basem, Dec 29)
+            LinearLayout radCol = col2(ui.t("Radius", "نصف القطر"), cg == null ? "-" : a.fmtDist(cg[2]), ui.text, 12);   // tappable: edit the radius here (Basem, Dec 29); white like its neighbours (Dec 31)
             radCol.setOnClickListener(v -> editArcRadius(l));
             r.addView(radCol, new LinearLayout.LayoutParams(0, -2, 1f));
         } else {
             boolean asArea = l.closed || closesItself(l);   // a small gap at the end still reads as its area (Basem, Dec 31)
             r.addView(col2(asArea ? ui.t("Perimeter", "المحيط") : ui.t("Length", "الطول"), a.fmtDist(Geo.length(p, asArea)), ui.text, 12), new LinearLayout.LayoutParams(0, -2, .85f));
-            if (asArea) r.addView(col2(ui.t("Area", "المساحة"), Geo.fmt(Geo.area(p)) + ui.t(" m²", " م²"), ui.primary, 12), new LinearLayout.LayoutParams(0, -2, 1.15f));
+            if (asArea) r.addView(col2(ui.t("Area", "المساحة"), Geo.fmt(Geo.area(p)) + ui.t(" m²", " م²"), ui.text, 12), new LinearLayout.LayoutParams(0, -2, 1.15f));
             else r.addView(col2(ui.t("Vertices", "الرؤوس"), String.valueOf(p.size()), ui.text, 12), new LinearLayout.LayoutParams(0, -2, 1.15f));
         }
         LinearLayout layerField = col2(ui.t("Layer", "الطبقة"), ui.iso(layer), ui.text, 12);
-        layerField.setOnClickListener(v -> toggleExpand(4));   // the field itself opens the layer chooser: no duplicate icon (Basem, Dec 27)
+        layerField.setOnClickListener(v -> pickLayer(layer, nm -> l.layer = nm));   // tapping the layer value picks the object's layer (Basem, Dec 31)
         r.addView(layerField, new LinearLayout.LayoutParams(0, -2, 1f));
         r.setGravity(Gravity.CENTER_HORIZONTAL);
         float[] colWeight = {1f, 1f, 1f};   // equal thirds; each value shrinks to fit instead of wrapping (narrow screens, Dec 27)
