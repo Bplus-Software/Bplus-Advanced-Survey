@@ -324,6 +324,24 @@ final class CadUi {
 
     void cornerReset() { cornerOp = 0; cornerStage = 0; cornerFirst = -1; cornerSecond = -1; cornerPrev = null; cornerCut1 = cornerCut2 = null; cornerFirstHit = cornerSecondHit = null; }
 
+    /** Is the join review card up, waiting for his confirm? For tests. */
+    boolean joinPreviewOpen() { return joinPreview != null; }
+
+    /** Every text line on the card right now, for tests: what the panel is telling him. */
+    String cardTextForTest() {
+        StringBuilder sb = new StringBuilder();
+        if (card == null) return "";
+        for (int i = 0; i < card.getChildCount(); i++) {
+            View v = card.getChildAt(i);
+            if (v instanceof android.widget.TextView) sb.append(((android.widget.TextView) v).getText()).append(" | ");
+            else if (v instanceof android.view.ViewGroup) for (int k = 0; k < ((android.view.ViewGroup) v).getChildCount(); k++) {
+                View c = ((android.view.ViewGroup) v).getChildAt(k);
+                if (c instanceof android.widget.TextView) sb.append(((android.widget.TextView) c).getText()).append(" | ");
+            }
+        }
+        return sb.toString();
+    }
+
     private void changed() { a.afterEdit(); updateUndo(); refreshCard(); map.invalidate(); }
 
     /** Does the crosshair exist right now? Choosing «tap on points» in Settings means he picks with his finger,
@@ -1324,6 +1342,28 @@ final class CadUi {
     interface ToolPick { void on(String op); }
     /** One visible grid for a tool panel (approved Dec 10): up to 5 columns with visible 1dp hairline dividers,
         no blank padding cells (Basem: شيل الزيادات), captions shrink to fit instead of clipping, tight padding. */
+    /** The same icon cells the selection card uses: four per row, icon over its name, no dividers, generous touch height.
+     *  The Edit panel reads as one card of tools, not as a cramped table (Basem, Dec 31). */
+    LinearLayout toolCard(String[][] it, ToolPick cb) {
+        LinearLayout grid = ui.vbox(); grid.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6));
+        int cols = 4;
+        int rows = (it.length + cols - 1) / cols;
+        for (int r = 0; r < rows; r++) {
+            LinearLayout row = ui.hbox();
+            row.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+            int n = Math.min(cols, it.length - r * cols);
+            for (int c = 0; c < n; c++) {
+                int i = r * cols + c;
+                String op = it[i][0]; boolean red = op.equals("trash");
+                LinearLayout cell = iconCell(op, null, it[i][1], red ? 0xFFD64545 : ui.primary, true, v -> cb.on(op), 24);
+                row.addView(cell, new LinearLayout.LayoutParams(0, -2, 1f));
+            }
+            for (int c = n; c < cols; c++) row.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));   // keep the columns aligned
+            grid.addView(row);
+        }
+        return grid;
+    }
+
     LinearLayout toolGrid(String[][] it, ToolPick cb) {
         final int maxCols = 5;
         int div = ui.dark ? 0x59FFFFFF : ui.line;   // hairline that stays visible over satellite through the translucent panel (device feedback Dec 10: الشبكه مش ظاهره)
@@ -1397,7 +1437,7 @@ final class CadUi {
         String[][] it = {{"join", ui.t("Join", "دمج")}, {"explode", ui.t("Explode", "فك")}, {"chamf", ui.t("Chamfer", "شطبة")}, {"fillet", ui.t("Fillet", "تقويس")}, {"trim", ui.t("Trim", "قص")},
                 {"extend", ui.t("Extend", "تمديد")}, {"break", ui.t("Break", "كسر")}, {"offset", ui.t("Offset", "إزاحة")}, {"copy", ui.t("Copy", "نسخ")}, {"array", ui.t("Array", "مصفوفة")},
                 {"move", ui.t("Move", "تحريك")}, {"rot", ui.t("Rotate", "تدوير")}, {"scale", ui.t("Scale", "تكبير")}, {"trash", ui.t("Delete", "حذف")}};
-        LinearLayout grid = toolGrid(it, op -> { hideDrawRow(); editOp(op); });
+        LinearLayout grid = toolCard(it, op -> { hideDrawRow(); editOp(op); });   // icon cells like the selection card (Basem, Dec 31)
         editRow = grid; toolDropdown(editBtn, grid); refreshBar();
     }
 
@@ -2102,20 +2142,23 @@ final class CadUi {
         int segs = closedPath ? n : n - 1;
         if (segs < 1) { Toast.makeText(a, ui.t("Nothing to explode", "لا شيء للفك"), Toast.LENGTH_SHORT).show(); return; }
         store.pushUndo();
+        int made = 0;
         for (int k = 0; k < segs; k++) {
             double[] p1 = path.get(k), p2 = path.get((k + 1) % n);
+            // a duplicate vertex would make a zero-length piece, and that piece stops the join back (Basem, Dec 31)
+            if (Math.hypot(p1[0] - p2[0], p1[1] - p2[1]) <= 1e-9) continue;
             Store.SLine seg = new Store.SLine(); seg.crs = sel.crs; seg.layer = sel.layer; seg.color = sel.color; seg.colorRgb = sel.colorRgb; seg.ltype=sel.ltype; seg.weight=sel.weight; seg.closed = false;
             seg.pts.add(p1.clone()); seg.pts.add(p2.clone());
-            store.lines.add(seg);
+            store.lines.add(seg); made++;
         }
         store.lines.remove(sel); clearSel(); store.edited();
         // the pieces stay selected, so the result card opens on them and the next Edit tool still has them (Basem, Dec 31)
-        int first = store.lines.size() - segs;
-        if (first >= 0) {
+        int first = store.lines.size() - made;
+        if (first >= 0 && made > 0) {
             lastShapeIdx = first;
-            if (segs == 1) { selKind = 1; selIdx = first; } else { selSet.clear(); for (int k = 0; k < segs; k++) selSet.add(first + k); }
+            if (made == 1) { selKind = 1; selIdx = first; } else { selSet.clear(); for (int k = 0; k < made; k++) selSet.add(first + k); }
         }
-        Toast.makeText(a, ui.t("Exploded into ", "فُكّ إلى ") + segs + ui.t(" lines", " خط"), Toast.LENGTH_SHORT).show(); changed();
+        Toast.makeText(a, ui.t("Exploded into ", "فُكّ إلى ") + made + ui.t(" lines", " خط"), Toast.LENGTH_SHORT).show(); changed();
     }
 
     void deleteSelected() {
@@ -2954,9 +2997,10 @@ final class CadUi {
         checked; a tap reports the ACI index. Shared by the properties card and the layer sheet so both look the same (device feedback Dec 9). */
     void swatchesInto(LinearLayout row, final int cur, final IntCb cb) {
         GradientDrawable half = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFFE03131, 0xFF2F9E44}); half.setShape(GradientDrawable.OVAL);
-        LinearLayout auto = ui.vbox(); auto.setGravity(Gravity.CENTER); auto.setPadding(ui.dp(4), 0, ui.dp(4), 0); auto.setContentDescription(ui.t("Auto", "تلقائي"));
-        View ad = new View(a); ad.setBackground(half); auto.addView(ad, new LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)));
-        TextView at = t(ui.t("Auto", "تلقائي"), 11, cur == 0 ? ui.primaryInk : ui.sub, cur == 0); auto.addView(at);
+        // the caption under the oval is gone: the swatches line up on one row (Basem, Dec 31), Auto stays a choice
+        FrameLayout auto = new FrameLayout(a); auto.setContentDescription(ui.t("Auto", "تلقائي"));
+        View ad = new View(a); ad.setBackground(half); auto.addView(ad, new FrameLayout.LayoutParams(ui.dp(26), ui.dp(26), Gravity.CENTER));
+        if (cur == 0) { CheckBoxView k = new CheckBoxView(a, 0, 0, Color.WHITE, 0, 0); k.setChecked(true); auto.addView(k, new FrameLayout.LayoutParams(ui.dp(16), ui.dp(16), Gravity.CENTER)); }
         auto.setMinimumHeight(ui.dp(46)); auto.setOnClickListener(v -> cb.pick(0)); addOption(row, 0, 5, auto);
         int index = 1;
         int[] sw = SWATCH;   // the presets only: a colour outside them is named in the row, never left as a lone tile (Basem, Dec 31)
@@ -3181,7 +3225,9 @@ final class CadUi {
         if (value != null && !value.isEmpty()) r.addView(t(value, 13, ui.sub, false));
         TextView chev = t(ui.ar ? "\u2039" : "\u203a", 18, ui.sub, false);
         chev.setGravity(Gravity.CENTER); chev.setIncludeFontPadding(false);   // the arrow sits on the same line as its value (Basem, Dec 31)
-        r.addView(chev, new LinearLayout.LayoutParams(ui.dp(20), ui.dp(22)));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ui.dp(20), ui.dp(22));
+        clp.setMarginStart(ui.dp(6));   // a small gap between the value and its arrow (Basem, Dec 31)
+        r.addView(chev, clp);
         final Runnable act = () -> { propsExpand = propsExpand == k ? 0 : k; refreshCard(); if (cardScroll != null) cardScroll.scrollTo(0, 0); };
         armRow(r, act);
         card.addView(r, ui.lp(-1, -2, 0, 2, 0, 2));

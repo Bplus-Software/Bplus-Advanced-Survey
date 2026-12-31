@@ -34,8 +34,83 @@ final class Weld {
     static Plan plan(List<List<double[]>> parts,Crs crs) { return plan(parts,crs,LIMIT,false); }
     /** Each endpoint has at most one mutual match; reject branches, disconnected sets and ties.
      *  ignoreZ welds across an elevation step: the later point takes the earlier elevation, so the result is one level. */
-    static Plan plan(List<List<double[]>> parts,Crs crs,double limit,boolean ignoreZ) {
+    static Plan plan(List<List<double[]>> partsIn,Crs crs,double limit,boolean ignoreZ) {
+        // Pieces of an exploded shape repeat their neighbours' vertices, and a duplicate vertex makes a zero-length
+        // piece. Those sit on the same point as two other ends, which read as a branch and refused the whole join
+        // (Basem, Dec 31: an area exploded to 87 pieces and Join would not take them back). Clean them first.
+        List<List<double[]>> parts=new ArrayList<>();
+        for(List<double[]> p:partsIn) {
+            List<double[]> q=new ArrayList<>();
+            for(double[] pt:p) if(q.isEmpty() || !duplicate(crs,q.get(q.size()-1),pt)) q.add(pt);
+            if(q.size()>=2) parts.add(q);
+        }
         if (parts.size()<2 || parts.size()>MAX_PARTS) return null;
+        // Pieces cut from one shape share their vertices exactly, so try the exact weld first: with dense survey
+        // vertices the nearest-endpoint match can pair two different vertices and refuse a chain that is perfect
+        // (Basem, Dec 31: 86 pieces of his area outline would not join). The tolerance pass still follows.
+        Plan euler=planEuler(parts,crs,SAME,ignoreZ);     // one continuous walk through every piece, even at a vertex used twice
+        if(euler!=null) return euler;
+        Plan exact=planTol(parts,crs,SAME,ignoreZ);
+        if(exact!=null) return exact;
+        return planTol(parts,crs,limit,ignoreZ);
+    }
+
+    /** One path through every piece: the pieces of an exploded shape form a graph, and a shape he drew can pass the
+     *  same vertex twice (his area outline does, at two vertices). A walk that uses every piece once is exactly what
+     *  Join should give back, so find it (Euler path) instead of demanding each endpoint match one other.
+     *  Returns null when the pieces do not form a single walkable path, so the strict chain rules still apply. */
+    private static Plan planEuler(List<List<double[]>> parts,Crs crs,double limit,boolean ignoreZ) {
+        int n=parts.size(), m=2*n;
+        int[] up=new int[m];
+        for(int i=0;i<m;i++) up[i]=i;
+        for(int i=0;i<m;i++) for(int j=i+1;j<m;j++)
+            if(gap(crs,endpoint(parts,i),endpoint(parts,j))<=limit) { int a=root(up,i), b=root(up,j); if(a!=b) up[a]=b; }
+        Map<Integer,Integer> ids=new HashMap<>(); int nodes=0; int[] node=new int[m];
+        for(int i=0;i<m;i++) { int r=root(up,i); Integer id=ids.get(r); if(id==null) { id=nodes++; ids.put(r,id); } node[i]=id; }
+        int[] deg=new int[nodes];
+        for(int i=0;i<m;i++) deg[node[i]]++;
+        int odd=0, start=0;
+        for(int v=0;v<nodes;v++) if(deg[v]%2==1) { odd++; start=v; }
+        if(odd!=0 && odd!=2) return null;
+        List<List<Integer>> at=new ArrayList<>();
+        for(int v=0;v<nodes;v++) at.add(new ArrayList<>());
+        for(int p=0;p<n;p++) { at.get(node[2*p]).add(p); at.get(node[2*p+1]).add(p); }
+        boolean[] seen=new boolean[n]; Deque<Integer> stack=new ArrayDeque<>(); stack.push(0); seen[0]=true; int count=1;
+        while(!stack.isEmpty()) { int p=stack.pop(); for(int e=0;e<2;e++) for(int q:at.get(node[2*p+e])) if(!seen[q]) { seen[q]=true; count++; stack.push(q); } }
+        if(count!=n) return null;                       // pieces that do not touch at all
+        boolean[] usedEdge=new boolean[n];
+        Deque<Integer> stackV=new ArrayDeque<>(); List<Integer> stackE=new ArrayList<>();
+        List<Integer> circuit=new ArrayList<>(), arrivedBy=new ArrayList<>();
+        stackV.push(start); stackE.add(-1);
+        while(!stackV.isEmpty()) {
+            int v=stackV.peek(); int pick=-1, end=0;
+            for(int p:at.get(v)) if(!usedEdge[p]) { pick=p; end=node[2*p]==v?0:1; break; }
+            if(pick<0) { circuit.add(v); arrivedBy.add(stackE.remove(stackE.size()-1)); stackV.pop(); }
+            else { usedEdge[pick]=true; stackV.push(node[2*pick+(end==0?1:0)]); stackE.add(pick); }
+        }
+        Collections.reverse(circuit); Collections.reverse(arrivedBy);
+        // walk the circuit: each step is one piece, entered at the endpoint that sits on this node
+        Plan out=new Plan(); out.closed=odd==0;
+        double[] lastExit=null;
+        for(int k=1;k<circuit.size();k++) {
+            int p=arrivedBy.get(k), from=circuit.get(k-1);
+            boolean forward=node[2*p]==from;
+            List<double[]> seq=parts.get(p);
+            double[] entry=seq.get(forward?0:seq.size()-1), exit=seq.get(forward?seq.size()-1:0);
+            if(lastExit!=null) out.joints.add(new Joint(lastExit,entry,gap(crs,lastExit,entry)));
+            lastExit=exit;
+            for(int i=0;i<seq.size();i++) {
+                double[] pt=seq.get(forward?i:seq.size()-1-i);
+                if(!out.points.isEmpty() && duplicate(crs,out.points.get(out.points.size()-1),pt)) continue;
+                out.points.add(pt.clone());
+            }
+        }
+        if(out.points.isEmpty()) return null;
+        if(out.closed && duplicate(crs,out.points.get(0),out.points.get(out.points.size()-1))) out.points.remove(out.points.size()-1);
+        return out.points.size()>=(out.closed?3:2)?out:null;
+    }
+    private static int root(int[] up,int i) { while(up[i]!=i) { up[i]=up[up[i]]; i=up[i]; } return i; }
+    private static Plan planTol(List<List<double[]>> parts,Crs crs,double limit,boolean ignoreZ) {
         int n=parts.size()*2;
         for(List<double[]> p:parts) if(p.size()<2) return null;
         int[] mates=new int[n]; Arrays.fill(mates,-1);
