@@ -4169,7 +4169,45 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 }
             });
         }
+        collapseSettingsSections(col);   // every section is a heading that opens its rows (Basem, Dec 31)
         return root;
+    }
+
+    /** Settings as sections: a heading opens its own rows, and the screen starts with them closed (Basem, Dec 31). */
+    private void collapseSettingsSections(LinearLayout col) {
+        for (int i = 0; i < col.getChildCount(); i++) {
+            if (!(col.getChildAt(i) instanceof LinearLayout)) continue;
+            final LinearLayout cardBox = (LinearLayout) col.getChildAt(i);
+            if (cardBox.getChildCount() < 2) continue;
+            final TextView head;
+            if (cardBox.getChildAt(0) instanceof TextView && ((TextView) cardBox.getChildAt(0)).getText().length() > 0) {
+                head = (TextView) cardBox.getChildAt(0);
+            } else {   // the first card has no heading of its own: give it one so every section behaves the same
+                head = ui.label(ui.t("General", "عام"), 13, ui.sub, true);
+                cardBox.addView(head, 0);
+            }
+            final LinearLayout body = ui.vbox();
+            for (int k = cardBox.getChildCount() - 1; k >= 1; k--) {
+                View ch = cardBox.getChildAt(k);
+                cardBox.removeViewAt(k);
+                body.addView(ch, 0);
+            }
+            cardBox.addView(body, ui.lp(-1, -2, 0, 4, 0, 4));
+            final String key = "secOpen" + i;
+            boolean open = store.prefs.getBoolean(key, false);
+            final String title = head.getText().toString().replace(" \u25b8", "").replace(" \u25be", "");
+            body.setVisibility(open ? View.VISIBLE : View.GONE);
+            head.setText(title + (open ? " \u25be" : " \u25b8"));
+            head.setContentDescription(title);
+            head.setPadding(0, ui.dp(8), 0, ui.dp(8));
+            head.setMinHeight(ui.dp(44));
+            head.setOnClickListener(v -> {
+                boolean nowOpen = body.getVisibility() != View.VISIBLE;
+                body.setVisibility(nowOpen ? View.VISIBLE : View.GONE);
+                store.prefs.edit().putBoolean(key, nowOpen).apply();
+                head.setText(title + (nowOpen ? " \u25be" : " \u25b8"));
+            });
+        }
     }
 
     private View numberDisplayCard() {

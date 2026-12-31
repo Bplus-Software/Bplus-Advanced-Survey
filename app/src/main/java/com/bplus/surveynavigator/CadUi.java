@@ -3092,12 +3092,45 @@ final class CadUi {
         h.setPaddingRelative(0, 0, ui.dp(30), 0); card.addView(h);
         String type = l.isCircle() ? ui.t("Circle", "دائرة") : l.isArc() ? ui.t("Arc", "منحنى") : l.isCloud() ? ui.t("Revision cloud", "سحابة مراجعة") : l.isLeader() ? ui.t("Leader", "خط إشارة") : l.closed ? ui.t("Area shape", "شكل مغلق") : l.pts.size() > 2 ? ui.t("Polyline", "بولي لاين") : ui.t("Line", "خط");
         card.addView(t(type, 12, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 6));
-        View dot = new View(a); dot.setBackground(ui.round(Aci.lineColor(l, ui.dark), 3));
         String lt = l.ltype == null || l.ltype.isEmpty() ? ui.t("ByLayer", "حسب الطبقة") : ltypeLabel(l.ltype);
         String wt = l.weight == 0 ? ui.t("ByLayer", "حسب الطبقة") : String.format(Locale.US, ui.t("%.2f mm", "%.2f مم"), l.weight / 100.0);
-        propsRow(1, ui.t("Color", "اللون"), dot, "", colorSwatchRow(l, null));
+        propsRow(1, ui.t("Color", "اللون"), null, colorName(l.color), colorSwatchRow(l, null));   // the name reads like the other two rows (Basem, Dec 31)
         propsRow(2, ui.t("Linetype", "نوع الخط"), null, lt, ltypeChipRow(l));
         propsRow(3, ui.t("Lineweight", "السماكة"), null, wt, weightChipRow(l));
+    }
+    /** The ACI colour in words, so the colour row reads like the other two (Basem, Dec 31). */
+    String colorName(int aci) {
+        switch (aci) {
+            case 0: return ui.t("Auto", "تلقائي");
+            case 1: return ui.t("Red", "أحمر");
+            case 2: return ui.t("Yellow", "أصفر");
+            case 3: return ui.t("Green", "أخضر");
+            case 4: return ui.t("Cyan", "سماوي");
+            case 5: return ui.t("Blue", "أزرق");
+            case 6: return ui.t("Magenta", "أرجواني");
+            case 7: return ui.t("White", "أبيض");
+            case 8: return ui.t("Grey", "رمادي");
+            case 9: return ui.t("Light grey", "رمادي فاتح");
+            case 30: return ui.t("Orange", "برتقالي");
+            default: return aci > 255 ? ui.t("ByLayer", "حسب الطبقة") : "ACI " + aci;
+        }
+    }
+    /** Every part of a row carries the action - the row, its label, its value and its chevron - so a finger anywhere on
+        it lands (Basem, Dec 29: a cell that only answered above itself; Dec 31: the layer value and the rows not opening). */
+    void armRow(final View row, final Runnable act) {
+        View.OnClickListener hit = v -> act.run();
+        row.setOnClickListener(hit);
+        if (row instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) row;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View c = g.getChildAt(i);
+                c.setOnClickListener(hit);
+                if (c instanceof android.view.ViewGroup) {
+                    android.view.ViewGroup cc = (android.view.ViewGroup) c;
+                    for (int j = 0; j < cc.getChildCount(); j++) cc.getChildAt(j).setOnClickListener(hit);
+                }
+            }
+        }
     }
     private void propsRow(final int k, String label, View glyph, String value, View list) {
         LinearLayout r = ui.hbox(); r.setGravity(Gravity.CENTER_VERTICAL);
@@ -3108,7 +3141,8 @@ final class CadUi {
         r.addView(lab, new LinearLayout.LayoutParams(0, -2, 1f));
         if (value != null && !value.isEmpty()) r.addView(t(value, 13, ui.sub, false));
         r.addView(t(ui.ar ? "\u2039" : "\u203a", 18, ui.sub, false), new LinearLayout.LayoutParams(ui.dp(18), ui.dp(18)));
-        r.setOnClickListener(v -> { propsExpand = propsExpand == k ? 0 : k; refreshCard(); });
+        final Runnable act = () -> { propsExpand = propsExpand == k ? 0 : k; refreshCard(); if (cardScroll != null) cardScroll.scrollTo(0, 0); };
+        armRow(r, act);
         card.addView(r, ui.lp(-1, -2, 0, 2, 0, 2));
         if (propsExpand == k) card.addView(list, ui.lp(-1, -2, 0, 2, 0, 6));
     }
@@ -3805,7 +3839,7 @@ final class CadUi {
             else r.addView(col2(ui.t("Vertices", "الرؤوس"), String.valueOf(p.size()), ui.text, 12), new LinearLayout.LayoutParams(0, -2, 1.15f));
         }
         LinearLayout layerField = col2(ui.t("Layer", "الطبقة"), ui.iso(layer), ui.text, 12);
-        layerField.setOnClickListener(v -> pickLayer(layer, nm -> l.layer = nm));   // tapping the layer value picks the object's layer (Basem, Dec 31)
+        armRow(layerField, () -> pickLayer(layer, nm -> l.layer = nm));   // tapping the layer value picks the object's layer (Basem, Dec 31)
         r.addView(layerField, new LinearLayout.LayoutParams(0, -2, 1f));
         r.setGravity(Gravity.CENTER_HORIZONTAL);
         float[] colWeight = {1f, 1f, 1f};   // equal thirds; each value shrinks to fit instead of wrapping (narrow screens, Dec 27)

@@ -31,6 +31,21 @@ public class SettingsStayTest {
         app.getSharedPreferences("sn", 0).edit().clear().putString("lang", "en").putString("theme", "light").putString("map", "nomap").commit();
         controller = Robolectric.buildActivity(MainActivity.class).setup(); a = controller.get();
         layout(); click(find(a.getWindow().getDecorView(), "Settings")); layout();
+        expandAll();   // Settings is sections now: open them so the rows below can be found (Basem, Dec 31)
+    }
+    /** every section heading carries a closed chevron; click them all */
+    private void expandAll() {
+        for (int pass = 0; pass < 10; pass++) {
+            java.util.List<TextView> heads = new java.util.ArrayList<>();
+            collectHeads(a.getWindow().getDecorView(), heads);
+            if (heads.isEmpty()) return;
+            for (TextView h : heads) click(h);
+            layout();
+        }
+    }
+    private static void collectHeads(View v, java.util.List<TextView> out) {
+        if (v instanceof TextView && ((TextView) v).getText().toString().endsWith("\u25b8")) out.add((TextView) v);
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) collectHeads(((ViewGroup) v).getChildAt(i), out);
     }
     private void layout() {
         View root = a.getWindow().getDecorView(); int w = a.ui.dp(360), h = a.ui.dp(760);
