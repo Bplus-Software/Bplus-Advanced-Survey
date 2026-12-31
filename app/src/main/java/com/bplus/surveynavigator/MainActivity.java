@@ -666,7 +666,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         FrameLayout.LayoutParams ap=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.RIGHT);ap.rightMargin=ui.dp(12);ap.bottomMargin=ui.dp(108);
         f.addView(add,ap);mapNormalFabs=add;
         // selected card
-        LinearLayout sc = ui.vbox(); sc.setBackground(ui.round(ui.card, 16)); sc.setElevation(ui.dp(4)); sc.setPadding(ui.dp(16), ui.dp(12), ui.dp(12), ui.dp(12));   // stacked: title row, full-width readouts, buttons row - buttons never squeeze the text (device screenshot Dec 10)
+        LinearLayout sc = ui.vbox(); sc.setBackground(ui.round((ui.card & 0xFFFFFF) | 0xFF000000, 16));   // opaque: nothing reads through the point card (Basem, Dec 31) sc.setElevation(ui.dp(4)); sc.setPadding(ui.dp(16), ui.dp(12), ui.dp(12), ui.dp(12));   // stacked: title row, full-width readouts, buttons row - buttons never squeeze the text (device screenshot Dec 10)
         LinearLayout trow = ui.hbox(); selTitle = ui.label("", 17, ui.text, true); trow.addView(selTitle, new LinearLayout.LayoutParams(0, -2, 1f));
         FrameLayout xb = new FrameLayout(this); xb.setBackground(ui.round(ui.chip, 10));
         xb.addView(icon("x", 14, ui.sub), new FrameLayout.LayoutParams(ui.dp(14), ui.dp(14), Gravity.CENTER));
@@ -674,11 +674,16 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         trow.addView(xb, new LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)));
         sc.addView(trow);
         selSub = ui.vbox(); sc.addView(selSub, ui.lp(-1, -2, 0, 2, 0, 0));
-        LinearLayout brow = ui.hbox();
-        Button pdel = ui.button(ui.t("Delete", "حذف"), false); pdel.setTextColor(0xFFD64545);   // a single selected point gets Delete too (device feedback Dec 9)
+        LinearLayout brow = ui.hbox();   // Delete | Google Maps | Guide, one row with an icon each (Basem, Dec 31)
+        View pdel = cardButton("trash", ui.t("Delete", "حذف"), 0xFFD64545, false);
         pdel.setOnClickListener(v -> { int k = selected; if (k < 0 || k >= store.points.size()) return; Store.SPoint p = store.points.get(k);
             ui.confirmDelete(ui.t("Delete point", "حذف النقطة"), ui.t("Delete ", "حذف ") + ui.iso(p.name) + ui.t("? You can undo until the project is closed.", "؟ يمكن التراجع حتى إغلاق المشروع."), () -> { store.pushUndo(); store.points.remove(k); selected = -1; store.edited(); afterEdit(); }); });
         brow.addView(pdel, new LinearLayout.LayoutParams(0, ui.dp(44), 1f));
+        View pmaps = cardButton("map", ui.t("Maps", "خرائط"), ui.primaryInk, false);   // short enough to sit in the row with its icon (Basem, Dec 31)
+        pmaps.setContentDescription(ui.t("Open in Google Maps", "افتح في خرائط Google"));
+        pmaps.setOnClickListener(v -> { if (selected < 0 || selected >= store.points.size()) return; double[] ll = store.points.get(selected).latLon();
+            SpotCard.openMap(this, ll[0], ll[1], ui.t("No app can open Google Maps", "لا يوجد تطبيق يفتح خرائط Google")); });
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, ui.dp(44), 1f); mlp.setMarginStart(ui.dp(8)); brow.addView(pmaps, mlp);
         View gbtn = guideButton(); ((LinearLayout) gbtn).setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(0, ui.dp(44), 1f); glp.setMarginStart(ui.dp(8)); brow.addView(gbtn, glp);
         sc.addView(brow, ui.lp(-1, -2, 0, 10, 0, 0));
@@ -876,6 +881,19 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     int mapHeaderBottom() { return mapNormalTop == null ? 0 : mapNormalTop.getBottom(); }
     int railTopPx() { return mapNormalFabs == null ? -1 : mapNormalFabs.getTop(); }
     View mapRail() { return mapNormalFabs; }   // for tests
+
+    /** A card button: its icon and label side by side, the same shape as Guide so a row of them lines up (Basem, Dec 31). */
+    private View cardButton(String ic, String label, int ink, boolean filled) {
+        LinearLayout b = ui.hbox(); b.setGravity(Gravity.CENTER);
+        b.setBackground(ui.round(filled ? ui.primary : ui.chip, 12));
+        b.setPadding(ui.dp(6), ui.dp(10), ui.dp(6), ui.dp(10));
+        b.addView(icon(ic, 18, filled ? Color.WHITE : ink));
+        TextView t = ui.label(label, 12, filled ? Color.WHITE : ink, true);
+        t.setPaddingRelative(ui.dp(6), 0, 0, 0);
+        t.setMaxLines(1); t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        b.addView(t);
+        return b;
+    }
 
     private View guideButton() {
         LinearLayout b = ui.hbox(); b.setBackground(ui.round(ui.primary, 12)); b.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(10));
@@ -1341,17 +1359,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (p.code != null && !p.code.isEmpty()) selSub.addView(ui.fitLine(ui.t("Code: ", "الكود: ") + p.code, 12, ui.sub));
         double[] d = distTo(p);
         if (d != null) selSub.addView(ui.fitLine(ui.t("Distance ", "المسافة ") + fmtDist(d[0]) + " · " + ui.t("bearing ", "اتجاه ") + String.format(Locale.US, "%.0f°", d[1]), 12, ui.sub));
-        // a small Maps button on the selected point's card: opens that point in Google Maps (Basem, Dec 31)
-        final Store.SPoint sp = p;
-        LinearLayout mapsRow = ui.hbox();
-        Button maps = ui.button(ui.t("Google Maps", "خرائط Google"), false);
-        maps.setTextSize(12);
-        maps.setMinimumHeight(ui.dp(36));
-        maps.setContentDescription(ui.t("Open in Google Maps", "افتح في خرائط Google"));
-        maps.setOnClickListener(v -> { double[] ll = sp.latLon(); SpotCard.openMap(this, ll[0], ll[1], ui.t("No app can open Google Maps", "لا يوجد تطبيق يفتح خرائط Google")); });
-        mapsRow.addView(maps, new LinearLayout.LayoutParams(-2, -2));
-        selSub.addView(mapsRow, ui.lp(-1, -2, 0, 6, 0, 0));
-        selCard.setVisibility(View.VISIBLE);
+        selCard.setVisibility(View.VISIBLE);   // Google Maps lives in the button row below, between Delete and Guide (Basem, Dec 31)
     }
 
         private static final String ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/";
@@ -4180,6 +4188,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             if (!(col.getChildAt(i) instanceof LinearLayout)) continue;
             final LinearLayout cardBox = (LinearLayout) col.getChildAt(i);
             if (cardBox.getChildCount() < 2) continue;
+            if ("number-display-settings".equals(String.valueOf(cardBox.getTag())) || "advanced-settings".equals(String.valueOf(cardBox.getTag()))) continue;   // these carry their own opener: wrapping them killed it (Basem, Dec 31: «ادفانسد مبتفتحش حاجه»)
+            boolean selfManaged = cardBox.getChildAt(0) instanceof TextView && cardBox.getChildAt(0).hasOnClickListeners();
+            if (selfManaged) continue;
             final TextView head;
             if (cardBox.getChildAt(0) instanceof TextView && ((TextView) cardBox.getChildAt(0)).getText().length() > 0) {
                 head = (TextView) cardBox.getChildAt(0);
@@ -4198,20 +4209,30 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             cardBox.addView(body, ui.lp(-1, -2, 0, 4, 0, 4));
             final String key = "secOpen" + i;
             boolean open = store.prefs.getBoolean(key, false);
-            final String title = head.getText().toString().replace(" \u25b8", "").replace(" \u25be", "").replace(" \u25c2", "").replace(" \u25bc", "");
-            final String closed = ui.ar ? " \u25c2" : " \u25b8", opened = " \u25be";   // the chevron follows the reading direction
-            head.setTextSize(15); head.setTextColor(ui.text); head.setTypeface(head.getTypeface(), android.graphics.Typeface.BOLD);   // one style for every heading (Basem, Dec 31)
+            final String title = head.getText().toString().replace("\u2002", "").replace("\u25b8", "").replace("\u25be", "").replace("\u25c2", "").replace("\u25bc", "").trim();
+            // a clean chevron icon with a gap before it, turning down when the section is open (Basem, Dec 31)
+            cardBox.removeView(head);
+            final LinearLayout headRow = ui.hbox(); headRow.setGravity(Gravity.CENTER_VERTICAL);
+            headRow.setPadding(0, ui.dp(8), 0, ui.dp(8)); headRow.setMinimumHeight(ui.dp(48));
+            head.setText(title); head.setTextSize(15); head.setTextColor(ui.text); head.setTypeface(head.getTypeface(), android.graphics.Typeface.BOLD);
+            headRow.addView(head, new LinearLayout.LayoutParams(0, -2, 1f));
+            final View chev = icon(ui.ar ? "prev" : "next", 18, ui.sub);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22));
+            clp.setMarginStart(ui.dp(10)); clp.setMarginEnd(ui.dp(2));
+            headRow.addView(chev, clp);
+            cardBox.addView(headRow, 0);
+            chev.setRotation(open ? 90f : 0f);
             body.setVisibility(open ? View.VISIBLE : View.GONE);
-            head.setText(title + (open ? opened : closed));
-            head.setContentDescription(title);
-            head.setPadding(0, ui.dp(8), 0, ui.dp(8));
-            head.setMinHeight(ui.dp(44));
-            head.setOnClickListener(v -> {
+            headRow.setContentDescription(title);
+            final Runnable toggle = () -> {
                 boolean nowOpen = body.getVisibility() != View.VISIBLE;
                 body.setVisibility(nowOpen ? View.VISIBLE : View.GONE);
                 store.prefs.edit().putBoolean(key, nowOpen).apply();
-                head.setText(title + (nowOpen ? opened : closed));
-            });
+                chev.animate().rotation(nowOpen ? 90f : 0f).setDuration(140).start();
+            };
+            headRow.setOnClickListener(v -> toggle.run());
+            head.setOnClickListener(v -> toggle.run());
+            chev.setOnClickListener(v -> toggle.run());
         }
     }
 
