@@ -1890,7 +1890,11 @@ final class CadUi {
     boolean closesItself(Store.SLine l) {
         if (l == null || l.closed || l.isCircle() || l.isArc() || l.isCloud() || l.isLeader() || l.pts.size() < 3) return false;
         double[] a0 = l.pts.get(0), b0 = l.pts.get(l.pts.size() - 1);
-        return Weld.gap(Crs.fromKey(l.crs), a0, b0) <= joinLimit();
+        // the reading of "nearly closed" does not depend on the Join tolerance he would have to find and raise:
+        // half a metre, or 1% of the outline, capped at 2 m, and never less than his own Join tolerance (Dec 31)
+        double per = Geo.length(lls(l), false);
+        double tol = Math.max(joinLimit(), Math.min(2.0, Math.max(0.5, 0.01 * per)));
+        return Weld.gap(Crs.fromKey(l.crs), a0, b0) <= tol;
     }
     private String joinLimitText() {
         double v=joinLimit();
@@ -3076,7 +3080,7 @@ final class CadUi {
             cells.add(iconCell("move", null, ui.t("Move", "تحريك"), ui.primary, true, v -> multiMoveDialog(false)));
         }
         if (multi) {   // CAD actions that belong to a set of shapes (Basem, Dec 29)
-            cells.add(iconCell("join", null, ui.t("Join", "دمج"), ui.primary, effLines().size() >= 2, v -> joinSelected()));
+            cells.add(iconCell("join", null, ui.t("Join", "دمج"), ui.primary, effLines().size() >= 1, v -> joinSelected()));   // one nearly-closed line can be closed on its own (Basem, Dec 31)
             cells.add(iconCell("explode", null, ui.t("Explode", "تفكيك"), ui.primary, selIdx >= 0 && selIdx < store.lines.size(), v -> explodeSelected()));
         }
         cells.add(iconCell("sims", null, ui.t("Select similar", "تحديد المشابه"), ui.primary, true, v -> selectSimilar()));
