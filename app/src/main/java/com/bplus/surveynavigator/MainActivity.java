@@ -4044,6 +4044,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         float jt = store.prefs.getFloat("joinTol", 0.25f);
         ce.addView(valueRow(ui.t("Join tolerance", "حساسية الدمج"), ui.t("Line ends this close get welded when you join", "نهايات الخطوط اللي المسافة بينها كده أو أقل تتوصل عند الدمج"), joinTolLabel(jt), v -> optionSheet(ui.t("Join tolerance", "حساسية الدمج"), JOIN_TOL, joinTolNames(), joinTolKey(jt), x -> { store.prefs.edit().putFloat("joinTol", Float.parseFloat(x)).apply(); applySettingsChange(); })));
         ce.addView(ui.divider());
+        float cgap = store.prefs.getFloat("closeGap", -1f);
+        ce.addView(valueRow(ui.t("Closing gap", "فتحة القفل"), ui.t("A line that closes on itself within this gap is read as an area, with no Join", "الخط اللي قافل على نفسه بفتحة في الحدود دي يتحسب مساحة من غير دمج"), closeGapLabel(cgap), v -> optionSheet(ui.t("Closing gap", "فتحة القفل"), CLOSE_GAP, closeGapNames(), closeGapKey(cgap), x -> { store.prefs.edit().putFloat("closeGap", Float.parseFloat(x)).apply(); applySettingsChange(); })));
+        ce.addView(ui.divider());
         ce.addView(valueRow(ui.t("Distance decimals", "الكسور العشرية للمسافات"), ui.t("Shown in every distance and length", "تظهر في كل المسافات والأطوال"), String.valueOf(pr), v -> optionSheet(ui.t("Distance decimals", "الكسور العشرية للمسافات"), new String[]{"0", "1", "2", "3"}, new String[]{"0", "1", "2", "3"}, String.valueOf(pr), x -> { store.prefs.edit().putInt("prec", Integer.parseInt(x)).apply(); applySettingsChange(); })));
         ce.addView(ui.divider());
         final String[] cfv = {"0", "1"}; final String[] cfn = {ui.t("Decimal degrees", "درجات عشرية"), ui.t("Degrees, minutes, seconds", "درجات ودقائق وثوانٍ")};
@@ -4223,6 +4226,21 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private String[] joinTolNames() {
         return new String[]{ui.t("Exact only", "مطابق تمامًا"), "1 cm", "5 cm", "10 cm", "25 cm", "50 cm", "1 m"};
     }
+    /** How wide a gap may be and the line still reads as closed; -1 means no limit, the default (Basem, Dec 31). */
+    private static final String[] CLOSE_GAP = {"-1", "0.25", "0.5", "1", "2", "5", "10"};
+    private String[] closeGapNames() {
+        return new String[]{ui.t("No limit", "بدون حدود"), "25 cm", "50 cm", "1 m", "2 m", "5 m", "10 m"};
+    }
+    private static String closeGapKey(float v) {
+        String best = "-1"; double near = Double.MAX_VALUE;
+        for (String s : CLOSE_GAP) { double d = Math.abs(Double.parseDouble(s) - v); if (d < near) { near = d; best = s; } }
+        return best;
+    }
+    private String closeGapLabel(float v) {
+        if (v < 0) return ui.t("No limit", "بدون حدود");
+        return v < 1 ? Math.round(v * 100) + " cm" : trimTol(v) + " m";
+    }
+
     private static String joinTolKey(float v) {
         String best = "0.25"; double near = Double.MAX_VALUE;
         for (String s : JOIN_TOL) { double d = Math.abs(Double.parseDouble(s) - v); if (d < near) { near = d; best = s; } }

@@ -1889,12 +1889,16 @@ final class CadUi {
         closed, without joining it first (Basem, Dec 31: «الخط اللي مقفل على نفسه بفجوة صغيرة المفروض يجيب الاري»). */
     boolean closesItself(Store.SLine l) {
         if (l == null || l.closed || l.isCircle() || l.isArc() || l.isCloud() || l.isLeader() || l.pts.size() < 3) return false;
-        double[] a0 = l.pts.get(0), b0 = l.pts.get(l.pts.size() - 1);
-        // the reading of "nearly closed" does not depend on the Join tolerance he would have to find and raise:
-        // half a metre, or 1% of the outline, capped at 2 m, and never less than his own Join tolerance (Dec 31)
-        double per = Geo.length(lls(l), false);
-        double tol = Math.max(joinLimit(), Math.min(2.0, Math.max(0.5, 0.01 * per)));
-        return Weld.gap(Crs.fromKey(l.crs), a0, b0) <= tol;
+        List<double[]> p = lls(l);
+        // Settings > Closing gap: no limit unless he picks one (Basem, Dec 31). With no limit, any open line that
+        // can be a polygon reads as closed; a straight or collinear run has no area and stays a line.
+        double limit = store.prefs.getFloat("closeGap", -1f);
+        if (limit >= 0) {
+            double[] a0 = l.pts.get(0), b0 = l.pts.get(l.pts.size() - 1);
+            if (Weld.gap(Crs.fromKey(l.crs), a0, b0) > limit) return false;
+        }
+        double per = Geo.length(p, false);
+        return Math.abs(Geo.area(p)) > Math.max(0.01, 1e-6 * per * per);
     }
     private String joinLimitText() {
         double v=joinLimit();
@@ -3694,7 +3698,7 @@ final class CadUi {
         Store.SLine l = store.lines.get(selIdx); List<double[]> p = lls(l);
         setCardVisibility(View.VISIBLE);
         // The object's own name leads the card when the file carries one; the shape type stays visible under it (Basem, Dec 27).
-        String type = l.isCircle() ? ui.t("Circle", "دائرة") : l.isArc() ? ui.t("Arc", "منحنى") : l.isCloud() ? ui.t("Revision cloud", "سحابة مراجعة") : l.isLeader() ? ui.t("Leader", "خط إشارة") : l.closed ? ui.t("Area shape", "شكل مغلق") : ui.t("Line", "خط");
+        String type = l.isCircle() ? ui.t("Circle", "دائرة") : l.isArc() ? ui.t("Arc", "منحنى") : l.isCloud() ? ui.t("Revision cloud", "سحابة مراجعة") : l.isLeader() ? ui.t("Leader", "خط إشارة") : l.closed ? ui.t("Area shape", "شكل مغلق") : l.pts.size() > 2 ? ui.t("Polyline", "بولي لاين") : ui.t("Line", "خط");   // more than two vertices is a polyline (Basem, Dec 31)
         String name = l.sourceName == null ? "" : l.sourceName.trim();
         LinearLayout h = ui.hbox(); View dot = new View(a); dot.setBackground(ui.round(Aci.lineColor(l, ui.dark), 2)); dot.setContentDescription("shape-colour"); h.addView(dot, new LinearLayout.LayoutParams(ui.dp(10), ui.dp(10)));   // the square follows the shape's own colour (Basem, Dec 29)
         TextView tt = t(name.isEmpty() ? type : ui.iso(name), 15, ui.text, true); tt.setPaddingRelative(ui.dp(8), 0, 0, 0); h.addView(tt, new LinearLayout.LayoutParams(0, -2, 1f));
