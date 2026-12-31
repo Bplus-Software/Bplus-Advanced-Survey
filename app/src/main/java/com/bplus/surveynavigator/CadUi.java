@@ -1885,6 +1885,24 @@ final class CadUi {
     private void joinMessage(String en,String ar) { Toast.makeText(a,ui.t(en,ar),Toast.LENGTH_LONG).show(); }
     /** Endpoint tolerance the join welds with: Settings > Join tolerance, 0.25 m unless he changed it. */
     double joinLimit() { return store.prefs.getFloat("joinTol", (float)Weld.LIMIT); }
+    private static double side(double[] a, double[] b, double[] c) { return (b[0]-a[0])*(c[1]-a[1]) - (b[1]-a[1])*(c[0]-a[0]); }
+    /** Two segments that properly cross, not merely meet at a shared vertex. */
+    private static boolean crosses(double[] a, double[] b, double[] c, double[] d) {
+        double d1=side(c,d,a), d2=side(c,d,b), d3=side(a,b,c), d4=side(a,b,d);
+        return ((d1>0&&d2<0)||(d1<0&&d2>0)) && ((d3>0&&d4<0)||(d3<0&&d4>0));
+    }
+    /** The outline crosses itself when closed, so it is not a parcel and gets no area readout and no Join. */
+    static boolean selfCrossing(List<double[]> p) {
+        int n=p.size(); if (n<4 || n>800) return false;
+        for (int i=0;i<n;i++) {
+            double[] a=p.get(i), b=p.get((i+1)%n);
+            for (int j=i+1;j<n;j++) {
+                if (j==i || (j+1)%n==i || j==(i+1)%n) continue;   // edges that share a vertex
+                if (crosses(a,b,p.get(j),p.get((j+1)%n))) return true;
+            }
+        }
+        return false;
+    }
     /** An open line whose two ends meet within the join tolerance: it is shown as an area as if the small gap were
         closed, without joining it first (Basem, Dec 31: «الخط اللي مقفل على نفسه بفجوة صغيرة المفروض يجيب الاري»). */
     boolean closesItself(Store.SLine l) {
@@ -1898,7 +1916,8 @@ final class CadUi {
             if (Weld.gap(Crs.fromKey(l.crs), a0, b0) > limit) return false;
         }
         double per = Geo.length(p, false);
-        return Math.abs(Geo.area(p)) > Math.max(0.01, 1e-6 * per * per);
+        if (Math.abs(Geo.area(p)) <= Math.max(0.01, 1e-6 * per * per)) return false;
+        return !selfCrossing(p);   // a ring that crosses itself is no parcel outline: no area, no Join (Basem, Dec 31)
     }
     private String joinLimitText() {
         double v=joinLimit();
