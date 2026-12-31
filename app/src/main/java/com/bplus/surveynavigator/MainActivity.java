@@ -4162,11 +4162,6 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         cg.addView(settingRow("imp", ui.t("Import geoid file (.gra / .ggf)", "استيراد ملف جيود (.gra / .ggf)"), null, v -> openGeoidFile()));
         cg.addView(ui.divider());
         cg.addView(ui.label(ui.t("EGM-KSA 2.5 comes from a receiver grid file; its origin and terms are unverified (bundled at the owner's request). The official Saudi model is GEOSA's KSA-GEOID21, by email: info@geosa.gov.sa", "نموذج EGM-KSA 2.5 من ملف شبكة جهاز استقبال؛ مصدره وشروطه غير موثقة (أُدرج بطلب المالك). النموذج السعودي الرسمي هو KSA-GEOID21 من الهيئة العامة للمساحة بالبريد: info@geosa.gov.sa"), 12, ui.sub, false), ui.lp(-1, -2, 0, 8, 0, 6));
-        // Updates and About sit inside the App section, not as cards of their own (Basem, Dec 31)
-        c.addView(ui.divider());
-        c.addView(settingRow("upd", ui.t("Check for updates", "التحقق من التحديثات"), null, v -> checkUpdates()));
-        c.addView(ui.divider());
-        c.addView(settingRow("info", ui.t("About", "حول"), null, v -> aboutDialog()));
         // Advanced is a section like the rest: its own heading and chevron, closed until he opens it (Basem, Dec 31)
         LinearLayout c3 = ui.cardBox(); col.addView(c3);
         c3.addView(ui.label(ui.t("Advanced", "متقدم"), 13, ui.sub, true), ui.lp(-2, -2, 0, 4, 0, 4));
@@ -4174,6 +4169,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         c3.addView(settingRow("trash", ui.t("Clear this project", "مسح هذا المشروع"), null, v -> ui.dlg(this).setView(ui.msg(ui.t("Delete EVERYTHING in this project: all points, shapes, texts and placed blocks? One undo brings them back.", "حذف كل شيء في هذا المشروع: كل النقاط والأشكال والنصوص والبلوكات الموضوعة؟ تراجع واحد يعيدها.")))
                 .setPositiveButton(ui.t("Clear", "مسح"), (d, w) -> { store.pushUndo(); store.points.clear(); store.lines.clear(); store.texts.clear(); store.inserts.clear(); selected = -1; if (cad != null) cad.clearSel(); store.edited(); fitted = false; afterEdit(); })
                 .setNegativeButton(ui.t("Cancel", "إلغاء"), null).show()));
+        // Updates and About stay main top-level items of their own, at the bottom (Basem, Dec 31)
+        LinearLayout cu = ui.cardBox(); col.addView(cu);
+        cu.addView(settingRow("upd", ui.t("Check for updates", "التحقق من التحديثات"), null, v -> checkUpdates()));
+        LinearLayout ca = ui.cardBox(); col.addView(ca);
+        ca.addView(settingRow("info", ui.t("About", "حول"), null, v -> aboutDialog()));
         if (settingsAnchor >= 0) {
             final int anchor = settingsAnchor, offset = settingsOffset;
             sv.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {

@@ -82,8 +82,8 @@ public class Round129Test {
         assertTrue("geoid: " + names, names.contains("Elevation and geoid"));
         assertTrue("advanced: " + names, names.contains("Advanced"));
         assertFalse("no General section any more: " + names, names.contains("General"));
-        assertFalse("no Updates section: " + names, names.contains("Check for updates"));
-        assertFalse("no About section: " + names, names.contains("About"));
+        assertFalse("Updates is a plain top-level row, not a section: " + names, names.contains("Check for updates"));
+        assertFalse("About is a plain top-level row, not a section: " + names, names.contains("About"));
     }
 
     @Test public void everySectionStartsClosedWithAChevron() {
@@ -117,15 +117,13 @@ public class Round129Test {
         assertFalse(shown("Coordinate decimal places"));
     }
 
-    @Test public void updatesAndAboutSitInsideTheAppSection() {
-        assertFalse("hidden until App is open", shown("Check for updates"));
-        press("App");
-        assertTrue(shown("Check for updates"));
-        assertTrue(shown("About"));
+    @Test public void updatesAndAboutAreMainTopLevelItems() {
+        assertTrue("Check for updates is on the screen without opening anything", shown("Check for updates"));
+        assertTrue("About is on the screen without opening anything", shown("About"));
         List<View> all=new ArrayList<>(); collect(a.getWindow().getDecorView(), all);
         View about=null; for (View v : all) if (v instanceof TextView && "About".contentEquals(((TextView)v).getText())) about=v;
         assertNotNull(about);
-        assertTrue("About lives inside a section body", insideBody(about));
+        assertFalse("About is not tucked inside a section", insideBody(about));
     }
 
     @Test public void arabicKeepsTheSameSections() {

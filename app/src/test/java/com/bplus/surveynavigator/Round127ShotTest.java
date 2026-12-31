@@ -79,6 +79,12 @@ public class Round127ShotTest {
         shot("round127-advanced-open");
     }
 
+    @Test public void settingsBottomWithUpdatesAndAbout() throws Exception {
+        click("Settings");
+        scrollToEnd();
+        shot("round127-settings-bottom");
+    }
+
     @Test public void arabicSettingsSections() throws Exception {
         RuntimeEnvironment.getApplication().getSharedPreferences("sn",0).edit().putString("lang","ar").apply();
         controller.pause().stop().destroy();
