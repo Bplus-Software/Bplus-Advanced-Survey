@@ -44,7 +44,7 @@ public class SettingsStayTest {
         }
     }
     private static void collectHeads(View v, java.util.List<TextView> out) {
-        if (v instanceof TextView && ((TextView) v).getText().toString().endsWith("\u25b8")) out.add((TextView) v);
+        if (v instanceof TextView && (((TextView) v).getText().toString().endsWith("\u25b8")) || ((TextView) v).getText().toString().endsWith("\u25c2")) out.add((TextView) v);
         if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) collectHeads(((ViewGroup) v).getChildAt(i), out);
     }
     private void layout() {

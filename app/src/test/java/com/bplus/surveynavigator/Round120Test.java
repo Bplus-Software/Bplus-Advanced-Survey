@@ -46,7 +46,7 @@ public class Round120Test {
     }
     private void click(String label) {
         List<TextView> ts=new ArrayList<>(); collect(a.getWindow().getDecorView(), ts);
-        for (TextView t : ts) if (t.getText().toString().startsWith(label)) {
+        for (TextView t : ts) if (t.getText().toString().startsWith(label) && t.isShown()) {
             View v=t; while (v != null && !v.hasOnClickListeners()) { if (!(v.getParent() instanceof View)) { v=null; break; } v=(View)v.getParent(); }
             assertNotNull(v); v.performClick(); layout(); return;
         }

@@ -4175,6 +4175,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     /** Settings as sections: a heading opens its own rows, and the screen starts with them closed (Basem, Dec 31). */
     private void collapseSettingsSections(LinearLayout col) {
+        int synth = 0;   // cards without a heading of their own get their own name, never a repeated one (Basem, Dec 31)
         for (int i = 0; i < col.getChildCount(); i++) {
             if (!(col.getChildAt(i) instanceof LinearLayout)) continue;
             final LinearLayout cardBox = (LinearLayout) col.getChildAt(i);
@@ -4183,7 +4184,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             if (cardBox.getChildAt(0) instanceof TextView && ((TextView) cardBox.getChildAt(0)).getText().length() > 0) {
                 head = (TextView) cardBox.getChildAt(0);
             } else {   // the first card has no heading of its own: give it one so every section behaves the same
-                head = ui.label(ui.t("General", "عام"), 13, ui.sub, true);
+                String nm = synth == 0 ? ui.t("App and map", "التطبيق والخريطة") : synth == 1 ? ui.t("General", "عام") : ui.t("More", "المزيد");
+                synth++;
+                head = ui.label(nm, 15, ui.text, true);   // its own name, so it never repeats another section (Basem, Dec 31)
                 cardBox.addView(head, 0);
             }
             final LinearLayout body = ui.vbox();
@@ -4195,9 +4198,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             cardBox.addView(body, ui.lp(-1, -2, 0, 4, 0, 4));
             final String key = "secOpen" + i;
             boolean open = store.prefs.getBoolean(key, false);
-            final String title = head.getText().toString().replace(" \u25b8", "").replace(" \u25be", "");
+            final String title = head.getText().toString().replace(" \u25b8", "").replace(" \u25be", "").replace(" \u25c2", "").replace(" \u25bc", "");
+            final String closed = ui.ar ? " \u25c2" : " \u25b8", opened = " \u25be";   // the chevron follows the reading direction
+            head.setTextSize(15); head.setTextColor(ui.text); head.setTypeface(head.getTypeface(), android.graphics.Typeface.BOLD);   // one style for every heading (Basem, Dec 31)
             body.setVisibility(open ? View.VISIBLE : View.GONE);
-            head.setText(title + (open ? " \u25be" : " \u25b8"));
+            head.setText(title + (open ? opened : closed));
             head.setContentDescription(title);
             head.setPadding(0, ui.dp(8), 0, ui.dp(8));
             head.setMinHeight(ui.dp(44));
@@ -4205,7 +4210,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 boolean nowOpen = body.getVisibility() != View.VISIBLE;
                 body.setVisibility(nowOpen ? View.VISIBLE : View.GONE);
                 store.prefs.edit().putBoolean(key, nowOpen).apply();
-                head.setText(title + (nowOpen ? " \u25be" : " \u25b8"));
+                head.setText(title + (nowOpen ? opened : closed));
             });
         }
     }
