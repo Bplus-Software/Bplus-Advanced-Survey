@@ -39,7 +39,8 @@ final class CadUi {
     private boolean sn(String k, boolean d) { return store.prefs.getBoolean(k, d); }
     private boolean loupeOn; private int snapTolPx;
     private float dragX, dragY; private boolean dragSnap;   // live vertex-drag state for the loupe
-    int selKind = 0, selIdx = -1; private int vIdx = 0; private boolean vDrag, vUndo;
+    int selKind = 0, selIdx = -1; int lastShapeIdx = -1;   // the last shape he had selected, so an Edit tool still acts on it (Basem, Dec 31)
+    private int vIdx = 0; private boolean vDrag, vUndo;
     LinearLayout card; private View cross; private final List<LinearLayout> toolBtns = new ArrayList<>();
     private FrameLayout undoB, redoB;
     private FrameLayout rootF; LinearLayout bar, drawBtn, drawRow, editBtn, measBtn, layersBtn; LinearLayout editRow, measRow; Store.SLine copyShape;   // editRow/measRow package-visible for tests
@@ -1839,6 +1840,7 @@ final class CadUi {
     }
 
     private void editOp(String op) {
+        restoreLastShape();   // an Edit tool always acts on the shape he just had, whatever dropped the selection (Basem, Dec 31)
         switch (op) {
             case "join": joinSelected(); break;
             case "explode": explodeSelected(); break;
@@ -1856,7 +1858,18 @@ final class CadUi {
         }
     }
 
+    /** The selection can be dropped on the way to an Edit tool; the shape he just had stays the target (Basem, Dec 31:
+        «Join و Explode خربانين» - the panel only ever answered «Select one shape on the map first»). */
+    private void restoreLastShape() {
+        if (selTotal()==0 && (selKind != 1 || selIdx < 0 || selIdx >= store.lines.size())
+                && lastShapeIdx >= 0 && lastShapeIdx < store.lines.size()) {
+            selKind = 1; selIdx = lastShapeIdx; refreshCard(); map.invalidate();
+        }
+    }
+
     private boolean noSel() {
+        if (selTotal()==0 && selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) return false;
+        restoreLastShape();
         if (selTotal()==0 && selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) return false;
         // one shape chosen with a box/tap set is a selection too (Basem, Dec 31: Explode refused a selected polyline)
         if (selSet.size() == 1 && selSet.get(0) >= 0 && selSet.get(0) < store.lines.size()) { selIdx = selSet.get(0); selKind = 1; return false; }
@@ -1929,6 +1942,7 @@ final class CadUi {
     }
     /** Explicit multi-select joins only its own members. Single select retains nearby-chain discovery, with review. */
     void joinSelected() {
+        restoreLastShape();
         List<Integer> selected=new ArrayList<>(new LinkedHashSet<>(effLines()));
         if(selected.isEmpty()) {   // points, texts and blocks in the selection are ignored, not a reason to refuse (Basem, Dec 29)
             joinMessage("Select open lines or arcs to join", "حدد خطوطًا مفتوحة أو أقواسًا للدمج"); return;
@@ -2047,7 +2061,7 @@ final class CadUi {
         for(int i=1;i<preview.parts.size();i++) store.lines.remove(preview.parts.get(i));
         store.edited();
         // The result opens its own card at once, so its settings are in reach without hunting for the shape again (Basem, Dec 29)
-        clearSel(); a.deselectPoint(); changed();
+        clearSel(); a.deselectPoint(); lastShapeIdx = store.lines.indexOf(line); changed();   // and an Edit tool right after still finds it (Dec 31)
         int at = store.lines.indexOf(line);
         if (at >= 0) { selKind = 1; selIdx = at; selSet.clear(); cardExpand = 0; refreshCard(); }
     }
@@ -2095,6 +2109,12 @@ final class CadUi {
             store.lines.add(seg);
         }
         store.lines.remove(sel); clearSel(); store.edited();
+        // the pieces stay selected, so the result card opens on them and the next Edit tool still has them (Basem, Dec 31)
+        int first = store.lines.size() - segs;
+        if (first >= 0) {
+            lastShapeIdx = first;
+            if (segs == 1) { selKind = 1; selIdx = first; } else { selSet.clear(); for (int k = 0; k < segs; k++) selSet.add(first + k); }
+        }
         Toast.makeText(a, ui.t("Exploded into ", "فُكّ إلى ") + segs + ui.t(" lines", " خط"), Toast.LENGTH_SHORT).show(); changed();
     }
 
@@ -3833,6 +3853,7 @@ final class CadUi {
 
     private void shapeCard() {
         if (selIdx < 0 || selIdx >= store.lines.size()) { selKind = 0; setCardVisibility(View.GONE); return; }
+        lastShapeIdx = selIdx;
         Store.SLine l = store.lines.get(selIdx); List<double[]> p = lls(l);
         setCardVisibility(View.VISIBLE);
         // The object's own name leads the card when the file carries one; the shape type stays visible under it (Basem, Dec 27).

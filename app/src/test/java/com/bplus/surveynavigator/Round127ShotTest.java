@@ -70,8 +70,26 @@ public class Round127ShotTest {
         shot("round127-advanced-open");
     }
 
+    @Test public void arabicSettingsSections() throws Exception {
+        RuntimeEnvironment.getApplication().getSharedPreferences("sn",0).edit().putString("lang","ar").apply();
+        controller.pause().stop().destroy();
+        controller=Robolectric.buildActivity(MainActivity.class).setup(); a=controller.get(); layout();
+        click("الإعدادات");
+        shot("round127-settings-ar");
+        click("متقدم");
+        shot("round127-advanced-open-ar");
+    }
+
     @Test public void thePointCardButtonRow() throws Exception {
-        Store.SPoint p=new Store.SPoint(); p.name="56"; p.e=529057.486; p.n=2364905.999; p.z=50.833; p.crs="UTM:38";
+        Store.SPoint p=new Store.SPoint(); p.name="56"; p.e=529057.486; p.n=2364905.999; p.z=50.833; p.hasZ=true; p.crs="UTM:38";
+        // a location fix so the card shows its distance and bearing, as on his phone
+        RuntimeEnvironment.getApplication().getSharedPreferences("sn",0).edit().putBoolean("follow", true).apply();
+        android.location.Location loc=new android.location.Location("gps");
+        double[] ll=Crs.fromKey("UTM:38").toLatLon(529057.486, 2364905.999-20030);
+        loc.setLatitude(ll[0]); loc.setLongitude(ll[1]); loc.setTime(System.currentTimeMillis());
+        org.robolectric.Shadows.shadowOf((android.location.LocationManager)RuntimeEnvironment.getApplication().getSystemService(android.content.Context.LOCATION_SERVICE)).setLastKnownLocation("gps", loc);
+        // a live fix in the activity itself, so the card's distance and bearing line is on the picture
+        try { java.lang.reflect.Field lf = MainActivity.class.getDeclaredField("loc"); lf.setAccessible(true); lf.set(a, loc); } catch (Exception e) { fail("loc field: " + e); }
         a.store.points.add(p); a.afterEdit(); a.selected=0; a.updateSelCard(); layout();
         assertNotNull("the point card is up", a.selCard);
         shot("round127-point-card");

@@ -36,12 +36,19 @@ public class SettingsStayTest {
     /** every section heading carries a closed chevron; click them all */
     private void expandAll() {
         for (int pass = 0; pass < 10; pass++) {
-            java.util.List<TextView> heads = new java.util.ArrayList<>();
-            collectHeads(a.getWindow().getDecorView(), heads);
-            if (heads.isEmpty()) return;
-            for (TextView h : heads) click(h);
+            java.util.List<View> heads = new java.util.ArrayList<>(), bodies = new java.util.ArrayList<>();
+            collectTag(a.getWindow().getDecorView(), "sec-head", heads);
+            collectTag(a.getWindow().getDecorView(), "sec-body", bodies);
+            if (heads.isEmpty() || heads.size() != bodies.size()) return;
+            boolean any = false;
+            for (int i = 0; i < heads.size(); i++) if (bodies.get(i).getVisibility() != View.VISIBLE) { click(heads.get(i)); any = true; }
             layout();
+            if (!any) return;
         }
+    }
+    private static void collectTag(View v, String tag, java.util.List<View> out) {
+        if (tag.equals(String.valueOf(v.getTag()))) out.add(v);
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) collectTag(((ViewGroup) v).getChildAt(i), tag, out);
     }
     private static void collectHeads(View v, java.util.List<TextView> out) {
         if (v instanceof TextView && (((TextView) v).getText().toString().endsWith("\u25b8")) || ((TextView) v).getText().toString().endsWith("\u25c2")) out.add((TextView) v);
@@ -141,7 +148,10 @@ public class SettingsStayTest {
         if (!a.ui.ar) { controller.recreate(); a = controller.get(); layout(); }
         stays(); assertTrue(a.ui.ar); assertTrue(a.ui.dark);
         int start = ((ViewGroup) scroll().getChildAt(0)).getChildAt(2).getTop();
-        assertEquals(start + a.ui.dp(18), scroll().getScrollY());
+        // Arabic rows are shorter, so the same place can sit past the end of the list: the screen then rests at its end
+        View colv = ((ViewGroup) scroll().getChildAt(0));
+        int maxScroll = Math.max(0, colv.getHeight() - scroll().getHeight());
+        assertEquals(Math.min(start + a.ui.dp(18), maxScroll), scroll().getScrollY());
         assertNotNull(find(a.getWindow().getDecorView(), "نظام مخصص (Transverse Mercator)"));
     }
 

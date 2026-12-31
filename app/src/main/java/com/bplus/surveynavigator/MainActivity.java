@@ -666,7 +666,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         FrameLayout.LayoutParams ap=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.RIGHT);ap.rightMargin=ui.dp(12);ap.bottomMargin=ui.dp(108);
         f.addView(add,ap);mapNormalFabs=add;
         // selected card
-        LinearLayout sc = ui.vbox(); sc.setBackground(ui.round((ui.card & 0xFFFFFF) | 0xFF000000, 16));   // opaque: nothing reads through the point card (Basem, Dec 31) sc.setElevation(ui.dp(4)); sc.setPadding(ui.dp(16), ui.dp(12), ui.dp(12), ui.dp(12));   // stacked: title row, full-width readouts, buttons row - buttons never squeeze the text (device screenshot Dec 10)
+        // opaque, with real padding: the title and the readouts used to sit on the card's edge (Basem, Dec 31)
+        LinearLayout sc = ui.vbox(); sc.setBackground(ui.round((ui.card & 0xFFFFFF) | 0xFF000000, 16));
+        sc.setElevation(ui.dp(4));
+        sc.setPadding(ui.dp(16), ui.dp(12), ui.dp(12), ui.dp(12));   // stacked: title row, full-width readouts, buttons row - buttons never squeeze the text (device screenshot Dec 10)
         LinearLayout trow = ui.hbox(); selTitle = ui.label("", 17, ui.text, true); trow.addView(selTitle, new LinearLayout.LayoutParams(0, -2, 1f));
         FrameLayout xb = new FrameLayout(this); xb.setBackground(ui.round(ui.chip, 10));
         xb.addView(icon("x", 14, ui.sub), new FrameLayout.LayoutParams(ui.dp(14), ui.dp(14), Gravity.CENTER));
@@ -674,7 +677,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         trow.addView(xb, new LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)));
         sc.addView(trow);
         selSub = ui.vbox(); sc.addView(selSub, ui.lp(-1, -2, 0, 2, 0, 0));
-        LinearLayout brow = ui.hbox();   // Delete | Google Maps | Guide, one row with an icon each (Basem, Dec 31)
+        LinearLayout brow = ui.hbox();   // Delete | Maps | Guide, one row with an icon each (Basem, Dec 31)
+        brow.setMinimumWidth(0);
         View pdel = cardButton("trash", ui.t("Delete", "حذف"), 0xFFD64545, false);
         pdel.setOnClickListener(v -> { int k = selected; if (k < 0 || k >= store.points.size()) return; Store.SPoint p = store.points.get(k);
             ui.confirmDelete(ui.t("Delete point", "حذف النقطة"), ui.t("Delete ", "حذف ") + ui.iso(p.name) + ui.t("? You can undo until the project is closed.", "؟ يمكن التراجع حتى إغلاق المشروع."), () -> { store.pushUndo(); store.points.remove(k); selected = -1; store.edited(); afterEdit(); }); });
@@ -889,6 +893,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         b.setPadding(ui.dp(6), ui.dp(10), ui.dp(6), ui.dp(10));
         b.addView(icon(ic, 18, filled ? Color.WHITE : ink));
         TextView t = ui.label(label, 12, filled ? Color.WHITE : ink, true);
+        t.setMinimumWidth(0); b.setMinimumWidth(0);   // the row must shrink to the card, never push it past the screen (Basem, Dec 31)
         t.setPaddingRelative(ui.dp(6), 0, 0, 0);
         t.setMaxLines(1); t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         b.addView(t);
@@ -4011,6 +4016,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         root.addView(title(ui.t("Settings", "الإعدادات"), null), new LinearLayout.LayoutParams(-1, -2));
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         LinearLayout c = ui.cardBox(); col.addView(c);
+        c.addView(ui.label(ui.t("App", "التطبيق"), 13, ui.sub, true), ui.lp(-2, -2, 0, 4, 0, 4));
         c.addView(modeRow());
         c.addView(ui.divider());
         c.addView(settingRow("lang", ui.t("Language", "اللغة"), langName(), v -> optionSheet(ui.t("Language", "اللغة"), new String[]{"system", "en", "ar"}, new String[]{ui.t("System", "النظام"), "English", "العربية"}, store.lang(), x -> { store.prefs.edit().putString("lang", x).apply(); recreate(); })));
@@ -4021,21 +4027,24 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         c.addView(ui.divider());
         c.addView(settingRow("set", ui.t("Menu colour", "لون القوائم"), menuAccentLabel(menuAccent()), v -> menuAccentSheet()));
         c.addView(ui.divider());
-        c.addView(switchRow("search",ui.t("Places search","بحث الأماكن"),ui.t("Show the Places tab. Points search always works offline.","إظهار تبويب الأماكن. بحث النقط يعمل دائمًا بدون إنترنت."),placesEnabled(),v->setPlacesEnabled(!placesEnabled())));
+        // the map and surveying settings are their own section, never a «General» catch-all (Basem, Dec 31)
+        LinearLayout cmap = ui.cardBox(); col.addView(cmap);
+        cmap.addView(ui.label(ui.t("Map and surveying", "الخريطة والمساحة"), 13, ui.sub, true), ui.lp(-2, -2, 0, 4, 0, 4));
+        cmap.addView(switchRow("search",ui.t("Places search","بحث الأماكن"),ui.t("Show the Places tab. Points search always works offline.","إظهار تبويب الأماكن. بحث النقط يعمل دائمًا بدون إنترنت."),placesEnabled(),v->setPlacesEnabled(!placesEnabled())));
         c.addView(ui.divider());
-        c.addView(settingRow("globe", ui.t("Coordinate system", "نظام الإحداثيات"), crsLabel(), v -> crsSheet(ui.t("Coordinate system", "نظام الإحداثيات"), store.crsKey(), cc -> { store.setCrs(cc.key); applySettingsChange(); })));
+        cmap.addView(settingRow("globe", ui.t("Coordinate system", "نظام الإحداثيات"), crsLabel(), v -> crsSheet(ui.t("Coordinate system", "نظام الإحداثيات"), store.crsKey(), cc -> { store.setCrs(cc.key); applySettingsChange(); })));
         c.addView(ui.divider());
         { int ci = java.util.Arrays.asList(CrsCatalog.COUNTRY_CODES).indexOf(country());
-          c.addView(settingRow("globe", ui.t("Country", "الدولة"), ui.ar ? CrsCatalog.COUNTRY_AR[ci] : CrsCatalog.COUNTRY_EN[ci], v -> optionSheet(ui.t("Country", "الدولة"), CrsCatalog.COUNTRY_CODES, ui.ar ? CrsCatalog.COUNTRY_AR : CrsCatalog.COUNTRY_EN, country(), x -> { store.prefs.edit().putString("country", x).apply(); applySettingsChange(); })));
+          cmap.addView(settingRow("globe", ui.t("Country", "الدولة"), ui.ar ? CrsCatalog.COUNTRY_AR[ci] : CrsCatalog.COUNTRY_EN[ci], v -> optionSheet(ui.t("Country", "الدولة"), CrsCatalog.COUNTRY_CODES, ui.ar ? CrsCatalog.COUNTRY_AR : CrsCatalog.COUNTRY_EN, country(), x -> { store.prefs.edit().putString("country", x).apply(); applySettingsChange(); })));
           c.addView(ui.divider());
           boolean ac = store.prefs.getBoolean("autoCountry", true);
-          c.addView(settingRow("globe", ui.t("Pick country from my location", "اختيار الدولة من موقعي"), ac ? ui.t("On", "يعمل") : ui.t("Off", "متوقف"), v -> { store.prefs.edit().putBoolean("autoCountry", !ac).apply(); applySettingsChange(); })); }
+          cmap.addView(settingRow("globe", ui.t("Pick country from my location", "اختيار الدولة من موقعي"), ac ? ui.t("On", "يعمل") : ui.t("Off", "متوقف"), v -> { store.prefs.edit().putBoolean("autoCountry", !ac).apply(); applySettingsChange(); })); }
         c.addView(ui.divider());
-        c.addView(settingRow("ruler", ui.t("Arrival distance", "مسافة الوصول"), trimTol(store.tolerance()) + " " + ui.t("m", "م"), v -> optionSheet(ui.t("Arrival distance", "مسافة الوصول"), new String[]{"0.5", "1", "2", "5"}, new String[]{"0.5 m", "1 m", "2 m", "5 m"}, trimTol(store.tolerance()), x -> { store.prefs.edit().putFloat("tol", Float.parseFloat(x)).apply(); applySettingsChange(); })));
+        cmap.addView(settingRow("ruler", ui.t("Arrival distance", "مسافة الوصول"), trimTol(store.tolerance()) + " " + ui.t("m", "م"), v -> optionSheet(ui.t("Arrival distance", "مسافة الوصول"), new String[]{"0.5", "1", "2", "5"}, new String[]{"0.5 m", "1 m", "2 m", "5 m"}, trimTol(store.tolerance()), x -> { store.prefs.edit().putFloat("tol", Float.parseFloat(x)).apply(); applySettingsChange(); })));
         c.addView(ui.divider());
         { final String[] cmv = {"cross", "tap", "both"}; String[] cmn = {ui.t("Crosshair", "مؤشر التصويب"), ui.t("Tap on points", "الضغط على النقاط"), ui.t("Both", "كلاهما")};
           String cm = store.prefs.getString("connect", "cross"); int ci0 = java.util.Arrays.asList(cmv).indexOf(cm); final int ci = ci0 < 0 ? 0 : ci0;
-          c.addView(settingRow("magnet", ui.t("Connect points by", "ربط النقاط بـ"), cmn[ci], v -> optionSheet(ui.t("Connect points by", "ربط النقاط بـ"), cmv, cmn, cmv[ci], x -> { store.prefs.edit().putString("connect", x).apply(); applySettingsChange(); }))); }
+          cmap.addView(settingRow("magnet", ui.t("Connect points by", "ربط النقاط بـ"), cmn[ci], v -> optionSheet(ui.t("Connect points by", "ربط النقاط بـ"), cmv, cmn, cmv[ci], x -> { store.prefs.edit().putString("connect", x).apply(); applySettingsChange(); }))); }
         // Editing card: snap, loupe, button rail (approved mockup, Dec 8)
         LinearLayout ce = ui.cardBox(); col.addView(ce);
         ce.addView(ui.label(ui.t("Editing", "التحرير"), 13, ui.sub, true), ui.lp(-2, -2, 0, 4, 0, 4));
@@ -4137,7 +4146,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         { final String[] lhv = {"auto", "early", "late", "never"};   // default = today's density guard (Basem, Dec 10: الافتراضي يبقي المسافه الحاليه)
           final String[] lhn = {ui.t("Auto - current", "تلقائي - الحالي"), ui.t("Hide earlier", "إخفاء أبكر"), ui.t("Hide later", "إخفاء متأخر"), ui.t("Always show", "إظهار دائمًا")};
           String lh = store.prefs.getString("labelHide", "auto"); int lhi = java.util.Arrays.asList(lhv).indexOf(lh); if (lhi < 0) lhi = 0; final int lhf = lhi;
-          c.addView(settingRow("eyeoff", ui.t("Hide names when crowded", "إخفاء الأسماء عند الزحمة"), lhn[lhf], v -> optionSheet(ui.t("Hide names when crowded", "إخفاء الأسماء عند الزحمة"), lhv, lhn, lhv[lhf], x -> { store.prefs.edit().putString("labelHide", x).apply(); applySettingsChange(); }))); }
+          cmap.addView(settingRow("eyeoff", ui.t("Hide names when crowded", "إخفاء الأسماء عند الزحمة"), lhn[lhf], v -> optionSheet(ui.t("Hide names when crowded", "إخفاء الأسماء عند الزحمة"), lhv, lhn, lhv[lhf], x -> { store.prefs.edit().putString("labelHide", x).apply(); applySettingsChange(); }))); }
         cl.addView(ui.divider());
         cl.addView(ui.label(ui.t("Labels appear when zoomed in. Anything a point does not have (elevation or code) is left out, never 0.", "تظهر التسميات عند التقريب الكافي، وما لا تملكه النقطة من منسوب أو كود يُترك تلقائيًا ولا يُكتب صفر أبدًا"), 12, ui.sub, false), ui.lp(-1, -2, 0, 6, 0, 4));
         // Elevation and geoid card (approved mockup, Dec 8)
@@ -4153,18 +4162,16 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         cg.addView(settingRow("imp", ui.t("Import geoid file (.gra / .ggf)", "استيراد ملف جيود (.gra / .ggf)"), null, v -> openGeoidFile()));
         cg.addView(ui.divider());
         cg.addView(ui.label(ui.t("EGM-KSA 2.5 comes from a receiver grid file; its origin and terms are unverified (bundled at the owner's request). The official Saudi model is GEOSA's KSA-GEOID21, by email: info@geosa.gov.sa", "نموذج EGM-KSA 2.5 من ملف شبكة جهاز استقبال؛ مصدره وشروطه غير موثقة (أُدرج بطلب المالك). النموذج السعودي الرسمي هو KSA-GEOID21 من الهيئة العامة للمساحة بالبريد: info@geosa.gov.sa"), 12, ui.sub, false), ui.lp(-1, -2, 0, 8, 0, 6));
-        LinearLayout c2 = ui.cardBox(); col.addView(c2);
-        c2.addView(settingRow("upd", ui.t("Check for updates", "التحقق من التحديثات"), null, v -> checkUpdates()));
-        c2.addView(ui.divider());
-        c2.addView(settingRow("info", ui.t("About", "حول"), null, v -> aboutDialog()));
+        // Updates and About sit inside the App section, not as cards of their own (Basem, Dec 31)
+        c.addView(ui.divider());
+        c.addView(settingRow("upd", ui.t("Check for updates", "التحقق من التحديثات"), null, v -> checkUpdates()));
+        c.addView(ui.divider());
+        c.addView(settingRow("info", ui.t("About", "حول"), null, v -> aboutDialog()));
+        // Advanced is a section like the rest: its own heading and chevron, closed until he opens it (Basem, Dec 31)
         LinearLayout c3 = ui.cardBox(); col.addView(c3);
-        LinearLayout advBox = ui.vbox(); advBox.setVisibility(settingsAdvanced ? View.VISIBLE : View.GONE);
-        advBox.setLayoutDirection(ui.ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);   // Arabic reads from the right (Basem, Dec 29)
-        TextView adv = ui.label(ui.t("Advanced", "متقدم"), 14, ui.primaryInk, true); adv.setPadding(0, ui.dp(8), 0, ui.dp(8));
-        adv.setOnClickListener(v -> { settingsAdvanced = !settingsAdvanced; advBox.setVisibility(settingsAdvanced ? View.VISIBLE : View.GONE); });
-        c3.addView(adv); c3.addView(advBox);
-        advBox.addView(settingRow("ruler", ui.t("Custom system (Transverse Mercator)", "نظام مخصص (Transverse Mercator)"), null, v -> customCrs(cc -> { store.setCrs(cc.key); applySettingsChange(); })));
-        advBox.addView(settingRow("trash", ui.t("Clear this project", "مسح هذا المشروع"), null, v -> ui.dlg(this).setView(ui.msg(ui.t("Delete EVERYTHING in this project: all points, shapes, texts and placed blocks? One undo brings them back.", "حذف كل شيء في هذا المشروع: كل النقاط والأشكال والنصوص والبلوكات الموضوعة؟ تراجع واحد يعيدها.")))
+        c3.addView(ui.label(ui.t("Advanced", "متقدم"), 13, ui.sub, true), ui.lp(-2, -2, 0, 4, 0, 4));
+        c3.addView(settingRow("ruler", ui.t("Custom system (Transverse Mercator)", "نظام مخصص (Transverse Mercator)"), null, v -> customCrs(cc -> { store.setCrs(cc.key); applySettingsChange(); })));
+        c3.addView(settingRow("trash", ui.t("Clear this project", "مسح هذا المشروع"), null, v -> ui.dlg(this).setView(ui.msg(ui.t("Delete EVERYTHING in this project: all points, shapes, texts and placed blocks? One undo brings them back.", "حذف كل شيء في هذا المشروع: كل النقاط والأشكال والنصوص والبلوكات الموضوعة؟ تراجع واحد يعيدها.")))
                 .setPositiveButton(ui.t("Clear", "مسح"), (d, w) -> { store.pushUndo(); store.points.clear(); store.lines.clear(); store.texts.clear(); store.inserts.clear(); selected = -1; if (cad != null) cad.clearSel(); store.edited(); fitted = false; afterEdit(); })
                 .setNegativeButton(ui.t("Cancel", "إلغاء"), null).show()));
         if (settingsAnchor >= 0) {
@@ -4188,9 +4195,10 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             if (!(col.getChildAt(i) instanceof LinearLayout)) continue;
             final LinearLayout cardBox = (LinearLayout) col.getChildAt(i);
             if (cardBox.getChildCount() < 2) continue;
-            if ("number-display-settings".equals(String.valueOf(cardBox.getTag())) || "advanced-settings".equals(String.valueOf(cardBox.getTag()))) continue;   // these carry their own opener: wrapping them killed it (Basem, Dec 31: «ادفانسد مبتفتحش حاجه»)
-            boolean selfManaged = cardBox.getChildAt(0) instanceof TextView && cardBox.getChildAt(0).hasOnClickListeners();
-            if (selfManaged) continue;
+            // every card, Advanced and Number display included, is wrapped the same way (Basem, Dec 31:
+            // «Advanced» opened nothing and «Number display» sat permanently open with no chevron)
+            boolean headed = cardBox.getChildAt(0) instanceof TextView && ((TextView) cardBox.getChildAt(0)).getText().length() > 0;
+            if (!headed && cardBox.getChildCount() <= 2) continue;
             final TextView head;
             if (cardBox.getChildAt(0) instanceof TextView && ((TextView) cardBox.getChildAt(0)).getText().length() > 0) {
                 head = (TextView) cardBox.getChildAt(0);
@@ -4224,6 +4232,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             chev.setRotation(open ? 90f : 0f);
             body.setVisibility(open ? View.VISIBLE : View.GONE);
             headRow.setContentDescription(title);
+            headRow.setTag("sec-head"); body.setTag("sec-body");   // for tests: which row opens which rows
             final Runnable toggle = () -> {
                 boolean nowOpen = body.getVisibility() != View.VISIBLE;
                 body.setVisibility(nowOpen ? View.VISIBLE : View.GONE);
