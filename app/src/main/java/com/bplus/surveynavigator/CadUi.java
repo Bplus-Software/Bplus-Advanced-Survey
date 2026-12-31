@@ -129,7 +129,7 @@ final class CadUi {
         ScrollView scroll = new ScrollView(a);
         cardScroll = scroll;
         scroll.setVisibility(card.getVisibility());
-        scroll.setBackground(ui.round(ui.card, 18));
+        scroll.setBackground(ui.round((ui.card & 0xFFFFFF) | 0xFF000000, 18));   // the card is opaque: map labels never read through its text (Basem, Dec 31)
         scroll.setClipToOutline(true);
         scroll.setScrollbarFadingEnabled(false);
         scroll.setClipToPadding(false); card.setBackground(null); scroll.addView(card, new ScrollView.LayoutParams(-1, -2));
@@ -172,7 +172,7 @@ final class CadUi {
         float anchorX = Float.NaN;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path pointer = new Path();
-        CardWrap() { super(a); paint.setColor(ui.card); setPadding(0, 0, 0, ui.dp(8)); setClipToPadding(false); setWillNotDraw(false); }
+        CardWrap() { super(a); paint.setColor((ui.card & 0xFFFFFF) | 0xFF000000); setPadding(0, 0, 0, ui.dp(8)); setClipToPadding(false); setWillNotDraw(false); }   // near-opaque: map labels never read through the card (Basem, Dec 31)
         @Override protected void onMeasure(int width, int height) {
             int max = View.MeasureSpec.getSize(height);
             if (max > 0 && View.MeasureSpec.getMode(height) != View.MeasureSpec.UNSPECIFIED) {
@@ -2897,6 +2897,7 @@ final class CadUi {
     private TextView chip(String label, boolean on, View.OnClickListener cb) {
         TextView ch = t(label, 13, on ? ui.onPrimary : ui.text, on);
         ch.setBackground(ui.round(on ? ui.primary : ui.card, 10)); ch.setPadding(ui.dp(10), ui.dp(6), ui.dp(10), ui.dp(6));
+        ch.setGravity(Gravity.CENTER); ch.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);   // the label sits centred in its tile (Basem, Dec 31)
         ch.setOnClickListener(cb); return ch;
     }
     /** Horizontal-scroll container for the variable list of imported layer names. */
@@ -2936,10 +2937,9 @@ final class CadUi {
         LinearLayout auto = ui.vbox(); auto.setGravity(Gravity.CENTER); auto.setPadding(ui.dp(4), 0, ui.dp(4), 0); auto.setContentDescription(ui.t("Auto", "تلقائي"));
         View ad = new View(a); ad.setBackground(half); auto.addView(ad, new LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)));
         TextView at = t(ui.t("Auto", "تلقائي"), 11, cur == 0 ? ui.primaryInk : ui.sub, cur == 0); auto.addView(at);
-        auto.setMinimumHeight(ui.dp(42)); auto.setOnClickListener(v -> cb.pick(0)); addOption(row, 0, 5, auto);
+        auto.setMinimumHeight(ui.dp(46)); auto.setOnClickListener(v -> cb.pick(0)); addOption(row, 0, 5, auto);
         int index = 1;
-        int[] sw = SWATCH;
-        if (cur > 0) { boolean in = false; for (int s2 : SWATCH) if (s2 == cur) in = true; if (!in) { sw = Arrays.copyOf(SWATCH, SWATCH.length + 1); sw[SWATCH.length] = cur; } }
+        int[] sw = SWATCH;   // the presets only: a colour outside them is named in the row, never left as a lone tile (Basem, Dec 31)
         for (int s2 : sw) {
             FrameLayout f2 = new FrameLayout(a);
             GradientDrawable g = new GradientDrawable(); g.setShape(GradientDrawable.OVAL); g.setColor(Aci.rgb(s2, ui.dark)); g.setStroke(ui.dp(1), s2 == 7 && ui.dark ? 0xFFADB5BD : ui.line);
@@ -2947,7 +2947,7 @@ final class CadUi {
             if (s2 == cur) { CheckBoxView k = new CheckBoxView(a, 0, 0, (s2 == 7 || s2 == 2) ? 0xFF212529 : Color.WHITE, 0, 0); k.setChecked(true); f2.addView(k, new FrameLayout.LayoutParams(ui.dp(16), ui.dp(16), Gravity.CENTER)); }
             f2.setContentDescription("ACI " + s2);
             final int aci = s2; f2.setOnClickListener(v -> cb.pick(aci));
-            f2.setMinimumHeight(ui.dp(42)); addOption(row, index++, 5, f2);
+            f2.setMinimumHeight(ui.dp(46)); addOption(row, index++, 5, f2);   // Auto plus the nine presets: two even rows of five, nothing appended (Basem, Dec 31)
         }
     }
     private void pickColor(Store.SLine l, Store.SText x, int aci) {
@@ -3112,8 +3112,27 @@ final class CadUi {
             case 8: return ui.t("Grey", "رمادي");
             case 9: return ui.t("Light grey", "رمادي فاتح");
             case 30: return ui.t("Orange", "برتقالي");
-            default: return aci > 255 ? ui.t("ByLayer", "حسب الطبقة") : "ACI " + aci;
+            default: break;
         }
+        if (aci > 255) return ui.t("ByLayer", "حسب الطبقة");
+        // any other ACI (or a true colour) is named by its own hue, so the row always reads a colour (Basem, Dec 31)
+        float[] hsv = new float[3];
+        android.graphics.Color.colorToHSV(Aci.rgb(aci, ui.dark) | 0xFF000000, hsv);
+        String base;
+        float h = hsv[0], sat = hsv[1], val = hsv[2];
+        if (val < 0.20f) base = ui.t("Black", "أسود");
+        else if (sat < 0.12f) base = val > 0.85f ? ui.t("White", "أبيض") : ui.t("Grey", "رمادي");
+        else if (h < 15f || h >= 345f) base = ui.t("Red", "أحمر");
+        else if (h < 40f) base = ui.t("Brown", "بني");
+        else if (h < 70f) base = ui.t("Yellow", "أصفر");
+        else if (h < 165f) base = ui.t("Green", "أخضر");
+        else if (h < 195f) base = ui.t("Cyan", "سماوي");
+        else if (h < 255f) base = ui.t("Blue", "أزرق");
+        else if (h < 295f) base = ui.t("Purple", "بنفسجي");
+        else base = ui.t("Magenta", "أرجواني");
+        if (val < 0.45f && sat >= 0.12f) base = ui.t("Dark ", "غامق ") + base;
+        else if (sat < 0.35f && val > 0.72f) base = ui.t("Light ", "فاتح ") + base;
+        return base;
     }
     /** Every part of a row carries the action - the row, its label, its value and its chevron - so a finger anywhere on
         it lands (Basem, Dec 29: a cell that only answered above itself; Dec 31: the layer value and the rows not opening). */
@@ -3140,7 +3159,9 @@ final class CadUi {
         TextView lab = t(label, 14, ui.text, true); lab.setPaddingRelative(ui.dp(10), 0, 0, 0);
         r.addView(lab, new LinearLayout.LayoutParams(0, -2, 1f));
         if (value != null && !value.isEmpty()) r.addView(t(value, 13, ui.sub, false));
-        r.addView(t(ui.ar ? "\u2039" : "\u203a", 18, ui.sub, false), new LinearLayout.LayoutParams(ui.dp(18), ui.dp(18)));
+        TextView chev = t(ui.ar ? "\u2039" : "\u203a", 18, ui.sub, false);
+        chev.setGravity(Gravity.CENTER); chev.setIncludeFontPadding(false);   // the arrow sits on the same line as its value (Basem, Dec 31)
+        r.addView(chev, new LinearLayout.LayoutParams(ui.dp(20), ui.dp(22)));
         final Runnable act = () -> { propsExpand = propsExpand == k ? 0 : k; refreshCard(); if (cardScroll != null) cardScroll.scrollTo(0, 0); };
         armRow(r, act);
         card.addView(r, ui.lp(-1, -2, 0, 2, 0, 2));

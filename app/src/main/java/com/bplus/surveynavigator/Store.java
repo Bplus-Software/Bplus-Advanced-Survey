@@ -96,7 +96,7 @@ public final class Store {
     /** DXF linetype names offered in the UI; "" means ByLayer on an entity. */
     public static final String[] LTYPES = {"", "CONTINUOUS", "DASHED", "DOTTED", "DASHDOT", "CENTER"};
     /** Lineweights (mm*100) offered in the UI; 0 means ByLayer on an entity / default on a layer. */
-    public static final int[] LWEIGHTS = {0, 13, 25, 35, 50, 70, 100};
+    public static final int[] LWEIGHTS = {0, 13, 25, 35, 50, 70, 100, 140, 200, 211};   // the CAD set, up to 2.11 mm (Basem, Dec 31)
 
     public final List<SLayer> layers = new ArrayList<>();
     public SLayer layerDef(String name) {
