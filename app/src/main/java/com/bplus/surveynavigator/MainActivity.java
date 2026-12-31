@@ -149,6 +149,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if (guiding) { setGuiding(false); return; }
         if (tab != 0) { showTab(0); return; }
         if (cad != null && cad.mode != CadUi.SELECT) { cad.setMode(CadUi.SELECT); return; }
+        if (cad != null && cad.propsCard) { cad.closePropsCard(); return; }   // Back leaves the Properties card for the shape card (Basem, Dec 31)
         if (cad != null && cad.cancelPendingEdit()) return;
         if (cad != null && cad.selKind != 0) { cad.clearSel(); return; }
         if (store.dirty) { leaveGuard(() -> finish()); return; }

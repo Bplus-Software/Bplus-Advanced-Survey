@@ -792,6 +792,8 @@ final class CadUi {
     void refreshCard() { refreshCardBody(); makeCopyable(card); updateUndoRedoVis(); a.updateEmptyCard();   // the empty card re-evaluates once this card's visibility is final (setMode order: refreshBar runs first)
         if (card != null && card.getVisibility() == View.VISIBLE) a.dismissSheet();   // one panel at a time: an opening card closes any sheet (Basem, Dec 10)
         if (cardX != null && card != null) cardX.setVisibility(mode == MEASURE ? View.GONE : card.getVisibility()); }
+    boolean propsCard = false;   // the Properties card replaced the shape card (Basem, Dec 31)
+    int propsExpand = 0;         // which of its three lists is open under its row
     private void refreshCardBody() {
         if (card == null) return;
         card.removeAllViews();
@@ -826,6 +828,7 @@ final class CadUi {
             insertCard(store.inserts.get(selIns.get(0))); return;   // one block on its own: the same settings a shape gets (Basem, Dec 29)
         }
         if (selMode && selTotal() > 0) { multiCard(); return; }                                       // any box-selected set, even one point (device feedback Dec 9)
+        if (selMode && propsCard && selKind == 1 && selIdx >= 0 && selIdx < store.lines.size()) { propsCardView(store.lines.get(selIdx)); return; }   // خصائص replaces the card until Back (Basem, Dec 31)
         if (selMode && selKind == 1) { if (copyActive()) copyCard(); else { shapeCard(); if (!simple()) selActionRows(); } return; }   // single shape: card plus the action bar (device feedback Dec 9)
         if (selMode && selKind == 2) { textCard(); selActionRows(); return; }                          // single text: card plus the action bar
         if (mode == VERTEX) { vertexCard(); return; }
@@ -3054,7 +3057,7 @@ final class CadUi {
         // One row: Properties, Zoom, Delete. Colour, linetype and lineweight live inside Properties, and the layer
         // is changed by tapping the layer value in the header (Basem, Dec 31).
         LinearLayout row = ui.hbox();
-        row.addView(iconCell("properties", null, ui.t("Properties", "خصائص"), ui.primary, true, v -> toggleExpand(5)), new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(iconCell("properties", null, ui.t("Properties", "خصائص"), ui.primary, true, v -> { propsCard = true; propsExpand = 0; refreshCard(); }), new LinearLayout.LayoutParams(0, -2, 1f));
         row.addView(iconCell("fit", null, ui.t("Zoom", "تقريب"), ui.primary, true, v -> zoomShape(l)), new LinearLayout.LayoutParams(0, -2, 1f));
         row.addView(iconCell("trash", null, ui.t("Delete", "حذف"), 0xFFD64545, true, v -> shapeDelete(l)), new LinearLayout.LayoutParams(0, -2, 1f));
         uniformCaptions(row);
@@ -3076,6 +3079,40 @@ final class CadUi {
         }
     }
     private TextView propsCaption(String s) { TextView t = t(s, 12, ui.sub, false); t.setPaddingRelative(0, ui.dp(6), 0, ui.dp(2)); return t; }
+    /** The Properties card: a second card holding colour, linetype and lineweight, each opening its list under it,
+        and a back control that returns to the shape card (Basem, Dec 31). */
+    private void propsCardView(final Store.SLine l) {
+        setCardVisibility(View.VISIBLE);
+        LinearLayout h = ui.hbox(); h.setGravity(Gravity.CENTER_VERTICAL);
+        TextView back = t(ui.ar ? "\u2192" : "\u2190", 22, ui.text, true); back.setContentDescription("properties-back");
+        back.setOnClickListener(v -> closePropsCard());
+        h.addView(back, new LinearLayout.LayoutParams(ui.dp(32), ui.dp(32)));
+        TextView tt = t(ui.t("Properties", "خصائص"), 16, ui.text, true); tt.setPaddingRelative(ui.dp(6), 0, 0, 0);
+        h.addView(tt, new LinearLayout.LayoutParams(0, -2, 1f));
+        h.setPaddingRelative(0, 0, ui.dp(30), 0); card.addView(h);
+        String type = l.isCircle() ? ui.t("Circle", "دائرة") : l.isArc() ? ui.t("Arc", "منحنى") : l.isCloud() ? ui.t("Revision cloud", "سحابة مراجعة") : l.isLeader() ? ui.t("Leader", "خط إشارة") : l.closed ? ui.t("Area shape", "شكل مغلق") : l.pts.size() > 2 ? ui.t("Polyline", "بولي لاين") : ui.t("Line", "خط");
+        card.addView(t(type, 12, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 6));
+        View dot = new View(a); dot.setBackground(ui.round(Aci.lineColor(l, ui.dark), 3));
+        String lt = l.ltype == null || l.ltype.isEmpty() ? ui.t("ByLayer", "حسب الطبقة") : ltypeLabel(l.ltype);
+        String wt = l.weight == 0 ? ui.t("ByLayer", "حسب الطبقة") : String.format(Locale.US, ui.t("%.2f mm", "%.2f مم"), l.weight / 100.0);
+        propsRow(1, ui.t("Color", "اللون"), dot, "", colorSwatchRow(l, null));
+        propsRow(2, ui.t("Linetype", "نوع الخط"), null, lt, ltypeChipRow(l));
+        propsRow(3, ui.t("Lineweight", "السماكة"), null, wt, weightChipRow(l));
+    }
+    private void propsRow(final int k, String label, View glyph, String value, View list) {
+        LinearLayout r = ui.hbox(); r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(ui.dp(8), ui.dp(10), ui.dp(8), ui.dp(10));
+        r.setBackground(ui.round(propsExpand == k ? ui.chip : 0x00000000, 12));
+        if (glyph != null) r.addView(glyph, new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)));
+        TextView lab = t(label, 14, ui.text, true); lab.setPaddingRelative(ui.dp(10), 0, 0, 0);
+        r.addView(lab, new LinearLayout.LayoutParams(0, -2, 1f));
+        if (value != null && !value.isEmpty()) r.addView(t(value, 13, ui.sub, false));
+        r.addView(t(ui.ar ? "\u2039" : "\u203a", 18, ui.sub, false), new LinearLayout.LayoutParams(ui.dp(18), ui.dp(18)));
+        r.setOnClickListener(v -> { propsExpand = propsExpand == k ? 0 : k; refreshCard(); });
+        card.addView(r, ui.lp(-1, -2, 0, 2, 0, 2));
+        if (propsExpand == k) card.addView(list, ui.lp(-1, -2, 0, 2, 0, 6));
+    }
+    void closePropsCard() { propsCard = false; propsExpand = 0; refreshCard(); }
     /** Text card icon row (approved mockup selpanel25, Dec 10): color (inline), edit, move, copy - Move beside Copy; Delete lives in the action row. */
     private void textPropRow(final Store.SText x) {
         LinearLayout row = ui.hbox();
