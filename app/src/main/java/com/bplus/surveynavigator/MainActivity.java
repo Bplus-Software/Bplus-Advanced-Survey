@@ -4028,22 +4028,21 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         c.addView(alphaRow());
         c.addView(ui.divider());
         c.addView(settingRow("set", ui.t("Menu colour", "لون القوائم"), menuAccentLabel(menuAccent()), v -> menuAccentSheet()));
-        c.addView(ui.divider());
         // the map and surveying settings are their own section, never a «General» catch-all (Basem, Dec 31)
         LinearLayout cmap = ui.cardBox(); col.addView(cmap);
         cmap.addView(ui.label(ui.t("Map and surveying", "الخريطة والمساحة"), 13, ui.sub, true), ui.lp(-2, -2, 0, 4, 0, 4));
         cmap.addView(switchRow("search",ui.t("Places search","بحث الأماكن"),ui.t("Show the Places tab. Points search always works offline.","إظهار تبويب الأماكن. بحث النقط يعمل دائمًا بدون إنترنت."),placesEnabled(),v->setPlacesEnabled(!placesEnabled())));
-        c.addView(ui.divider());
+        cmap.addView(ui.divider());
         cmap.addView(settingRow("globe", ui.t("Coordinate system", "نظام الإحداثيات"), crsLabel(), v -> crsSheet(ui.t("Coordinate system", "نظام الإحداثيات"), store.crsKey(), cc -> { store.setCrs(cc.key); applySettingsChange(); })));
-        c.addView(ui.divider());
+        cmap.addView(ui.divider());
         { int ci = java.util.Arrays.asList(CrsCatalog.COUNTRY_CODES).indexOf(country());
           cmap.addView(settingRow("globe", ui.t("Country", "الدولة"), ui.ar ? CrsCatalog.COUNTRY_AR[ci] : CrsCatalog.COUNTRY_EN[ci], v -> optionSheet(ui.t("Country", "الدولة"), CrsCatalog.COUNTRY_CODES, ui.ar ? CrsCatalog.COUNTRY_AR : CrsCatalog.COUNTRY_EN, country(), x -> { store.prefs.edit().putString("country", x).apply(); applySettingsChange(); })));
-          c.addView(ui.divider());
+          cmap.addView(ui.divider());
           boolean ac = store.prefs.getBoolean("autoCountry", true);
           cmap.addView(settingRow("globe", ui.t("Pick country from my location", "اختيار الدولة من موقعي"), ac ? ui.t("On", "يعمل") : ui.t("Off", "متوقف"), v -> { store.prefs.edit().putBoolean("autoCountry", !ac).apply(); applySettingsChange(); })); }
-        c.addView(ui.divider());
+        cmap.addView(ui.divider());
         cmap.addView(settingRow("ruler", ui.t("Arrival distance", "مسافة الوصول"), trimTol(store.tolerance()) + " " + ui.t("m", "م"), v -> optionSheet(ui.t("Arrival distance", "مسافة الوصول"), new String[]{"0.5", "1", "2", "5"}, new String[]{"0.5 m", "1 m", "2 m", "5 m"}, trimTol(store.tolerance()), x -> { store.prefs.edit().putFloat("tol", Float.parseFloat(x)).apply(); applySettingsChange(); })));
-        c.addView(ui.divider());
+        cmap.addView(ui.divider());
         { final String[] cmv = {"cross", "tap", "both"}; String[] cmn = {ui.t("Crosshair", "مؤشر التصويب"), ui.t("Tap on points", "الضغط على النقاط"), ui.t("Both", "كلاهما")};
           String cm = store.prefs.getString("connect", "cross"); int ci0 = java.util.Arrays.asList(cmv).indexOf(cm); final int ci = ci0 < 0 ? 0 : ci0;
           cmap.addView(settingRow("magnet", ui.t("Connect points by", "ربط النقاط بـ"), cmn[ci], v -> optionSheet(ui.t("Connect points by", "ربط النقاط بـ"), cmv, cmn, cmv[ci], x -> { store.prefs.edit().putString("connect", x).apply(); applySettingsChange(); }))); }
@@ -4224,6 +4223,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 cardBox.removeViewAt(k);
                 body.addView(childRow(ch), 0);
             }
+            stripEdgeDividers(body);   // a divider under the last row read as a thick stray line (Basem, Jan 1)
             cardBox.addView(body, ui.lp(-1, -2, 0, 4, 0, 4));
             final String key = "secOpen" + i;
             boolean open = store.prefs.getBoolean(key, false);
@@ -4261,6 +4261,17 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             head.setOnClickListener(v -> toggle.run());
             chev.setOnClickListener(v -> toggle.run());
         }
+    }
+
+    /** Dividers separate rows; one at the top or the bottom of a section's rows separates nothing. */
+    private void stripEdgeDividers(LinearLayout body) {
+        while (body.getChildCount() > 0 && isDivider(body.getChildAt(body.getChildCount() - 1))) body.removeViewAt(body.getChildCount() - 1);
+        while (body.getChildCount() > 0 && isDivider(body.getChildAt(0))) body.removeViewAt(0);
+    }
+    private boolean isDivider(View v) {
+        if (v instanceof ViewGroup) return false;
+        ViewGroup.LayoutParams lp = v.getLayoutParams();
+        return lp != null && lp.height > 0 && lp.height <= ui.dp(3);
     }
 
     /** A row inside a section is a sub-item: a small dash before it, so it never reads as a main item (Basem, Jan 1). */
@@ -4326,14 +4337,14 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private LinearLayout switchRow(String ic, String title, String sub, boolean on, View.OnClickListener l) {
         LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(10), 0, ui.dp(10));
         if (ic != null) r.addView(icon(ic, 22, ui.primaryInk));
-        LinearLayout cl = ui.vbox(); cl.addView(ui.label(title, 15, ui.text, true)); cl.addView(ui.label(sub, 12, ui.sub, false));
+        LinearLayout cl = ui.vbox(); cl.addView(ui.label(title, 15, ui.text, false)); cl.addView(ui.label(sub, 12, ui.sub, false));   // a child title is never bold (Basem, Jan 1)
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f); cp.setMarginStart(ui.dp(14)); cp.setMarginEnd(ui.dp(8)); r.addView(cl, cp);
         android.widget.Switch sw = new android.widget.Switch(this); sw.setChecked(on); ui.tint(sw); sw.setOnClickListener(l); r.addView(sw);
         r.setOnClickListener(l); return r;
     }
     private LinearLayout valueRow(String title, String sub, String value, View.OnClickListener l) {
         LinearLayout r = ui.hbox(); r.setPadding(0, ui.dp(10), 0, ui.dp(10));
-        LinearLayout cl = ui.vbox(); cl.addView(ui.label(title, 15, ui.text, true)); cl.addView(ui.label(sub, 12, ui.sub, false));
+        LinearLayout cl = ui.vbox(); cl.addView(ui.label(title, 15, ui.text, false)); cl.addView(ui.label(sub, 12, ui.sub, false));   // same weight as every other child row (Basem, Jan 1)
         r.addView(cl, new LinearLayout.LayoutParams(0, -2, 1f));
         TextView tv = ui.label(value, 14, ui.primaryInk, true); tv.setPaddingRelative(ui.dp(8), 0, 0, 0); r.addView(tv);
         r.setOnClickListener(l); return r;

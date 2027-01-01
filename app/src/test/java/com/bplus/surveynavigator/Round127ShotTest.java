@@ -88,6 +88,15 @@ public class Round127ShotTest {
         shot("round127-settings-map-open");
     }
 
+    @Test public void everySectionOpen() throws Exception {
+        click("Settings");
+        for (String s : new String[]{"App", "Map and surveying", "Editing", "Number display"}) {
+            click(s);
+            shot("round127-sec-" + s.toLowerCase().replace(' ', '-'));
+            click(s);
+        }
+    }
+
     @Test public void settingsBottomWithUpdatesAndAbout() throws Exception {
         click("Settings");
         scrollToEnd();
