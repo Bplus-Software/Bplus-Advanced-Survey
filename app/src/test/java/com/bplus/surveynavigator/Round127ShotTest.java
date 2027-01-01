@@ -79,6 +79,15 @@ public class Round127ShotTest {
         shot("round127-advanced-open");
     }
 
+    @Test public void settingsSectionChildren() throws Exception {
+        click("Settings");
+        click("App");
+        shot("round127-settings-app-open");
+        click("App");
+        click("Map and surveying");
+        shot("round127-settings-map-open");
+    }
+
     @Test public void settingsBottomWithUpdatesAndAbout() throws Exception {
         click("Settings");
         scrollToEnd();

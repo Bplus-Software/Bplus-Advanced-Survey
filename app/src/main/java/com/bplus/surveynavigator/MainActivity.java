@@ -64,6 +64,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private ScrollView settingsScroll;
     private LinearLayout settingsCards;
     private boolean settingsAdvanced;
+    int settingsAnchorForTest() { return settingsAnchor; }
+    int settingsOffsetForTest() { return settingsOffset; }
     private int settingsAnchor = -1;
     private int settingsOffset;
     private boolean guiding = false, guideMap = false;
@@ -4175,12 +4177,19 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         LinearLayout ca = ui.cardBox(); col.addView(ca);
         ca.addView(settingRow("info", ui.t("About", "حول"), null, v -> aboutDialog()));
         if (settingsAnchor >= 0) {
+            // Put him back where he was, after the rows above have their real heights: one pass on layout and one
+            // posted behind it, so a theme or language change never moves the screen (Basem, Dec 31).
             final int anchor = settingsAnchor, offset = settingsOffset;
+            final Runnable restore = () -> {
+                if (sv.getHeight() <= 0 || col.getChildCount() <= anchor) return;
+                sv.scrollTo(0, Math.max(0, col.getChildAt(anchor).getTop() + offset));
+            };
             sv.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
                 @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
                     if (sv.getHeight() <= 0 || col.getChildCount() <= anchor) return;
                     sv.removeOnLayoutChangeListener(this);
-                    sv.scrollTo(0, Math.max(0, col.getChildAt(anchor).getTop() + offset));
+                    restore.run();
+                    sv.post(restore);
                 }
             });
         }
@@ -4209,10 +4218,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 cardBox.addView(head, 0);
             }
             final LinearLayout body = ui.vbox();
+            body.setPaddingRelative(ui.dp(18), 0, 0, 0);   // a section's rows sit under it, never beside it (Basem, Jan 1)
             for (int k = cardBox.getChildCount() - 1; k >= 1; k--) {
                 View ch = cardBox.getChildAt(k);
                 cardBox.removeViewAt(k);
-                body.addView(ch, 0);
+                body.addView(childRow(ch), 0);
             }
             cardBox.addView(body, ui.lp(-1, -2, 0, 4, 0, 4));
             final String key = "secOpen" + i;
@@ -4251,6 +4261,18 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             head.setOnClickListener(v -> toggle.run());
             chev.setOnClickListener(v -> toggle.run());
         }
+    }
+
+    /** A row inside a section is a sub-item: a small dash before it, so it never reads as a main item (Basem, Jan 1). */
+    private View childRow(View child) {
+        if (!(child instanceof LinearLayout)) return child;      // dividers keep the full width of the card
+        LinearLayout wrap = ui.hbox(); wrap.setGravity(Gravity.CENTER_VERTICAL);
+        View dash = new View(this); dash.setBackground(ui.round(ui.sub, 1));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ui.dp(10), ui.dp(2));
+        dlp.setMarginEnd(ui.dp(8));
+        wrap.addView(dash, dlp);
+        wrap.addView(child, new LinearLayout.LayoutParams(0, -2, 1f));
+        return wrap;
     }
 
     /** The icon each Settings section shows, by its own name in either language (Basem, Dec 31: «بقيت العناصر مالهاش ايقونات ليه»). */
