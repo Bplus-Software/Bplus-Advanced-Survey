@@ -4278,11 +4278,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private View childRow(View child) {
         if (!(child instanceof LinearLayout)) return child;      // dividers keep the full width of the card
         LinearLayout wrap = ui.hbox(); wrap.setGravity(Gravity.CENTER_VERTICAL);
-        View dash = new View(this); dash.setBackground(ui.round(ui.sub, 1));
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ui.dp(10), ui.dp(2));
-        dlp.setMarginEnd(ui.dp(8));
-        wrap.addView(dash, dlp);
-        wrap.addView(child, new LinearLayout.LayoutParams(0, -2, 1f));
+        wrap.addView(child, new LinearLayout.LayoutParams(0, -2, 1f));   // the indent alone marks a child row (Basem, Jan 1)
         return wrap;
     }
 
