@@ -2646,7 +2646,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 // the project came from a SurPad file: write the edits back into a copy of that same file
                 body.addView(ui.divider(), ui.lp(-1, -2, 0, 6, 0, 6));
                 body.addView(valueRow(ui.t("Update the SurPad file", "تحديث ملف SurPad"),
-                        ui.t("Only the points and shapes you changed are written, into a copy of ", "تُكتب فقط النقاط والأشكال التي عدّلتها، في نسخة من ") + pdNameForCurrent(),
+                        ui.t("Only the points and shapes you changed are written, into a copy of ", "تُكتب فقط النقاط والأشكال التي عدّلتها، في نسخة من ") + "\u2066" + pdNameForCurrent() + "\u2069",
                         null, v -> { h[0].dismiss(); updateSurPadFile(); }));
             }
             Button go = ui.button(ui.t("Export", "تصدير"), true);

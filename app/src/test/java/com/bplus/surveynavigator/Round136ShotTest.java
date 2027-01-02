@@ -127,6 +127,27 @@ public class Round136ShotTest {
         shotView(ShadowDialog.getLatestDialog().getWindow().getDecorView(), "round136-pd-view-only");
     }
 
+    /** His phone runs the Arabic UI: the same two screens in Arabic, with an Arabic file name. */
+    @Test public void theSurPadScreensInArabic() throws Exception {
+        RuntimeEnvironment.getApplication().getSharedPreferences("sn",0).edit().putString("lang","ar").apply();
+        controller.pause().stop().destroy();
+        controller=Robolectric.buildActivity(MainActivity.class).setup(); a=controller.get(); layout();
+        byte[] bytes=java.nio.file.Files.readAllBytes(pd.toPath());
+        java.lang.reflect.Method m=MainActivity.class.getDeclaredMethod("openPdFile", byte[].class, String.class, String.class);
+        m.setAccessible(true); m.invoke(a, bytes, "السنابل.pd", a.store.currentId());
+        for (int i=0;i<40 && ShadowDialog.getLatestDialog()==null;i++){ try{Thread.sleep(50);}catch(Exception ignored){} layout(); }
+        assertNotNull("the Arabic sheet opened", ShadowDialog.getLatestDialog());
+        shotView(ShadowDialog.getLatestDialog().getWindow().getDecorView(), "round136-pd-destination-ar");
+        View next=inLatest("استيراد إلى المشروع الحالي"); assertNotNull("destination choice ar", next); next.performClick(); layout();
+        View n1=inLatest("التالي"); assertNotNull("settings ar", n1); n1.performClick(); layout();
+        View n2=inLatest("التالي"); if(n2!=null){n2.performClick(); layout();}
+        for (int i=0;i<40 && a.store.points.isEmpty();i++){ try{Thread.sleep(50);}catch(Exception ignored){} layout(); }
+        assertFalse("points imported", a.store.points.isEmpty());
+        java.lang.reflect.Method ex=MainActivity.class.getDeclaredMethod("cadExportChoice");
+        ex.setAccessible(true); ex.invoke(a); layout();
+        shotView(ShadowDialog.getLatestDialog().getWindow().getDecorView(), "round136-export-update-surpad-ar");
+    }
+
     @Test public void theExportSheetOffersASurPadProject() throws Exception {
         Store.SPoint p = new Store.SPoint(); p.name = "1"; p.e = 529000; p.n = 2364900; p.z = 10; p.hasZ = true; p.crs = "UTM:38";
         a.store.points.add(p);
