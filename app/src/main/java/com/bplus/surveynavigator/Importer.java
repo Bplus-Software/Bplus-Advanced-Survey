@@ -7,12 +7,16 @@ import java.util.*;
 public final class Importer {
     public static final class Pt {
         public String name; public double e, n, z; public boolean hz; public String layer = ""; public String code = "";
+        /** Row id in a SurPad .PD file this point came from, 0 otherwise (Jan 2). */
+        public long pdId;
         boolean cadNameFromDrawingText;
         public Pt(String name, double e, double n, double z) { this.name = name; this.e = e; this.n = n; this.z = z; }
         public Pt hasZ(boolean v) { hz = v; return this; }
     }
     public static final class Line {
         public String layer; public List<double[]> pts = new ArrayList<>(); public boolean closed;
+        /** Row id in a SurPad .PD file this shape came from, 0 otherwise (Jan 2). */
+        public long pdId;
         // Source Placemark name; not a layer, CAD annotation, or generated ID.
         public String sourceName = "";
         // 1: outer of split polygon, 2: inner ring. Project stores these as separate outlines.

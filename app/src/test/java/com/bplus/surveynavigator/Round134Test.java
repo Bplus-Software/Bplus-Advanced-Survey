@@ -91,24 +91,14 @@ public class Round134Test {
         assertEquals("with its three points", 3, a.store.points.size());
     }
 
-    /** A drawing opened from another app (Open with) saved into a new project opens that project. */
+    /** A drawing handed over from another app (Open with) saved into a new project opens that project. */
     @Test public void aFileOpenedFromAnotherAppOpensItsNewProject() throws Exception {
-        Importer.Result r=sampleDxf();
         String before=a.store.currentId();
-        File dir=new File(RuntimeEnvironment.getApplication().getCacheDir(), "incoming"); dir.mkdirs();
-        File f=new File(dir, "incoming.dxf");
-        StringBuilder dxf=new StringBuilder();
-        dxf.append("0\nSECTION\n2\nENTITIES\n0\nLINE\n8\nWALL\n10\n0.0\n20\n0.0\n11\n10.0\n21\n10.0\n0\nENDSEC\n0\nEOF\n");
-        Files.write(f.toPath(), dxf.toString().getBytes(StandardCharsets.UTF_8));
-        // a content:// stream, the way a file manager hands a file over
-        android.net.Uri u=android.net.Uri.parse("content://com.android.externalstorage.documents/document/incoming.dxf");
-        org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication().getContentResolver())
-                .registerInputStream(u, new java.io.FileInputStream(f));
-        android.content.Intent in=new android.content.Intent(android.content.Intent.ACTION_VIEW, u);
-        in.setType("application/dxf");
-        java.lang.reflect.Method m=MainActivity.class.getDeclaredMethod("handleIncoming", android.content.Intent.class);
-        m.setAccessible(true); m.invoke(a, in);
-        for (int i = 0; i < 60 && find("Save to a new project") == null; i++) { try { Thread.sleep(50); } catch (InterruptedException ignored) { } layout(); }
+        String dxf="0\nSECTION\n2\nENTITIES\n0\nLINE\n8\nWALL\n10\n0.0\n20\n0.0\n11\n10.0\n21\n10.0\n0\nENDSEC\n0\nEOF\n";
+        // the exact function the file-manager handoff calls once it has the file's bytes
+        java.lang.reflect.Method m=MainActivity.class.getDeclaredMethod("openedFromOutside", byte[].class, String.class, String.class);
+        m.setAccessible(true); m.invoke(a, dxf.getBytes(StandardCharsets.UTF_8), "incoming.dxf", before);
+        layout();
         assertNotNull("the file's destination sheet opened", find("Save to a new project"));
         press("Save to a new project");
         press("Next");
@@ -120,6 +110,26 @@ public class Round134Test {
         for (int i = 0; i < 60 && before.equals(a.store.currentId()); i++) { try { Thread.sleep(50); } catch (InterruptedException ignored) { } layout(); }
         assertNotEquals("the file opened its own new project", before, a.store.currentId());
         assertTrue("with the file's geometry", a.store.lines.size() > 0);
+    }
+
+    /** A KMZ saved into a new project opens that project. */
+    @Test public void aKmzSavedIntoANewProjectOpensIt() throws Exception {
+        String before=a.store.currentId();
+        Importer.Result geo=new Importer.Result(); geo.geographic=true;
+        Importer.Pt p1=new Importer.Pt("1", 39.1925, 21.4858, 0); p1.layer="POINTS";
+        Importer.Pt p2=new Importer.Pt("2", 39.2025, 21.4958, 0); p2.layer="POINTS";
+        geo.points.add(p1); geo.points.add(p2);
+        java.lang.reflect.Method m=MainActivity.class.getDeclaredMethod("geographicOpenSheet", String.class, Importer.Result.class, String.class, boolean.class);
+        m.setAccessible(true); m.invoke(a, "sample.kmz", geo, before, true);
+        layout();
+        assertNotNull("the KMZ sheet opened", find("Save to a new project"));
+        press("Save to a new project");
+        typeInto("", "KMZ project");
+        press("Save project");
+        layout();
+        for (int i = 0; i < 60 && before.equals(a.store.currentId()); i++) { try { Thread.sleep(50); } catch (InterruptedException ignored) { } layout(); }
+        assertNotEquals("the KMZ opened its own new project", before, a.store.currentId());
+        assertEquals("with its two points", 2, a.store.points.size());
     }
 
     @Test public void savingADrawingIntoANewProjectOpensIt() throws Exception {

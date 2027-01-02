@@ -37,7 +37,7 @@ final class CadImportData {
     static Importer.Result dwgSelection(Importer.Result src, Set<String> layers, double f) {
         Importer.Result dst = new Importer.Result(); dst.skipped = src.skipped;
         for (Importer.Pt p : src.points) if(picked(layers,p.layer)) {
-            Importer.Pt q = new Importer.Pt(p.name,p.e*f,p.n*f,p.z*f).hasZ(p.hz);q.layer=p.layer;q.code=p.code;q.cadNameFromDrawingText=p.cadNameFromDrawingText;dst.points.add(q);
+            Importer.Pt q = new Importer.Pt(p.name,p.e*f,p.n*f,p.z*f).hasZ(p.hz);q.layer=p.layer;q.code=p.code;q.cadNameFromDrawingText=p.cadNameFromDrawingText;q.pdId=p.pdId;dst.points.add(q);
         }
         for (Importer.Line l : src.lines) if(picked(layers,l.layer)) dst.lines.add(dwgLine(l,f));
         for (Importer.Txt t : src.texts) if(picked(layers,t.layer)) {
@@ -61,10 +61,10 @@ final class CadImportData {
         q.nr=i.nr;q.nc=i.nc;q.cs=i.cs*f;q.rs=i.rs*f;return q;
     }
     private static Importer.Line dwgLine(Importer.Line l,double f){
-        if(f==1)return l;
+        if(f==1)return l;   // the same object keeps its pdId with it
         Importer.Line q=new Importer.Line();q.layer=l.layer;q.closed=l.closed;q.sourceName=l.sourceName;q.sourceBoundary=l.sourceBoundary;
         q.kind=l.kind;q.param="C".equals(l.kind)?l.param*f:l.param;q.ltype=l.ltype;q.weight=l.weight;q.color=l.color;q.colorRgb=l.colorRgb;
-        q.hatchSolid=l.hatchSolid;q.hatchPattern=l.hatchPattern;q.hatchAngle=l.hatchAngle;q.hatchScale=l.hatchScale*f;
+        q.hatchSolid=l.hatchSolid;q.hatchPattern=l.hatchPattern;q.hatchAngle=l.hatchAngle;q.hatchScale=l.hatchScale*f;q.pdId=l.pdId;
         for(double[] pt:l.pts)q.pts.add(scaledVertex(pt,f));
         for(List<double[]> ring:l.islands){List<double[]> rr=new ArrayList<>();for(double[] pt:ring)rr.add(scaledVertex(pt,f));q.islands.add(rr);}
         for(double[] def:l.hatchDefs)q.hatchDefs.add(def.clone()); // renderer applies hatchScale
@@ -83,7 +83,7 @@ final class CadImportData {
         List<Store.SPoint> validPoints = new ArrayList<>();
         for (Importer.Pt p : r.points) {
             if (layers != null && !layers.contains(p.layer)) continue;
-            Store.SPoint s = new Store.SPoint(); s.name = p.name; s.e = p.e; s.n = p.n; s.z = p.z; s.hasZ = p.hz; s.crs = crs.key; s.layer = p.layer == null || p.layer.equals("0") ? "" : p.layer; s.code = p.code == null ? "" : p.code; s.zs = "file"; s.cadNameFromDrawingText=p.cadNameFromDrawingText;
+            Store.SPoint s = new Store.SPoint(); s.name = p.name; s.e = p.e; s.n = p.n; s.z = p.z; s.hasZ = p.hz; s.crs = crs.key; s.layer = p.layer == null || p.layer.equals("0") ? "" : p.layer; s.code = p.code == null ? "" : p.code; s.zs = "file"; s.cadNameFromDrawingText=p.cadNameFromDrawingText; s.pdId = p.pdId;   // keeps the SurPad row it came from (Jan 2)
             double[] ll = s.latLon();
             if (!Double.isFinite(ll[0]) || !Double.isFinite(ll[1]) || Math.abs(ll[0]) > 90 || Math.abs(ll[1]) > 180) { bad++; continue; }
             validPoints.add(s);
@@ -130,7 +130,7 @@ final class CadImportData {
         for (Importer.Line l : r.lines) {
             if (layers != null && !layers.contains(l.layer)) continue;
             if (l.pts.isEmpty()) { bad++; continue; }
-            Store.SLine s = new Store.SLine(); s.crs = crs.key; s.layer = l.layer; s.closed = l.closed; s.pts = l.pts; s.color = l.color; s.colorRgb = l.colorRgb; s.kind = l.kind == null ? "" : l.kind; s.param = l.param; s.ltype = l.ltype == null ? "" : l.ltype; s.weight = l.weight;
+            Store.SLine s = new Store.SLine(); s.crs = crs.key; s.layer = l.layer; s.closed = l.closed; s.pts = l.pts; s.color = l.color; s.colorRgb = l.colorRgb; s.pdId = l.pdId; s.kind = l.kind == null ? "" : l.kind; s.param = l.param; s.ltype = l.ltype == null ? "" : l.ltype; s.weight = l.weight;
             s.sourceName=l.sourceName;s.sourceBoundary=l.sourceBoundary;
             copyHatch(l, s, 0, 0);
             double[] ll = crs.toLatLon(l.pts.get(0)[0], l.pts.get(0)[1]);

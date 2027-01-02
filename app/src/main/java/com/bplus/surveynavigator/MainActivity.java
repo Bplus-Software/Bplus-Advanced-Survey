@@ -2602,12 +2602,14 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             body.addView(valueRow(ui.t("File name", "اسم الملف"), exportFileName(c), v -> nameDialog(c, draw[0])));
             body.addView(ui.label(ui.t("Format", "الصيغة"), 12, ui.sub, false), ui.lp(-1, -2, 0, 2, 0, 0));
             LinearLayout f = ui.hbox();
-            final String[] fm = {"DXF", "DWG"};
-            for (int i = 0; i < 2; i++) { final String v2 = fm[i].toLowerCase(); f.addView(chipView(fm[i], c.format.equals(v2), v -> { c.format = v2; if (c.ver < 0) c.ver = 0; draw[0].run(); })); }
+            final String[] fm = {"DXF", "DWG", "SurPad PD"};
+            for (int i = 0; i < fm.length; i++) { final String v2 = i == 2 ? "pd" : fm[i].toLowerCase(); f.addView(chipView(fm[i], c.format.equals(v2), v -> { c.format = v2; if (c.ver < 0) c.ver = 0; draw[0].run(); })); }
             body.addView(f);
-            body.addView(ui.label(ui.t("CAD version", "إصدار أوتوكاد"), 12, ui.sub, false));
+            if (!c.format.equals("pd")) body.addView(ui.label(ui.t("CAD version", "إصدار أوتوكاد"), 12, ui.sub, false));
             LinearLayout vs = ui.hbox();
-            if (c.format.equals("dxf")) {
+            if (c.format.equals("pd")) {
+                // nothing to choose: the file is a SurPad project, its geometry in the coordinate system below
+            } else if (c.format.equals("dxf")) {
                 final String[] vn = {"2004", "R12"}; final int[] vv = {0, -1};
                 for (int i = 0; i < 2; i++) { final int k = i; vs.addView(chipView(vn[i], c.ver == vv[k], v -> { c.ver = vv[k]; draw[0].run(); })); }
             } else {
@@ -2615,7 +2617,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 for (int i = 0; i < 3; i++) { final int k = i; vs.addView(chipView(vn[i], c.ver == vv[k], v -> { c.ver = vv[k]; draw[0].run(); })); }
             }
             body.addView(vs);
-            body.addView(ui.label(c.format.equals("dwg")
+            if (c.format.equals("pd")) body.addView(ui.label(ui.t("SurPad project (.PD). Circles, arcs and hatches have no SurPad equivalent and are left out. The file stores no coordinate system: the one below is used for the conversion.", "مشروع SurPad (.PD). الدوائر والأقواس والهاتش ليس لها مقابل في SurPad فتُترك. الملف لا يخزن نظام إحداثيات: المستخدم أدناه هو الذي يُحوَّل به."), 12, ui.sub, false), ui.lp(-1, -2, 0, 0, 0, 8));
+            if (!c.format.equals("pd")) body.addView(ui.label(c.format.equals("dwg")
                     ? ui.t("2000 opens in DWG FastView. 2010 and 2018 are experimental, not tested in AutoCAD.", "2000 يُفتح في DWG FastView. إصدارا 2010 و2018 تجريبيان ولم يُختبرا في أوتوكاد.")
                     : (c.ver == -1
                         ? ui.t("R12 (AC1009): the widest compatibility, colors as nearest ACI only.", "R12 (AC1009): أوسع توافق، الألوان بأقرب رقم ACI فقط.")
@@ -2639,6 +2642,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             }
             if (!store.lines.isEmpty() || !store.texts.isEmpty()) body.addView(switchRow(ui.t("Export lines and shapes", "تصدير الخطوط والأشكال"), ui.t("Lines, polylines, polygons, drawing texts", "خطوط، بوليلاين، مضلعات، نصوص الرسم"), c.withLines, () -> { c.withLines = !c.withLines; draw[0].run(); }));
             body.addView(valueRow(ui.t("Save location", "مكان الحفظ"), ui.t("You choose it when saving", "تختاره عند الحفظ"), null));
+            if (pdSourceForCurrent() != null) {
+                // the project came from a SurPad file: write the edits back into a copy of that same file
+                body.addView(ui.divider(), ui.lp(-1, -2, 0, 6, 0, 6));
+                body.addView(valueRow(ui.t("Update the SurPad file", "تحديث ملف SurPad"),
+                        ui.t("Only the points and shapes you changed are written, into a copy of ", "تُكتب فقط النقاط والأشكال التي عدّلتها، في نسخة من ") + pdNameForCurrent(),
+                        null, v -> { h[0].dismiss(); updateSurPadFile(); }));
+            }
             Button go = ui.button(ui.t("Export", "تصدير"), true);
             go.setEnabled(c.withPoints || c.withLines);
             go.setOnClickListener(v -> { h[0].dismiss(); doExport(c); });
@@ -2647,6 +2657,24 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         };
         draw[0].run();
         h[0] = sheet(ui.t("Export CAD drawing", "تصدير رسم كاد"), null, body, null, null);
+    }
+
+    /** The project as the app's own import result, for writers that take one (SurPad PD). */
+    private Importer.Result projectAsCad(Crs crs, boolean withPoints, boolean withLines) {
+        Importer.Result r = new Importer.Result();
+        if (withPoints) for (Store.SPoint p : store.points) {
+            Importer.Pt q = new Importer.Pt(p.name, p.e, p.n, p.z);
+            q.hz = p.hasZ; q.layer = p.layer == null ? "" : p.layer; q.code = p.code == null ? "" : p.code;
+            r.points.add(q);
+        }
+        if (withLines) for (Store.SLine l : store.lines) {
+            if (!l.isPlain() || l.pts.size() < 2) continue;   // a PD project holds polylines only
+            Importer.Line line = new Importer.Line();
+            line.layer = l.layer == null ? "" : l.layer; line.closed = l.closed;
+            for (double[] p : l.pts) line.pts.add(new double[]{p[0], p[1], p.length > 2 ? p[2] : 0});
+            r.lines.add(line);
+        }
+        return r;
     }
 
     private void doExport(final ExportCfg c) {
@@ -2662,6 +2690,18 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             default: break;
         }
         if (pendingExport != null) { pendingName = fname; newFileDialog(); return; }
+        if (c.format.equals("pd")) {   // a SurPad project file, written by the PD library on this project's CRS
+            try {
+                File tmp = new File(getCacheDir(), "surpad-export-" + System.currentTimeMillis() + ".pd");
+                EsurveyPd.fromCad(tmp, projectAsCad(c.crs, c.withPoints, c.withLines), c.crs.key);
+                byte[] data = java.nio.file.Files.readAllBytes(tmp.toPath());
+                tmp.delete();
+                saveBytes(data, "application/octet-stream", fname + ".pd");
+            } catch (Exception ex) {
+                toast(ui.t("Could not create the SurPad file: ", "تعذر إنشاء ملف SurPad: ") + ex.getMessage());
+            }
+            return;
+        }
         if (c.format.equals("dxf")) {   // Java writers: AC1018 (exact 24-bit color, default) or R12 (ACI only)
             pendingExport = c.ver == -1 ? Exporter.dxf(store.points, store.lines, store.texts, c.crs, c.withPoints, c.withLines, c.pdmode, c.pdsize)
                                         : Exporter.dxf2000(store.points, store.lines, store.texts, c.crs, c.withPoints, c.withLines, c.pdmode, c.pdsize, store.layers);
@@ -2701,6 +2741,31 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             return;
         }
         toast(ui.t("DWG export is not available on this phone type. Use DXF.", "تصدير DWG غير متاح على هذا النوع من الهواتف. استخدم DXF."));
+    }
+
+    /** Write this project's edits back into a copy of its SurPad file and hand the copy to the save dialog. */
+    private void updateSurPadFile() {
+        final String src = pdSourceForCurrent();
+        if (src == null) { toast(ui.t("This project did not come from a SurPad file", "هذا المشروع لم يأتِ من ملف SurPad")); return; }
+        new Thread(() -> {
+            try {
+                File in = new File(src);
+                if (!in.isFile()) throw new java.io.IOException(ui.t("The SurPad file is no longer on the phone", "ملف SurPad لم يعد موجودًا على الهاتف"));
+                File copy = new File(getCacheDir(), "surpad-update-" + System.currentTimeMillis() + ".pd");
+                java.nio.file.Files.copy(in.toPath(), copy.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                final int written = EsurveyPd.writeBack(copy, store.points, store.lines, store.crsKey());
+                final byte[] data = java.nio.file.Files.readAllBytes(copy.toPath());
+                copy.delete();
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    saveBytes(data, "application/octet-stream", pdNameForCurrent());
+                    toast(written == 0 ? ui.t("No changes to write", "لا توجد تغييرات تُكتب")
+                            : ui.t("Writing ", "جارٍ كتابة ") + written + ui.t(" changed rows", " صفًا معدّلًا"));
+                });
+            } catch (Exception ex) {
+                runOnUiThread(() -> toast(ui.t("Could not update the SurPad file: ", "تعذر تحديث ملف SurPad: ") + ex.getMessage()));
+            }
+        }, "pd-writeback").start();
     }
 
     private String pendingName;
@@ -2913,6 +2978,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 }
                 byte[] bytes = bo.toByteArray();
                 String lower = name.toLowerCase(Locale.ROOT);
+                if (lower.endsWith(".pd") || lower.endsWith(".db")) { final byte[] bb = bytes; final String nn = name; runOnUiThread(() -> openPdFile(bb, nn, destinationProject)); return; }
                 if (Importer.looksLikeDwg(bytes) || lower.endsWith(".dwg")) { final byte[] bb = bytes; final String nn = name; runOnUiThread(() -> openedFromOutside(bb, nn, destinationProject)); return; }
                 if (Importer.looksBinaryDxf(bytes)) throw new IOException(ui.t("Binary DXF is not supported. Save as ASCII DXF.", "DXF الثنائي غير مدعوم. احفظه بصيغة ASCII."));
                 if (lower.endsWith(".pdf")) {
@@ -2982,6 +3048,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                     while ((k = is.read(b)) > 0) { tot += k; if (tot > 40_000_000) throw new IOException(ui.t("File is too large", "الملف كبير جدًا")); bo.write(b, 0, k); }
                 }
                 final byte[] bytes = bo.toByteArray(); final String nm = name;
+                String lowerName = nm.toLowerCase(Locale.ROOT);
+                if (lowerName.endsWith(".pd") || lowerName.endsWith(".db")) { runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) openPdFile(bytes, nm, destinationProject); }); return; }
                 if (kind == IncomingCad.Kind.DWG) {
                     runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) dwgChooser(bytes, nm, incomingKilobytes(bytes), destinationProject); });
                 } else if (kind == IncomingCad.Kind.ASCII_DXF) {
@@ -3220,6 +3288,32 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         pointsDialog(text, name);
     }
 
+    /** A SurPad .PD/.DB project: read it with the project's coordinate system and hand it to the same destination
+        sheet a drawing gets (view only, import to the current project, save to a new one). */
+    private void openPdFile(byte[] bytes, String name, String destinationProject) {
+        File dir = new File(getCacheDir(), "pd"); dir.mkdirs();
+        // the working copy gets an ASCII name of our own: an Arabic file name (or a second ".pd") makes SQLite
+        // refuse to open the path at all (caught by the Arabic-name test, Jan 2)
+        final File copy = new File(dir, "surpad-" + System.currentTimeMillis() + ".pd");
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(copy)) { out.write(bytes); }
+        catch (Exception e) { incomingDrawingNotice(ui.t("Could not open the SurPad file: ", "تعذر فتح ملف SurPad: ") + e.getMessage()); return; }
+        final String kb = (bytes.length / 1024 + 1) + ui.t(" KB", " ك.ب");
+        new Thread(() -> {
+            try {
+                EsurveyPd.Project p = EsurveyPd.read(copy);
+                final Importer.Result r = EsurveyPd.toResult(p, store.crsKey());
+                if (PointsImport.nothingToImport(r)) throw new IOException(ui.t("No points or lines in this SurPad file", "لا توجد نقاط أو خطوط في ملف SurPad هذا"));
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    pdSourcePath = copy.getPath(); pdSourceName = name;   // kept until the import picks its project
+                    drawingDestinationSheet(r, name, kb, 0, destinationProject, DrawingFormat.PD);
+                });
+            } catch (Exception ex) {
+                runOnUiThread(() -> incomingDrawingNotice(ui.t("Could not read the SurPad file: ", "تعذرت قراءة ملف SurPad: ") + ex.getMessage()));
+            }
+        }, "pd-open").start();
+    }
+
     private void dwgChooser(byte[] bytes, String name, String kb, String destinationProject) {
         toast(ui.t("Reading the drawing...", "جارٍ قراءة الرسم..."));
         new Thread(() -> {
@@ -3247,7 +3341,18 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     }
 
     private enum DrawingDestination { VIEW, CURRENT, NEW }
-    private enum DrawingFormat { DXF, DWG }
+    private enum DrawingFormat { DXF, DWG, PD }
+
+    /** Where the SurPad file of the open project lives, so edits can go back to it (Jan 2). */
+    private String pdSourcePath, pdSourceName;
+    private String pdSourceKey(String projectId) { return "pdSource:" + projectId; }
+    private String pdNameKey(String projectId) { return "pdName:" + projectId; }
+    private void rememberPdSource(String projectId, String path, String name) {
+        if (projectId == null || path == null) return;
+        store.prefs.edit().putString(pdSourceKey(projectId), path).putString(pdNameKey(projectId), name == null ? "project.pd" : name).apply();
+    }
+    private String pdSourceForCurrent() { return store.prefs.getString(pdSourceKey(store.currentId()), null); }
+    private String pdNameForCurrent() { return store.prefs.getString(pdNameKey(store.currentId()), "project.pd"); }
 
     private boolean sameImportProject(String id) {
         if (Objects.equals(id, store.currentId())) return true;
@@ -3288,8 +3393,9 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 "وحدة الملف ونظام الإحداثيات قبل العرض أو الحفظ. تبقى خيارات الطبقات واستيراد النقاط فقط متاحة."),12,ui.sub,false),ui.lp(-1,-2,0,1,0,4));
         if (skipped > 0) body.addView(ui.label(ui.t("Unsupported drawing objects: ", "كائنات رسم غير مدعومة: ") + skipped,12,ui.sub,false));
         body.addView(textButton(ui.t("Cancel", "إلغاء"), v -> d[0].dismiss()));
-        String title = format == DrawingFormat.DXF ? ui.t("Open DXF", "فتح DXF") : ui.t("Open DWG", "فتح DWG");
-        d[0] = sheet(title, file + " · " + kb, body, null, null);
+        String title = format == DrawingFormat.DXF ? ui.t("Open DXF", "فتح DXF")
+                : format == DrawingFormat.DWG ? ui.t("Open DWG", "فتح DWG") : ui.t("Open SurPad project", "فتح مشروع SurPad");
+        d[0] = sheet(title, "\u2066" + file + "\u2069 · " + kb, body, null, null);   // the file name keeps its own direction (Basem, Jan 2)
     }
 
     private void drawingSettings(Importer.Result r, String file, String projectId, DrawingDestination dest, DrawingFormat format) {
@@ -3324,6 +3430,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         if(dest==DrawingDestination.CURRENT) {
             // Preserve the existing original-DXF association only for a complete in-app import.
             if (format == DrawingFormat.DXF && layers == null) r.originalUri = source.originalUri;
+            if (format == DrawingFormat.PD && pdSourcePath != null) rememberPdSource(store.currentId(), pdSourcePath, pdSourceName);
             finishImportChecked(r,file,null,crs); return;
         }
         if(dest==DrawingDestination.NEW) { nameDrawingProject(file,r,crs,format); return; }
@@ -3374,6 +3481,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     /** After a file was imported into a new project, open that project on the map, fitted to its content (Basem, Dec 28). */
     private void openImportedProject(String id, String name) {
+        if (pdSourcePath != null) rememberPdSource(id, pdSourcePath, pdSourceName);   // a project made from a SurPad file keeps its link
         if (store.switchTo(id)) {
             afterProjectChange();
             if (tab != 0) showTab(0);

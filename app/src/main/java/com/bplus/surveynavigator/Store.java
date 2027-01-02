@@ -12,7 +12,9 @@ import java.util.List;
 
 public final class Store {
     public static final class SPoint {
-        public String name; public double e, n, z; public boolean hasZ; public String crs; public boolean reached; public String layer = ""; public String code = ""; public String zs = ""; public String zg = "";   /* zs: Z source ("" unknown, file, manual, vertices, converted); zg: geoid label when the app applied one (approved Dec 11) */
+        public String name; public double e, n, z; public boolean hasZ; public String crs; public boolean reached; public String layer = ""; public String code = ""; public String zs = ""; public String zg = "";
+        /** Row id in the SurPad .PD file this point came from, 0 when it did not come from one (Jan 2). */
+        public long pdId;   /* zs: Z source ("" unknown, file, manual, vertices, converted); zg: geoid label when the app applied one (approved Dec 11) */
         // Temporary CAD view provenance; never written to a project.
         boolean cadNameFromDrawingText;
         public double[] latLon() { return Crs.fromKey(crs).toLatLon(e, n); }
@@ -21,6 +23,8 @@ public final class Store {
         public String crs, layer; public boolean closed; public List<double[]> pts = new ArrayList<>();
         public String sourceName = "";
         public int sourceBoundary;
+        /** Row id in the SurPad .PD file this shape came from, 0 when it did not come from one (Jan 2). */
+        public long pdId;
         public int color;    // ACI 1-255, 0 = Auto (areas red / lines green)
         public int colorRgb; // 0xRRGGBB true color, 0 = none
         /** "" plain polyline; "C" circle (pts[0] center, param radius); "A" arc (3 points: start, on-arc, end); "R" revision cloud (boundary vertices, param bulge). */
@@ -302,12 +306,13 @@ public final class Store {
                 JSONObject j = pa.getJSONObject(i); SPoint p = new SPoint();
                 p.name = j.getString("name"); p.e = j.getDouble("e"); p.n = j.getDouble("n"); p.z = j.optDouble("z", 0); p.hasZ = j.optBoolean("hz"); p.zs = j.optString("zs", ""); p.zg = j.optString("zg", "");
                 p.crs = j.optString("crs", "GEO"); p.reached = j.optBoolean("reached"); p.layer = j.optString("layer", ""); p.code = j.optString("code", "");
+                p.pdId = j.optLong("pdId", 0);
                 points.add(p);
             }
             JSONArray la = o.optJSONArray("lines");
             for (int i = 0; la != null && i < la.length(); i++) {
                 JSONObject j = la.getJSONObject(i); SLine l = new SLine();
-                l.crs = j.optString("crs", "GEO"); l.layer = j.optString("layer"); l.closed = j.optBoolean("closed");
+                l.crs = j.optString("crs", "GEO"); l.layer = j.optString("layer"); l.closed = j.optBoolean("closed"); l.pdId = j.optLong("pdId", 0);
                 l.sourceName=j.optString("sourceName", "");l.sourceBoundary=j.optInt("sourceBoundary",0);
                 l.color = j.optInt("c", 0); l.colorRgb = j.optInt("crgb", 0);
                 l.ltype = j.optString("lt", ""); l.weight = j.optInt("w", 0);
@@ -386,6 +391,7 @@ public final class Store {
         for (SPoint p : points) {
             JSONObject j = new JSONObject();
             j.put("name", p.name).put("e", p.e).put("n", p.n).put("z", p.z).put("hz", p.hasZ).put("crs", p.crs).put("reached", p.reached).put("zs", p.zs).put("zg", p.zg).put("layer", p.layer == null ? "" : p.layer).put("code", p.code == null ? "" : p.code);
+            if (p.pdId != 0) j.put("pdId", p.pdId);
             pa.put(j);
         }
         JSONArray la = new JSONArray();
@@ -394,6 +400,7 @@ public final class Store {
             JSONObject j = new JSONObject(); JSONArray q = new JSONArray();
             for (double[] d : l.pts) q.put(d.length > 2 ? new JSONArray().put(d[0]).put(d[1]).put(d[2]) : new JSONArray().put(d[0]).put(d[1]));
             j.put("crs", l.crs).put("layer", l.layer).put("closed", l.closed).put("p", q);
+            if (l.pdId != 0) j.put("pdId", l.pdId);
             writeSourceLine(j,l.sourceName,l.sourceBoundary);
             if (l.color != 0) j.put("c", l.color); if (l.colorRgb != 0) j.put("crgb", l.colorRgb);
             if (l.ltype != null && !l.ltype.isEmpty()) j.put("lt", l.ltype); if (l.weight != 0) j.put("w", l.weight);
